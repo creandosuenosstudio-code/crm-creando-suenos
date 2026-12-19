@@ -129,10 +129,11 @@ function viewEmbudos(){
     h('button',{class:'btn',onclick:()=>editFunnel(null)},'Nuevo embudo'),
     f&&h('button',{class:'btn',onclick:()=>editFunnel(f)},'Editar embudo'),
     f&&h('button',{class:'btn',onclick:()=>editColumn(f,null)},'Nueva columna'));
+  const ob=document.getElementById('board'),sx=ob?ob.scrollLeft:0;
   main.replaceChildren(head,tabs,h('div',{id:'board'}));
   bindBoard(document.getElementById('board'));
   if(!f){document.getElementById('board').replaceWith(h('p',{class:'note'},S.ready.funnels?'Todavía no hay embudos. Crea el primero con "Nuevo embudo".':'Cargando embudos…'));return;}
-  drawBoard();
+  drawBoard();document.getElementById('board').scrollLeft=sx;
 }
 function bindBoard(b){
   let target=null;const mark=c=>{if(c===target)return;if(target)target.classList.remove('over');target=c;if(c)c.classList.add('over');};
