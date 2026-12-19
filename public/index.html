@@ -194,7 +194,7 @@ function viewEmbudos(){
   const ob=document.getElementById('board'),sx=ob?ob.scrollLeft:0;
   const allTags=[...new Set(S.leads.flatMap(l=>l.tags||[]))].sort((a,b)=>a.localeCompare(b));if(S.fTag&&!allTags.includes(S.fTag))S.fTag='';
   const fsel=(id,label,opts,val,set)=>h('label',{for:id,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 170px'},label,h('select',{class:'inp',id,style:'min-height:38px;padding:6px 10px',onchange:e=>{set(e.target.value);drawBoard();}},opts.map(o=>h('option',{value:o[0],selected:o[0]===val},o[1]))));
-  const filters=h('div',{class:'row filt',role:'group','aria-label':'Filtros',style:'justify-content:flex-end;align-items:flex-end;align-self:flex-end;margin-left:auto'},
+  const filters=h('div',{class:'row filt',role:'group','aria-label':'Filtros',style:'justify-content:flex-end;align-items:flex-end'},
     fsel('fl_read','Lectura',[['','Todos'],['unread','No leídos'],['read','Leídos']],S.fRead||'',v=>S.fRead=v),
     fsel('fl_st','Estatus',[['all','Todos'],...STATUS.map(x=>[x[0]||'neutral',(x[2]?x[2]+' ':'')+x[1]])],S.fStatus==null||S.fStatus==='all'?'all':(S.fStatus||'neutral'),v=>S.fStatus=v==='neutral'?'':v),
     fsel('fl_tag','Tag',[['','Todas'],...allTags.map(t=>[t,t])],S.fTag||'',v=>S.fTag=v),
