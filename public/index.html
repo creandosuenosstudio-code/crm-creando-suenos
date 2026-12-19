@@ -579,7 +579,7 @@ function viewTeam(){
           SECS.map(x=>h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:400'},h('input',{type:'checkbox',checked:isAdm||perms.includes(x[0]),style:'width:18px;height:18px',onchange:e=>setP(e.target.checked?[...perms,x[0]]:perms.filter(y=>y!==x[0]),false)}),x[1]))),
         admin&&!main_&&h('button',{class:'btn',onclick:()=>setP(perms.filter(x=>SECS.some(y=>y[0]===x)),!isAdm)},isAdm?'Quitar administrador':'Hacer administrador'),
         admin&&u.code&&(S.mail||{}).ready&&h('button',{class:'btn',onclick:async()=>{try{const r=await api('/api/users',{op:'invite',email:u.email});toast(r.mailed?'Invitación enviada a '+u.email+'.':'No salió el correo: '+(r.mailError||'revisa la conexión'));}catch(e){toast(e.message);}}},'Reenviar invitación'),
-        admin&&u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
+        admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
 const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['recordatorios','Recordatorios'],['respuestas','Respuestas rápidas']];
