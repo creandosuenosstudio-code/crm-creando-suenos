@@ -47,7 +47,9 @@ button{cursor:pointer}
 .card[draggable=true]{cursor:grab}.card[draggable=true]:active{cursor:grabbing}
 .col h3{font-family:Inter,sans-serif;font-size:14px;color:#fff;letter-spacing:.2px}
 .colhead{margin:-12px -12px 0;padding:4px 4px 4px 12px;border-radius:11px 11px 0 0;background:linear-gradient(180deg,#123E66,#0B2A47);border-bottom:2px solid var(--acc);justify-content:space-between;flex-wrap:nowrap}
-.card.slim{padding:7px 10px;gap:2px;border-radius:10px}
+.card.slim{padding:7px 10px;gap:2px;border-radius:10px;min-width:0;overflow:hidden}
+.card.slim>span{min-width:0;max-width:100%}
+.col{width:244px;min-width:0}
 .card.slim strong{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .card.slim .last{color:var(--soft);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card.slim .chip{font-size:11px;padding:1px 6px}
