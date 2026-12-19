@@ -223,7 +223,8 @@ function viewChat(){
         h('details',{id:'c_ficha',class:'ficha',ontoggle:e=>{S.fichaOpen=e.target.open;}},h('summary',{},'Ficha del lead'),h('div',{id:'c_fbody',class:'fbody'})),
         h('div',{id:'c_thread',style:'display:flex;flex-direction:column;gap:8px;height:max(320px,calc(100vh - 360px));overflow:auto;padding:16px;border-radius:16px;background:linear-gradient(180deg,rgba(8,19,26,.9),rgba(6,14,19,.9));border:1px solid var(--line)'}),
         h('div',{id:'c_quick',class:'row'}),
-        h('div',{class:'row',style:'flex-wrap:nowrap;align-items:flex-end'},h('label',{for:'c_msg',style:'position:absolute;left:-9999px'},'Mensaje'),text,h('button',{class:'btn pri',onclick:sendChat},'Enviar')))));
+        h('div',{class:'row',style:'flex-wrap:nowrap;align-items:flex-end'},h('label',{for:'c_msg',style:'position:absolute;left:-9999px'},'Mensaje'),text,h('button',{class:'btn',id:'c_mic','aria-label':'Grabar nota de voz',onclick:toggleRec},'Grabar audio'),h('button',{class:'btn pri',onclick:sendChat},'Enviar')),
+        h('div',{id:'c_rec',class:'row',style:'display:none'},h('span',{id:'c_recT',class:'chip warn'},'Grabando 0:00'),h('button',{class:'btn dan',onclick:()=>stopRec(false)},'Cancelar'),h('span',{class:'mute small'},'Pulsa "Detener y enviar" cuando termines.')))));
   S.chatSig='';S.quickSig='';S.fichaFor='';
   const fd=document.getElementById('c_ficha');if(S.fichaOpen)fd.open=true;
 }
@@ -244,7 +245,7 @@ function drawChat(){
   if(S.fichaFor!==l.id){S.fichaFor=l.id;buildFicha(l);}
   drawSched(l);
   const sig=l.id+':'+(l.log||[]).length;
-  if(sig!==S.chatSig){S.chatSig=sig;th.replaceChildren(...((l.log||[]).length?l.log.map(m=>h('div',{class:'msg'+(m.from==='me'?' me':''),style:'white-space:pre-line;overflow-wrap:anywhere'},m.text,h('div',{class:'mute small'},(m.from==='me'&&m.auto?'Automático · ':'')+when(m.at)))):[h('span',{class:'mute small'},'Sin mensajes todavía.')]));th.scrollTop=th.scrollHeight;}
+  if(sig!==S.chatSig){S.chatSig=sig;th.replaceChildren(...((l.log||[]).length?l.log.map(m=>h('div',{class:'msg'+(m.from==='me'?' me':''),style:'white-space:pre-line;overflow-wrap:anywhere'},mediaNode(m,l.id),(!m.kind||!/^\[(Audio|Imagen|Video|Documento|Sticker)\]\s*$/.test(m.text||''))&&m.text,h('div',{class:'mute small'},(m.from==='me'&&m.auto?'Automático · ':'')+when(m.at)))):[h('span',{class:'mute small'},'Sin mensajes todavía.')]));th.scrollTop=th.scrollHeight;}
   const qs=[...S.replies].sort(byOrder).filter(r=>r.text).map(r=>r.id+r.name).join('|');
   if(qs!==S.quickSig){S.quickSig=qs;qk.replaceChildren(...[...S.replies].sort(byOrder).filter(r=>r.text).map(r=>h('button',{class:'btn',style:'border-radius:22px;font-weight:500;color:var(--soft);min-height:36px',onclick:()=>{const t=document.getElementById('c_msg');t.value=r.text;t.focus();}},r.name)));}
 }
@@ -275,6 +276,33 @@ function drawSched(l){
     h('button',{class:'btn dan','aria-label':'Quitar mensaje programado '+s.reply,onclick:()=>save(S.db.doc('leads/'+l.id).update({sched:(l.sched||[]).filter(x=>x.id!==s.id)}))},'Quitar'))):[h('span',{class:'mute small'},'Nada programado.')]));
 }
 function goChat(id){S.chatId=id;S.chatSig='';S.fichaFor='';if(S.view==='chat')drawChat();else location.hash='chat';}
+
+function mediaNode(m,lid){
+  if(!m.kind)return null;const src=m.media?'/api/media/'+m.media:(m.wid&&m.wid!=='x'?'/api/mediaw/'+lid+'/'+encodeURIComponent(m.wid):'');
+  if(!src)return h('em',{},m.kind==='audio'?'Nota de voz (no disponible)':'Archivo no disponible');
+  if(m.kind==='audio')return h('audio',{controls:true,preload:'none',src,style:'display:block;width:min(280px,62vw);height:40px;margin-bottom:4px'});
+  if(m.kind==='image')return h('a',{href:src,target:'_blank',rel:'noopener'},h('img',{src,alt:'Imagen del chat',loading:'lazy',style:'display:block;max-width:min(280px,62vw);border-radius:12px;margin-bottom:4px'}));
+  if(m.kind==='video')return h('video',{controls:true,preload:'none',src,style:'display:block;max-width:min(300px,62vw);border-radius:12px;margin-bottom:4px'});
+  return h('a',{href:src,target:'_blank',rel:'noopener',style:'color:inherit;font-weight:600'},m.file||'Abrir documento');
+}
+let rec=null;
+async function toggleRec(){
+  if(rec){stopRec(true);return;}
+  if(!S.chatId){toast('Elige primero un chat.');return;}
+  if(!navigator.mediaDevices||!window.MediaRecorder){toast('Este navegador no permite grabar audio.');return;}
+  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e){toast('No hay permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones.');return;}
+  const type=['audio/ogg;codecs=opus','audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+  const mr=new MediaRecorder(stream,type?{mimeType:type}:{}),chunks=[],lead=S.chatId,t0=Date.now();
+  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearInterval(rec.timer);const sendIt=rec.send;rec=null;paintRec();if(!sendIt||!chunks.length)return;
+    const blob=new Blob(chunks,{type:mr.mimeType||type||'audio/webm'});if(blob.size<800){toast('El audio quedó muy corto.');return;}
+    toast('Enviando nota de voz…');const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(blob);});
+    if(await save(api('/api/wa/audio',{id:lead,data}))){toast('Nota de voz enviada.');S.db.refresh();}};
+  rec={mr,send:false,timer:setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000),el=document.getElementById('c_recT');if(el)el.textContent='Grabando '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(s>=300)stopRec(true);},500)};
+  mr.start();paintRec();
+}
+function stopRec(sendIt){if(!rec)return;rec.send=sendIt;try{rec.mr.stop();}catch(e){rec=null;paintRec();}}
+function paintRec(){const b=document.getElementById('c_mic'),r=document.getElementById('c_rec');if(!b)return;b.textContent=rec?'Detener y enviar':'Grabar audio';b.className=rec?'btn pri':'btn';r.style.display=rec?'':'none';}
 
 /* ---------- recordatorios ---------- */
 function viewRules(){

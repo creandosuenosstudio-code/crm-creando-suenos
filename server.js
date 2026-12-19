@@ -5,6 +5,10 @@ const PORT = +process.env.PORT || 3000, DATA = process.env.DATA_DIR || './data';
 const ENV_URL = (process.env.EVO_URL || '').replace(/\/$/, ''), ENV_KEY = process.env.EVO_KEY || '';
 const ADMIN = (process.env.ADMIN_EMAIL || '').toLowerCase(), SELF = process.env.SELF_URL || 'http://crm:' + PORT;
 fs.mkdirSync(DATA, { recursive: true });
+const MEDIA = path.join(DATA, 'media'); fs.mkdirSync(MEDIA, { recursive: true });
+const EXT = { 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
+const MIME = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
+function saveMedia(b64, mime) { const buf = Buffer.from(String(b64).replace(/^data:[^,]*,/, ''), 'base64'); if (!buf.length || buf.length > 25e6) return ''; const base = String(mime || '').split(';')[0].trim(); const name = crypto.randomBytes(10).toString('hex') + '.' + (EXT[base] || 'bin'); fs.writeFileSync(path.join(MEDIA, name), buf); return name; }
 const db = new DatabaseSync(path.join(DATA, 'crm.db'));
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS docs(coll TEXT, id TEXT, data TEXT, PRIMARY KEY(coll,id));
@@ -60,8 +64,9 @@ async function instances() {
   return (Array.isArray(list) ? list : []).map(i => ({ name: i.name || i.instanceName, state: i.connectionStatus || i.state || 'close', number: digits((i.ownerJid || '').split('@')[0]), profile: i.profileName || '' }));
 }
 async function setHook(name) {
-  const hook = { enabled: true, url: SELF + '/hook/' + SECRET, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] };
-  try { await evo('POST', '/webhook/set/' + encodeURIComponent(name), { webhook: hook }); } catch { await evo('POST', '/webhook/set/' + encodeURIComponent(name), hook); }
+  const url = SELF + '/hook/' + SECRET, events = ['MESSAGES_UPSERT'], p = '/webhook/set/' + encodeURIComponent(name);
+  const tries = [{ webhook: { enabled: true, url, byEvents: false, base64: true, events } }, { webhook: { enabled: true, url, webhookByEvents: false, webhookBase64: true, events } }, { enabled: true, url, webhookByEvents: false, webhookBase64: true, events }, { enabled: true, url, webhook_by_events: false, webhook_base64: true, events }];
+  let last; for (const body of tries) { try { await evo('POST', p, body); return; } catch (e) { last = e; } } throw last;
 }
 async function sendText(phone, text) {
   const inst = settings().instance; if (!inst) throw new Error('Elige primero el número de WhatsApp en la pantalla WhatsApp por QR');
@@ -74,15 +79,20 @@ function onHook(body) {
   const list = Array.isArray(body.data) ? body.data : [body.data];
   for (const d of list) {
     const k = (d && d.key) || {}; const jid = [k.remoteJidAlt, k.senderPn, k.remoteJid].find(x => /@s\.whatsapp\.net$/.test(x || '')); if (!jid) continue;
-    const m = d.message || {}; const text = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video]' : m.documentMessage ? '[Documento]' : m.stickerMessage ? '[Sticker]' : '');
+    const m = d.message || {}; const mm = m.audioMessage || m.imageMessage || m.videoMessage || m.documentMessage || m.stickerMessage;
+    const kind = m.audioMessage ? 'audio' : m.imageMessage || m.stickerMessage ? 'image' : m.videoMessage ? 'video' : m.documentMessage ? 'doc' : '';
+    const text = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video]' : m.documentMessage ? '[Documento]' : m.stickerMessage ? '[Sticker]' : '');
     if (!text) continue;
     const phone = jid.split('@')[0]; let hit = all('leads').find(l => samePhone(l.data.phone, phone));
     if (!hit) {
       if (!st.autoLead) continue;
       hit = { id: newId(), data: { name: (!k.fromMe && d.pushName) || '+' + phone, phone: '+' + phone, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } };
     }
-    if ((hit.data.log || []).some(e => e.wid && e.wid === k.id)) continue;
-    addLog(hit.id, hit.data, { from: k.fromMe ? 'me' : 'lead', text, at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' });
+    const log = hit.data.log || []; if (log.some(e => e.wid && e.wid === k.id)) continue;
+    if (k.fromMe) { const twin = log.slice(-6).find(e => e.from === 'me' && !e.wid && Date.now() - e.at < 60000 && (kind ? e.kind === kind : e.text === text)); if (twin) { twin.wid = k.id || 'x'; setDoc('leads', hit.id, hit.data); continue; } }
+    const entry = { from: k.fromMe ? 'me' : 'lead', text, at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' };
+    if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
+    addLog(hit.id, hit.data, entry);
   }
 }
 /* mensajes programados */
@@ -104,12 +114,12 @@ setInterval(async () => {
 
 /* ---------- HTTP ---------- */
 const send = (res, code, obj, headers) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
-const readBody = req => new Promise((ok, no) => { let b = ''; req.on('data', c => { b += c; if (b.length > 2e6) { no(new Error('grande')); req.destroy(); } }); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch { no(new Error('json')); } }); });
+const readBody = (req, max = 2e6) => new Promise((ok, no) => { let b = ''; req.on('data', c => { b += c; if (b.length > max) { no(new Error('grande')); req.destroy(); } }); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch { no(new Error('json')); } }); });
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
-    if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req)); } catch {} return send(res, 200, { ok: true }); }
+    if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req, 45e6)); } catch {} return send(res, 200, { ok: true }); }
     if (p === '/api/login' && req.method === 'POST') {
       if (limited(ip)) return send(res, 429, { error: 'Demasiados intentos. Espera 10 minutos.' });
       const b = await readBody(req), email = String(b.email || '').trim().toLowerCase(), pw = String(b.password || '');
@@ -132,8 +142,20 @@ http.createServer(async (req, res) => {
         const data = {}; for (const c of COLLS) data[c] = all(c);
         return send(res, 200, { v: version, me, data, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,hash IS NOT NULL AS active FROM users') });
       }
+      if (req.method === 'GET' && p.startsWith('/api/media/')) {
+        const name = path.basename(p); const f = path.join(MEDIA, name); if (!/^[a-f0-9]{20}\.\w+$/.test(name) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+        const size = fs.statSync(f).size, type = MIME[name.split('.').pop()] || 'application/octet-stream', range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+        if (range) { const st = range[1] ? +range[1] : 0, en = range[2] ? Math.min(+range[2], size - 1) : size - 1; res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${st}-${en}/${size}`, 'accept-ranges': 'bytes', 'content-length': en - st + 1, 'cache-control': 'private, max-age=86400' }); return fs.createReadStream(f, { start: st, end: en }).pipe(res); }
+        res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=86400' }); return fs.createReadStream(f).pipe(res);
+      }
+      if (req.method === 'GET' && p.startsWith('/api/mediaw/')) {
+        const [, , , lid, wid] = p.split('/'); const lead = getDoc('leads', lid || ''), entry = lead && (lead.log || []).find(e => e.wid && e.wid === wid);
+        if (!entry) { res.writeHead(404); return res.end(); }
+        if (!entry.media) { const r = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(settings().instance), { message: { key: { id: wid } }, convertToMp4: false }); entry.media = saveMedia(r.base64 || '', r.mimetype); if (!entry.media) { res.writeHead(404); return res.end(); } setDoc('leads', lid, lead); }
+        res.writeHead(302, { location: '/api/media/' + entry.media }); return res.end();
+      }
       if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
-      const b = await readBody(req);
+      const b = await readBody(req, p === '/api/wa/audio' ? 35e6 : 2e6);
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
         const id = b.op === 'add' ? newId() : String(b.id || '');
@@ -169,10 +191,19 @@ http.createServer(async (req, res) => {
         await sendText(lead.phone, text); addLog(String(b.id), lead, { from: 'me', text, at: Date.now(), by: me.email });
         return send(res, 200, { ok: true });
       }
+      if (p === '/api/wa/audio') {
+        const lead = getDoc('leads', String(b.id || '')); if (!lead || !b.data) return send(res, 400, { error: 'Falta el lead o el audio' });
+        if (!digits(lead.phone)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
+        const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
+        const mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'audio/webm', media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El audio está vacío o es demasiado largo' });
+        const r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: digits(lead.phone), audio: String(b.data).replace(/^data:[^,]*,/, ''), encoding: true });
+        addLog(String(b.id), lead, { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '' });
+        return send(res, 200, { ok: true });
+      }
       return send(res, 404, { error: 'No existe' });
     }
     const file = path.join(__dirname, 'public', p === '/' ? 'index.html' : path.normalize(p).replace(/^(\.\.[\/\\])+/, ''));
     if (!file.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('No encontrado'); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }); fs.createReadStream(file).pipe(res);
   } catch (e) { send(res, 500, { error: e.message || 'Error' }); }
-}).listen(PORT, () => console.log('CRM escuchando en ' + PORT));
+}).listen(PORT, () => { console.log('CRM escuchando en ' + PORT); const i = settings().instance; if (i) setHook(i).catch(() => {}); });
