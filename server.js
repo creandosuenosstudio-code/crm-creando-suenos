@@ -67,7 +67,7 @@ async function sendText(phone, text) {
   const inst = settings().instance; if (!inst) throw new Error('Elige primero el número de WhatsApp en la pantalla WhatsApp por QR');
   await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: digits(phone), text });
 }
-function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-80); lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
+function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') lead.unread = (lead.unread || 0) + 1; lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
 function onHook(body) {
   const st = settings(); if (!st.instance || body.instance !== st.instance) return;
   if (!/messages[._]upsert/i.test(body.event || '')) return;
