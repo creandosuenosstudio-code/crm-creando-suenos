@@ -54,6 +54,22 @@ button{cursor:pointer}
 .card.slim .last{color:var(--soft);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card.slim .chip{font-size:11px;padding:1px 6px}
 .col{gap:7px}
+.filt{padding:10px 12px;border-radius:14px;background:linear-gradient(135deg,rgba(76,141,255,.16),rgba(34,211,255,.08));border:1px solid #2A5C9A}
+.filt label{color:#BFE3FF;font-weight:600}
+.filt select.inp{background:#123A6B;border-color:#3E7FD0;color:#fff}
+.tagbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tag{display:inline-flex;align-items:center;gap:2px;padding:2px 4px 2px 10px;border-radius:14px;background:var(--accbg);color:var(--acctx);font-size:13px;border:1px solid #1D5C8F}
+.tag button{min-width:24px;min-height:24px;border:0;background:none;color:inherit;border-radius:50%;font-size:15px;line-height:1}
+.tag button:hover{background:rgba(255,255,255,.14)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.tile{padding:16px;border-radius:14px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;gap:4px;text-align:left;color:var(--text)}
+button.tile:hover{border-color:var(--acc)}
+.tile b{font-size:30px;font-family:inherit;line-height:1.1}
+.tile span{color:var(--mute);font-size:13px}
+.panel{padding:16px;border-radius:14px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px;flex:1 1 320px;min-width:0}
+.barrow{display:grid;grid-template-columns:minmax(90px,38%) 1fr 34px;gap:8px;align-items:center;font-size:13px}
+.barrow i{display:block;height:10px;border-radius:0 4px 4px 0;background:var(--acc2);min-width:2px}
+.barrow em{font-style:normal;text-align:right;color:var(--text);font-variant-numeric:tabular-nums}
 .colbtn{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--mute);border-radius:8px}
 .card{display:flex;flex-direction:column;gap:6px;text-align:left;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line);width:100%;transition:border-color .15s,box-shadow .15s,transform .15s}
 .card:hover{border-color:rgba(34,211,255,.6);box-shadow:0 0 16px rgba(34,211,255,.14)}
@@ -89,8 +105,9 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
   <nav id="nav" aria-label="Principal">
     <div class="brand">Creando Sueños <span style="color:var(--acc)">CRM</span></div>
     <div style="display:flex;flex-direction:column;gap:4px">
-      <a href="#chat">Chat</a>
+      <a href="#resumen">Resumen</a>
       <a href="#embudos">Embudos</a>
+      <a href="#chat">Chat</a>
       <a href="#recordatorios">Recordatorios</a>
       <a href="#respuestas">Respuestas rápidas</a>
       <a href="#whatsapp">WhatsApp por QR</a>
@@ -103,7 +120,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['chat','embudos','recordatorios','respuestas','whatsapp','equipo'];
+const VIEWS=['resumen','chat','embudos','recordatorios','respuestas','whatsapp','equipo'];
 const main=document.getElementById('main');
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>el.textContent='',3500);}
@@ -132,6 +149,38 @@ function openForm(title,fields,onSave,onDelete){
 }
 
 /* ---------- embudos ---------- */
+function viewResumen(){
+  const L=S.leads,d0=new Date();d0.setHours(0,0,0,0);const t0=d0.getTime();
+  const msgs=L.flatMap(l=>(l.log||[]).filter(m=>m.at>=t0&&m.from!=='note'));
+  const unread=L.filter(l=>l.unread>0).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  const nuevos=L.filter(l=>{const f=(l.log||[])[0];return f&&f.at>=t0;}).length;
+  const pend=L.flatMap(l=>(l.sched||[]).filter(s=>!s.done).map(s=>({l,s}))).sort((a,b)=>a.s.at-b.s.at);
+  const go=(fn)=>()=>{fn();location.hash='#embudos';};
+  const tile=(n,label,fn)=>h(fn?'button':'div',{class:'tile',onclick:fn},h('b',{},n),h('span',{},label));
+  const fs=[...S.funnels].sort(byOrder);
+  main.replaceChildren(h('h1',{style:'font-size:26px'},'Resumen'),
+    h('p',{class:'mute',style:'margin:0'},'Lo que está pasando ahora en tu CRM. Los números de "hoy" cuentan desde la medianoche.'),
+    h('div',{class:'tiles'},
+      tile(L.length,'Leads en total'),
+      tile(unread.length,'Chats sin leer',go(()=>{S.fRead='unread';S.fStatus='all';S.fTag='';})),
+      tile(nuevos,'Leads nuevos hoy'),
+      tile(msgs.filter(m=>m.from==='lead').length,'Mensajes recibidos hoy'),
+      tile(msgs.filter(m=>m.from==='me').length,'Mensajes enviados hoy'),
+      tile(pend.length,'Mensajes programados pendientes')),
+    h('div',{class:'row',style:'align-items:stretch'},
+      h('section',{class:'panel','aria-label':'Leads por estatus'},h('h3',{},'Por estatus'),
+        STATUS.map(x=>{const n=L.filter(l=>(l.status||'')===x[0]).length;return h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%',onclick:go(()=>{S.fStatus=x[0];S.fRead='';S.fTag='';})},h('span',{},(x[2]?x[2]+' ':'')+x[1]),h('strong',{},n));})),
+      h('section',{class:'panel','aria-label':'Chats sin leer'},h('h3',{},'Esperando respuesta'),
+        unread.length?unread.slice(0,8).map(l=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:()=>goChat(l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'chip ok',style:'flex:0 0 auto'},l.unread+' sin leer · '+whenShort(l.updatedAt)))):h('span',{class:'mute small'},'Nadie esperando. Todo leído.'),
+        unread.length>8&&h('span',{class:'mute small'},'Y '+(unread.length-8)+' más.')),
+      h('section',{class:'panel','aria-label':'Mensajes programados'},h('h3',{},'Próximos mensajes programados'),
+        pend.length?pend.slice(0,6).map(x=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:()=>goChat(x.l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},(x.l.name||'Sin nombre')+': '+x.s.reply),h('span',{class:'chip warn',style:'flex:0 0 auto'},when(x.s.at)))):h('span',{class:'mute small'},'Nada programado.'),
+        !cfg().autoSend&&h('span',{class:'note small'},'Los envíos automáticos están apagados.'))),
+    h('div',{class:'row',style:'align-items:stretch'},fs.map(f=>{const cols=(f.columns||[]).map(c=>({c,n:L.filter(l=>l.funnel===f.id&&l.column===c.id).length})),max=Math.max(1,...cols.map(x=>x.n)),tot=cols.reduce((a,x)=>a+x.n,0);
+      return h('section',{class:'panel','aria-label':'Embudo '+f.name},h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('h3',{},f.name),h('span',{class:'chip'},tot+(tot===1?' lead':' leads'))),
+        cols.map(x=>h('div',{class:'barrow',title:x.c.name+': '+x.n},h('span',{class:'mute',style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},x.c.name),h('span',{},x.n>0&&h('i',{style:'width:'+Math.round(x.n/max*100)+'%'})),h('em',{},x.n))),
+        h('button',{class:'btn',style:'align-self:flex-start',onclick:()=>{S.funnel=f.id;location.hash='#embudos';}},'Abrir embudo'));})));
+}
 function viewEmbudos(){
   const f=curFunnel();const fs=[...S.funnels].sort(byOrder);
   const head=h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 180px'},'Embudos'),
@@ -146,10 +195,10 @@ function viewEmbudos(){
   const ob=document.getElementById('board'),sx=ob?ob.scrollLeft:0;
   const allTags=[...new Set(S.leads.flatMap(l=>l.tags||[]))].sort((a,b)=>a.localeCompare(b));if(S.fTag&&!allTags.includes(S.fTag))S.fTag='';
   const fsel=(id,label,opts,val,set)=>h('label',{for:id,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 170px'},label,h('select',{class:'inp',id,style:'min-height:38px;padding:6px 10px',onchange:e=>{set(e.target.value);drawBoard();}},opts.map(o=>h('option',{value:o[0],selected:o[0]===val},o[1]))));
-  const filters=h('div',{class:'row',role:'group','aria-label':'Filtros',style:'justify-content:flex-end;align-items:flex-end'},
+  const filters=h('div',{class:'row filt',role:'group','aria-label':'Filtros',style:'justify-content:flex-end;align-items:flex-end;align-self:flex-end;margin-left:auto'},
     fsel('fl_read','Lectura',[['','Todos'],['unread','No leídos'],['read','Leídos']],S.fRead||'',v=>S.fRead=v),
     fsel('fl_st','Estatus',[['all','Todos'],...STATUS.map(x=>[x[0]||'neutral',(x[2]?x[2]+' ':'')+x[1]])],S.fStatus==null||S.fStatus==='all'?'all':(S.fStatus||'neutral'),v=>S.fStatus=v==='neutral'?'':v),
-    fsel('fl_tag','Etiqueta',[['','Todas'],...allTags.map(t=>[t,t])],S.fTag||'',v=>S.fTag=v),
+    fsel('fl_tag','Tag',[['','Todas'],...allTags.map(t=>[t,t])],S.fTag||'',v=>S.fTag=v),
     h('button',{class:'btn',style:'min-height:38px',onclick:()=>{S.fRead='';S.fStatus='all';S.fTag='';render();}},'Quitar filtros'));
   main.replaceChildren(head,filters,tabs,h('div',{id:'board'}));
   bindBoard(document.getElementById('board'));
@@ -317,15 +366,20 @@ function buildFicha(l){
   const opts=[...S.funnels].sort(byOrder).flatMap(fn=>(fn.columns||[]).map(c=>({value:fn.id+'|'+c.id,label:fn.name+' → '+c.name})));
   const name=h('input',{class:'inp',id:'k_name',value:l.name||''}),phone=h('input',{class:'inp',id:'k_phone',value:l.phone||''}),place=h('input',{class:'inp',id:'k_place',value:l.place||''});
   const col=h('select',{class:'inp',id:'k_col'},opts.map(o=>h('option',{value:o.value,selected:o.value===l.funnel+'|'+l.column},o.label)));
-  const tags=h('input',{class:'inp',id:'k_tags',value:(l.tags||[]).join(', '),placeholder:'Separadas por coma'}),note=h('textarea',{class:'inp',id:'k_note',rows:3,value:l.note||''});
+  const tagIn=h('input',{class:'inp',id:'k_tags',placeholder:'Escribe una y pulsa Enter',list:'k_taglist',style:'flex:1 1 120px;min-height:38px',onkeydown:e=>{if(e.key==='Enter'||e.key===','){e.preventDefault();addTag();}}}),tagList=h('div',{class:'tagbox'});
+  const setTags=async t=>{if(await save(S.db.doc('leads/'+id).update({tags:t})))drawTags(t);};
+  function addTag(){const v=tagIn.value.replace(/,/g,' ').trim().slice(0,30);if(!v)return;tagIn.value='';const t=cur().tags||[];if(t.some(x=>x.toLowerCase()===v.toLowerCase()))return;setTags([...t,v]);}
+  function drawTags(t){tagList.replaceChildren(...(t.length?t.map(x=>h('span',{class:'tag'},x,h('button',{'aria-label':'Quitar etiqueta '+x,onclick:()=>setTags((cur().tags||[]).filter(y=>y!==x))},'×'))):[h('span',{class:'mute small'},'Sin tags todavía.')]));}
+  drawTags(l.tags||[]);
+  const tags=h('div',{style:'display:flex;flex-direction:column;gap:8px'},tagList,h('div',{class:'row',style:'flex-wrap:nowrap'},tagIn,h('button',{class:'btn',style:'min-height:38px',onclick:addTag},'Agregar')),h('datalist',{id:'k_taglist'},[...new Set(S.leads.flatMap(x=>x.tags||[]))].sort().map(x=>h('option',{value:x})))),note=h('textarea',{class:'inp',id:'k_note',rows:3,value:l.note||''});
   const rsel=h('select',{class:'inp',id:'k_rs'},[...S.replies].sort(byOrder).map(r=>h('option',{value:r.name},r.name))),at=h('input',{class:'inp',id:'k_at',type:'datetime-local'});
   let sure=false;
   body.replaceChildren(
     h('div',{class:'two'},h('label',{for:'k_name'},'Nombre',name),h('label',{for:'k_phone'},'WhatsApp',phone),h('label',{for:'k_place'},'Ciudad y país',place)),
-    h('label',{for:'k_tags'},'Etiquetas',tags),h('label',{for:'k_note'},'Nota interna',note),
+    h('label',{for:'k_tags'},'Tags',tags),h('label',{for:'k_note'},'Nota interna',note),
     h('div',{class:'row',style:'justify-content:flex-end'},
       h('button',{class:'btn dan',style:'margin-right:auto',onclick:async()=>{if(sure){if(await save(S.db.doc('leads/'+id).delete())){S.chatId=null;const cd=document.getElementById('convDlg');if(cd)cd.close();else drawChat();}}else{sure=true;toast('Pulsa Eliminar otra vez para confirmar.');}}},'Eliminar lead'),
-      h('button',{class:'btn pri',onclick:async()=>{if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:place.value.trim(),tags:tags.value.split(',').map(t=>t.trim()).filter(Boolean),note:note.value})))toast('Ficha guardada.');}},'Guardar ficha')),
+      h('button',{class:'btn pri',onclick:async()=>{if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:place.value.trim(),note:note.value})))toast('Ficha guardada.');}},'Guardar ficha')),
     h('strong',{},'Mensajes programados'),h('div',{id:'k_sched',style:'display:flex;flex-direction:column;gap:8px'}),
     h('div',{class:'two'},h('label',{for:'k_rs'},'Respuesta rápida',rsel),h('label',{for:'k_at'},'Fecha y hora',at)),
     h('div',{class:'row'},h('button',{class:'btn',onclick:async()=>{const t=new Date(at.value).getTime();if(!rsel.value||!t){toast('Elige la respuesta y la fecha.');return;}const s=[...(cur().sched||[]),{id:uid(),reply:rsel.value,at:t,done:false}];if(await save(S.db.doc('leads/'+id).update({sched:s})))at.value='';}},'Programar mensaje')));
@@ -499,9 +553,9 @@ function render(){
   const act=document.activeElement&&document.activeElement.id;
   if((act==='q'||/^fl_/.test(act||''))&&S.view==='embudos'){drawBoard();return;}
   if(act==='autoCol')return;
-  ({embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
+  ({resumen:viewResumen,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
-function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)?v:'chat';}
+function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)?v:'embudos';}
 addEventListener('hashchange',()=>{route();render();if(S.view==='whatsapp')loadWa();});
 document.getElementById('out').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});location.reload();});
 function start(){
