@@ -1,0 +1,169 @@
+// CRM Creando Sueños — servidor. Sin dependencias: Node 22+ (node:sqlite).
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { DatabaseSync } = require('node:sqlite');
+const PORT = +process.env.PORT || 3000, DATA = process.env.DATA_DIR || './data';
+const EVO_URL = (process.env.EVO_URL || '').replace(/\/$/, ''), EVO_KEY = process.env.EVO_KEY || '';
+const ADMIN = (process.env.ADMIN_EMAIL || '').toLowerCase(), SELF = process.env.SELF_URL || 'http://crm:' + PORT;
+fs.mkdirSync(DATA, { recursive: true });
+const db = new DatabaseSync(path.join(DATA, 'crm.db'));
+db.exec(`PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS docs(coll TEXT, id TEXT, data TEXT, PRIMARY KEY(coll,id));
+CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY, name TEXT, role TEXT, salt TEXT, hash TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, email TEXT, exp INTEGER);
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);`);
+const COLLS = ['funnels', 'leads', 'replies', 'rules', 'settings'];
+let version = Date.now();
+const q = (s, ...a) => db.prepare(s).all(...a), run = (s, ...a) => db.prepare(s).run(...a);
+const getDoc = (c, id) => { const r = q('SELECT data FROM docs WHERE coll=? AND id=?', c, id)[0]; return r ? JSON.parse(r.data) : null; };
+const setDoc = (c, id, d) => { run('INSERT INTO docs(coll,id,data) VALUES(?,?,?) ON CONFLICT(coll,id) DO UPDATE SET data=excluded.data', c, id, JSON.stringify(d)); version++; };
+const delDoc = (c, id) => { run('DELETE FROM docs WHERE coll=? AND id=?', c, id); version++; };
+const all = c => q('SELECT id,data FROM docs WHERE coll=?', c).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
+const newId = () => crypto.randomBytes(8).toString('hex');
+const meta = k => (q('SELECT v FROM meta WHERE k=?', k)[0] || {}).v;
+if (!meta('secret')) run('INSERT INTO meta VALUES(?,?)', 'secret', crypto.randomBytes(18).toString('hex'));
+const SECRET = meta('secret');
+if (!meta('seeded')) {
+  const s = JSON.parse(fs.readFileSync(path.join(__dirname, 'seed.json'), 'utf8'));
+  for (const id in s.funnels) setDoc('funnels', id, { ...s.funnels[id], columns: s.funnels[id].columns.map(([i, n]) => ({ id: i, name: n })) });
+  s.replies.forEach((n, i) => setDoc('replies', 'r' + (i + 1), { name: n, text: '', order: i + 1 }));
+  s.rules.forEach((r, i) => setDoc('rules', 'k' + (i + 1), { when: r[0], reply: r[1], move: r[2], on: true, order: i + 1 }));
+  setDoc('settings', 'main', { instance: '', autoLead: false, autoSend: false, autoFunnel: 'ventas', autoColumn: 'primer' });
+  run('INSERT INTO meta VALUES(?,?)', 'seeded', '1');
+}
+if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
+const settings = () => getDoc('settings', 'main') || {};
+
+/* ---------- acceso ---------- */
+const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+function userOf(req) {
+  const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
+  const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
+  return q('SELECT email,name,role FROM users WHERE email=?', s.email)[0] || null;
+}
+const tries = new Map();
+function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
+
+/* ---------- WhatsApp (Evolution API) ---------- */
+async function evo(method, p, body) {
+  if (!EVO_URL) throw new Error('WhatsApp no configurado');
+  const r = await fetch(EVO_URL + p, { method, headers: { apikey: EVO_KEY, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t.slice(0, 200) }; }
+  if (!r.ok) throw new Error('WhatsApp respondió ' + r.status);
+  return j;
+}
+const digits = s => String(s || '').replace(/\D/g, '');
+const samePhone = (a, b) => { a = digits(a); b = digits(b); return a.length >= 8 && b.length >= 8 && a.slice(-10) === b.slice(-10); };
+async function instances() {
+  const list = await evo('GET', '/instance/fetchInstances');
+  return (Array.isArray(list) ? list : []).map(i => ({ name: i.name || i.instanceName, state: i.connectionStatus || i.state || 'close', number: digits((i.ownerJid || '').split('@')[0]), profile: i.profileName || '' }));
+}
+async function setHook(name) {
+  const hook = { enabled: true, url: SELF + '/hook/' + SECRET, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] };
+  try { await evo('POST', '/webhook/set/' + encodeURIComponent(name), { webhook: hook }); } catch { await evo('POST', '/webhook/set/' + encodeURIComponent(name), hook); }
+}
+async function sendText(phone, text) {
+  const inst = settings().instance; if (!inst) throw new Error('Elige primero el número de WhatsApp en la pantalla WhatsApp por QR');
+  await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: digits(phone), text });
+}
+function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-80); lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
+function onHook(body) {
+  const st = settings(); if (!st.instance || body.instance !== st.instance) return;
+  if (!/messages[._]upsert/i.test(body.event || '')) return;
+  const list = Array.isArray(body.data) ? body.data : [body.data];
+  for (const d of list) {
+    const k = (d && d.key) || {}; const jid = [k.remoteJidAlt, k.senderPn, k.remoteJid].find(x => /@s\.whatsapp\.net$/.test(x || '')); if (!jid) continue;
+    const m = d.message || {}; const text = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video]' : m.documentMessage ? '[Documento]' : m.stickerMessage ? '[Sticker]' : '');
+    if (!text) continue;
+    const phone = jid.split('@')[0]; let hit = all('leads').find(l => samePhone(l.data.phone, phone));
+    if (!hit) {
+      if (!st.autoLead || k.fromMe) continue;
+      hit = { id: newId(), data: { name: d.pushName || '+' + phone, phone: '+' + phone, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } };
+    }
+    if ((hit.data.log || []).some(e => e.wid && e.wid === k.id)) continue;
+    addLog(hit.id, hit.data, { from: k.fromMe ? 'me' : 'lead', text, at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' });
+  }
+}
+/* mensajes programados */
+let busy = false;
+setInterval(async () => {
+  if (busy) return; const st = settings(); if (!st.autoSend || !st.instance) return; busy = true;
+  try {
+    for (const l of all('leads')) for (const s of l.data.sched || []) {
+      if (s.done || s.at > Date.now() || !digits(l.data.phone)) continue;
+      const r = all('replies').find(x => x.data.name === s.reply); const text = r && r.data.text;
+      const lead = getDoc('leads', l.id); const item = (lead.sched || []).find(x => x.id === s.id); if (!item || item.done) continue;
+      item.done = true;
+      if (!text) { item.error = 'La respuesta rápida no tiene texto'; setDoc('leads', l.id, lead); continue; }
+      try { await sendText(lead.phone, text); addLog(l.id, lead, { from: 'me', text, at: Date.now(), auto: true }); } catch (e) { item.error = e.message; setDoc('leads', l.id, lead); }
+      await new Promise(r => setTimeout(r, 30000 + Math.random() * 30000));
+    }
+  } finally { busy = false; }
+}, 30000);
+
+/* ---------- HTTP ---------- */
+const send = (res, code, obj, headers) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
+const readBody = req => new Promise((ok, no) => { let b = ''; req.on('data', c => { b += c; if (b.length > 2e6) { no(new Error('grande')); req.destroy(); } }); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch { no(new Error('json')); } }); });
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+http.createServer(async (req, res) => {
+  try {
+    const u = new URL(req.url, 'http://x'), p = u.pathname, ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req)); } catch {} return send(res, 200, { ok: true }); }
+    if (p === '/api/login' && req.method === 'POST') {
+      if (limited(ip)) return send(res, 429, { error: 'Demasiados intentos. Espera 10 minutos.' });
+      const b = await readBody(req), email = String(b.email || '').trim().toLowerCase(), pw = String(b.password || '');
+      const usr = q('SELECT * FROM users WHERE email=?', email)[0];
+      if (!usr) return send(res, 401, { error: 'Ese correo no tiene acceso. Pídele al administrador que te agregue.' });
+      if (!usr.hash) {
+        if (!b.create) return send(res, 200, { needPassword: true });
+        if (pw.length < 8) return send(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres.' });
+        const salt = crypto.randomBytes(12).toString('hex'); run('UPDATE users SET salt=?,hash=? WHERE email=?', salt, hashPw(pw, salt), email);
+      } else if (hashPw(pw, usr.salt) !== usr.hash) return send(res, 401, { error: 'Contraseña incorrecta.' });
+      const token = crypto.randomBytes(24).toString('hex'); run('INSERT INTO sessions VALUES(?,?,?)', token, email, Date.now() + 30 * 864e5);
+      return send(res, 200, { ok: true }, { 'set-cookie': `sid=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${30 * 86400}` });
+    }
+    if (p.startsWith('/api/')) {
+      const me = userOf(req); if (!me) return send(res, 401, { error: 'Inicia sesión.' });
+      const admin = me.role === 'admin';
+      if (p === '/api/logout') { run('DELETE FROM sessions WHERE email=?', me.email); return send(res, 200, { ok: true }, { 'set-cookie': 'sid=; Path=/; Max-Age=0' }); }
+      if (p === '/api/state') {
+        if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
+        const data = {}; for (const c of COLLS) data[c] = all(c);
+        return send(res, 200, { v: version, me, data, users: q('SELECT email,name,role,hash IS NOT NULL AS active FROM users') });
+      }
+      if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
+      const b = await readBody(req);
+      if (p === '/api/write') {
+        if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
+        const id = b.op === 'add' ? newId() : String(b.id || '');
+        if (!/^[\w-]{1,40}$/.test(id)) return send(res, 400, { error: 'Id inválido' });
+        if (b.op === 'delete') delDoc(b.coll, id);
+        else if (b.op === 'update') { const cur = getDoc(b.coll, id); if (!cur) return send(res, 404, { error: 'No existe' }); setDoc(b.coll, id, { ...cur, ...b.data }); }
+        else setDoc(b.coll, id, b.data || {});
+        if (b.coll === 'settings' && b.data && b.data.instance) await setHook(b.data.instance).catch(() => {});
+        return send(res, 200, { ok: true, id });
+      }
+      if (p === '/api/users') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        const email = String(b.email || '').trim().toLowerCase();
+        if (b.op === 'delete') { if (email === me.email) return send(res, 400, { error: 'No puedes quitarte a ti mismo' }); run('DELETE FROM users WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
+        else if (b.op === 'reset') { run('UPDATE users SET salt=NULL,hash=NULL WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
+        else { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return send(res, 400, { error: 'Correo inválido' }); run('INSERT OR IGNORE INTO users(email,name,role) VALUES(?,?,?)', email, String(b.name || '').slice(0, 60), 'seller'); }
+        version++; return send(res, 200, { ok: true });
+      }
+      if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
+      if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
+      if (p === '/api/wa/qr') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const r = await evo('GET', '/instance/connect/' + encodeURIComponent(String(b.name || ''))); return send(res, 200, { base64: r.base64 || '', code: r.pairingCode || '' }); }
+      if (p === '/api/wa/send') {
+        const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
+        if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
+        if (!digits(lead.phone)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
+        await sendText(lead.phone, text); addLog(String(b.id), lead, { from: 'me', text, at: Date.now(), by: me.email });
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: 'No existe' });
+    }
+    const file = path.join(__dirname, 'public', p === '/' ? 'index.html' : path.normalize(p).replace(/^(\.\.[\/\\])+/, ''));
+    if (!file.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('No encontrado'); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' }); fs.createReadStream(file).pipe(res);
+  } catch (e) { send(res, 500, { error: e.message || 'Error' }); }
+}).listen(PORT, () => console.log('CRM escuchando en ' + PORT));
