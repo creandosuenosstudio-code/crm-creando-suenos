@@ -115,7 +115,6 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#embudos">Embudos</a>
       <a href="#chat">Chat</a>
       <a href="#tareas">Tareas</a>
-      <a href="#respuestas">Respuestas rápidas</a>
       <a href="#whatsapp">WhatsApp por QR</a>
       <a href="#equipo">Equipo</a>
     </div>
@@ -126,7 +125,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['resumen','chat','embudos','tareas','respuestas','whatsapp','equipo'];
+const VIEWS=['resumen','chat','embudos','tareas','whatsapp','equipo'];
 const main=document.getElementById('main');
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>el.textContent='',3500);}
@@ -448,9 +447,14 @@ addEventListener('click',e=>{const m=document.getElementById('c_menu');if(m&&m.s
 function addNote(){const id=S.chatId;if(!id)return;openForm('Agregar nota',[{key:'text',label:'Nota interna (solo la ve el equipo, no se envía al cliente)',type:'area',required:true}],async o=>{if(!await save(api('/api/note',{id,text:o.text})))return false;S.db.refresh();});}
 function pickReply(){
   const rs=[...S.replies].sort(byOrder);const d=h('dialog',{'aria-label':'Respuestas rápidas'});
-  d.append(h('div',{class:'dbody'},h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Respuestas rápidas'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
-    h('p',{class:'note small',style:'margin:0'},'Elige una y queda escrita en el cuadro de mensaje para que la revises antes de enviar.'),
-    rs.length?rs.map(r=>h('button',{class:'item',disabled:!r.text,style:'text-align:left;flex-direction:column;align-items:flex-start;gap:4px;width:100%',onclick:()=>{const t=document.getElementById('c_msg');d.close();if(t){t.value=r.text;t.focus();}}},h('strong',{},r.name),h('span',{class:'mute small',style:'white-space:pre-line'},r.text?r.text.slice(0,160):'Sin texto todavía: escríbelo en la sección Respuestas rápidas.'))):h('span',{class:'mute'},'No hay respuestas rápidas.')));
+  const edit=r=>openForm(r?'Editar respuesta rápida':'Nueva respuesta rápida',[{key:'name',label:'Nombre',required:true,value:r&&r.name},{key:'text',label:'Texto del mensaje',type:'area',value:r&&r.text}],
+    async o=>{if(!await (r?save(S.db.doc('replies/'+r.id).update(o)):save(S.db.collection('replies').add({...o,order:Date.now()}))))return false;d.close();pickReply();},
+    r&&(async()=>{if(!await save(S.db.doc('replies/'+r.id).delete()))return false;d.close();pickReply();}));
+  d.append(h('div',{class:'dbody'},h('div',{class:'row',style:'justify-content:space-between'},h('h2',{style:'flex:1 1 160px'},'Respuestas rápidas'),h('button',{class:'btn pri',onclick:()=>edit(null)},'Nueva respuesta'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
+    h('p',{class:'note small',style:'margin:0'},'Toca una y queda escrita en el cuadro de mensaje para que la revises antes de enviar. Con "Editar" cambias su texto.'),
+    rs.length?rs.map(r=>h('div',{class:'row',style:'flex-wrap:nowrap;align-items:stretch'},
+      h('button',{class:'item',disabled:!r.text,style:'text-align:left;flex-direction:column;align-items:flex-start;gap:4px;flex:1 1 auto;min-width:0',onclick:()=>{const t=document.getElementById('c_msg');d.close();if(t){t.value=r.text;t.focus();}}},h('strong',{},r.name),h('span',{class:'mute small',style:'white-space:pre-line'},r.text?r.text.slice(0,160):'Sin texto todavía. Pulsa Editar para escribirlo.')),
+      h('button',{class:'btn','aria-label':'Editar '+r.name,onclick:()=>edit(r)},'Editar'))):h('span',{class:'mute'},'No hay respuestas rápidas. Crea la primera con "Nueva respuesta".')));
   d.addEventListener('click',e=>{if(e.target===d)d.close();});d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
 }
 function schedMsg(){
@@ -587,7 +591,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['respuestas','Respuestas rápidas']];
+const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
@@ -612,7 +616,7 @@ function makeDb(){
 /* ---------- arranque ---------- */
 function render(){
   paintNav();if(S.me&&!can(S.view)){route();}
-  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas','recordatorios','respuestas'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
+  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
   document.querySelectorAll('#nav a').forEach(a=>a.getAttribute('href')==='#'+S.view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   if(document.getElementById('convDlg')){drawBoard();drawChat();return;}
   if(document.querySelector('dialog[open]:not(#leadDlg)'))return;
@@ -625,7 +629,7 @@ function render(){
   ({resumen:viewResumen,tareas:viewTareas,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
 function can(v){return !S.me||(S.me.perms||[]).includes(v);}
-function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','tareas','resumen','recordatorios','respuestas'].find(can)||'embudos');}
+function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','tareas','resumen'].find(can)||'embudos');}
 function paintNav(){document.querySelectorAll('#nav a').forEach(a=>{a.style.display=can(a.getAttribute('href').slice(1))?'':'none';});}
 addEventListener('hashchange',()=>{route();render();if(S.view==='whatsapp')loadWa();});
 document.getElementById('out').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});location.reload();});

@@ -190,7 +190,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
         if (b.coll === 'boards' && !admin) { const cur = b.op === 'add' ? null : getDoc('boards', String(b.id || '')); if (b.op === 'delete' || (cur ? cur.owner !== me.email : (b.op !== 'add' && b.op !== 'set')) || (b.data && b.data.owner !== undefined && b.data.owner !== me.email) || (!cur && (!b.data || b.data.owner !== me.email))) return send(res, 403, { error: 'Ese tablero es de otra persona' }); }
-        { const need = { replies: ['respuestas'], rules: ['recordatorios'], funnels: ['embudos'], leads: ['embudos', 'chat'], boards: ['tareas'] }[b.coll]; if (need && !need.some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' }); }
+        { const need = { replies: ['respuestas', 'embudos', 'chat'], rules: ['recordatorios'], funnels: ['embudos'], leads: ['embudos', 'chat'], boards: ['tareas'] }[b.coll]; if (need && !need.some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' }); }
         const id = b.op === 'add' ? newId() : String(b.id || '');
         if (!/^[\w-]{1,40}$/.test(id)) return send(res, 400, { error: 'Id inválido' });
         if (b.op === 'delete') delDoc(b.coll, id);
