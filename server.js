@@ -6,7 +6,7 @@ const ENV_URL = (process.env.EVO_URL || '').replace(/\/$/, ''), ENV_KEY = proces
 const ADMIN = (process.env.ADMIN_EMAIL || '').toLowerCase(), SELF = process.env.SELF_URL || 'http://crm:' + PORT;
 fs.mkdirSync(DATA, { recursive: true });
 const MEDIA = path.join(DATA, 'media'); fs.mkdirSync(MEDIA, { recursive: true });
-const EXT = { 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
+const EXT = { 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf', 'image/gif': 'gif', 'video/quicktime': 'mov', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'text/plain': 'txt', 'text/csv': 'csv', 'application/zip': 'zip', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx' };
 const MIME = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
 function saveMedia(b64, mime) { const buf = Buffer.from(String(b64).replace(/^data:[^,]*,/, ''), 'base64'); if (!buf.length || buf.length > 25e6) return ''; const base = String(mime || '').split(';')[0].trim(); const name = crypto.randomBytes(10).toString('hex') + '.' + (EXT[base] || 'bin'); fs.writeFileSync(path.join(MEDIA, name), buf); return name; }
 const db = new DatabaseSync(path.join(DATA, 'crm.db'));
@@ -102,10 +102,10 @@ setInterval(async () => {
   try {
     for (const l of all('leads')) for (const s of l.data.sched || []) {
       if (s.done || s.at > Date.now() || !digits(l.data.phone)) continue;
-      const r = all('replies').find(x => x.data.name === s.reply); const text = r && r.data.text;
+      const r = all('replies').find(x => x.data.name === s.reply); const text = (s.text && String(s.text).trim()) || (r && r.data.text);
       const lead = getDoc('leads', l.id); const item = (lead.sched || []).find(x => x.id === s.id); if (!item || item.done) continue;
       item.done = true;
-      if (!text) { item.error = 'La respuesta rápida no tiene texto'; setDoc('leads', l.id, lead); continue; }
+      if (!text) { item.error = 'El mensaje no tiene texto'; setDoc('leads', l.id, lead); continue; }
       try { await sendText(lead.phone, text); addLog(l.id, lead, { from: 'me', text, at: Date.now(), auto: true }); } catch (e) { item.error = e.message; setDoc('leads', l.id, lead); }
       await new Promise(r => setTimeout(r, 30000 + Math.random() * 30000));
     }
@@ -155,7 +155,7 @@ http.createServer(async (req, res) => {
         res.writeHead(302, { location: '/api/media/' + entry.media }); return res.end();
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
-      const b = await readBody(req, p === '/api/wa/audio' ? 35e6 : 2e6);
+      const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file') ? 35e6 : 2e6);
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
         const id = b.op === 'add' ? newId() : String(b.id || '');
@@ -198,6 +198,23 @@ http.createServer(async (req, res) => {
         const mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'audio/webm', media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El audio está vacío o es demasiado largo' });
         const r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: digits(lead.phone), audio: String(b.data).replace(/^data:[^,]*,/, ''), encoding: true });
         addLog(String(b.id), lead, { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '' });
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/note') {
+        const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim().slice(0, 4000);
+        if (!lead || !text) return send(res, 400, { error: 'Falta el lead o la nota' });
+        lead.log = [...(lead.log || []), { from: 'note', text, at: Date.now(), by: me.email }].slice(-200); setDoc('leads', String(b.id), lead);
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/wa/file') {
+        const lead = getDoc('leads', String(b.id || '')); if (!lead || !b.data) return send(res, 400, { error: 'Falta el lead o el archivo' });
+        if (!digits(lead.phone)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
+        const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
+        const mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'application/octet-stream', name = String(b.name || 'archivo').replace(/[\\/\r\n]/g, ' ').slice(0, 120), caption = String(b.caption || '').trim().slice(0, 3000);
+        const kind = mime.startsWith('image/') && mime !== 'image/svg+xml' ? 'image' : mime.startsWith('video/') ? 'video' : 'document';
+        const media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El archivo está vacío o pesa demasiado' });
+        const r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: digits(lead.phone), mediatype: kind, mimetype: mime, caption, media: String(b.data).replace(/^data:[^,]*,/, ''), fileName: name });
+        addLog(String(b.id), lead, { from: 'me', text: caption || (kind === 'image' ? '[Imagen]' : kind === 'video' ? '[Video]' : '[Documento]'), kind, media, file: name, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '' });
         return send(res, 200, { ok: true });
       }
       return send(res, 404, { error: 'No existe' });
