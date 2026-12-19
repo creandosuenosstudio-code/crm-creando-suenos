@@ -115,7 +115,6 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#embudos">Embudos</a>
       <a href="#chat">Chat</a>
       <a href="#tareas">Tareas</a>
-      <a href="#recordatorios">Recordatorios</a>
       <a href="#respuestas">Respuestas rápidas</a>
       <a href="#whatsapp">WhatsApp por QR</a>
       <a href="#equipo">Equipo</a>
@@ -127,7 +126,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['resumen','chat','embudos','tareas','recordatorios','respuestas','whatsapp','equipo'];
+const VIEWS=['resumen','chat','embudos','tareas','respuestas','whatsapp','equipo'];
 const main=document.getElementById('main');
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>el.textContent='',3500);}
@@ -163,6 +162,7 @@ function viewResumen(){
   const nuevos=L.filter(l=>{const f=(l.log||[])[0];return f&&f.at>=t0;}).length;
   const pend=L.flatMap(l=>(l.sched||[]).filter(s=>!s.done).map(s=>({l,s}))).sort((a,b)=>a.s.at-b.s.at);
   const go=(fn)=>()=>{fn();location.hash='#embudos';};
+  const myB=S.boards.find(x=>x.owner===S.me.email),due=myB?(myB.lists||[]).flatMap(li=>(li.cards||[]).filter(c=>c.due&&!c.done).map(c=>({c,li}))).sort((a,b)=>new Date(a.c.due)-new Date(b.c.due)):[],dueNow=due.filter(x=>dueCls(x.c.due));
   const tile=(n,label,fn)=>h(fn?'button':'div',{class:'tile',onclick:fn},h('b',{},n),h('span',{},label));
   const fs=[...S.funnels].sort(byOrder);
   main.replaceChildren(h('h1',{style:'font-size:26px'},'Resumen'),
@@ -174,7 +174,8 @@ function viewResumen(){
       tile(nuevos,'Leads nuevos hoy'),
       tile(msgs.filter(m=>m.from==='lead').length,'Mensajes recibidos hoy'),
       tile(msgs.filter(m=>m.from==='me').length,'Mensajes enviados hoy'),
-      tile(pend.length,'Mensajes programados pendientes')),
+      tile(pend.length,'Mensajes programados pendientes'),
+      can('tareas')&&tile(dueNow.length,'Tareas vencidas o para hoy',()=>{location.hash='#tareas';})),
     h('div',{class:'row',style:'align-items:stretch'},
       h('section',{class:'panel','aria-label':'Leads por estatus'},h('h3',{},'Por estatus'),
         STATUS.map(x=>{const n=L.filter(l=>(l.status||'')===x[0]).length;return h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%',onclick:go(()=>{S.fStatus=x[0];S.fRead='';S.fTag='';})},h('span',{},(x[2]?x[2]+' ':'')+x[1]),h('strong',{},n));})),
@@ -183,12 +184,16 @@ function viewResumen(){
         unread.length>8&&h('span',{class:'mute small'},'Y '+(unread.length-8)+' más.')),
       h('section',{class:'panel','aria-label':'Mensajes programados'},h('h3',{},'Próximos mensajes programados'),
         pend.length?pend.slice(0,6).map(x=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:()=>goChat(x.l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},(x.l.name||'Sin nombre')+': '+x.s.reply),h('span',{class:'chip warn',style:'flex:0 0 auto'},when(x.s.at)))):h('span',{class:'mute small'},'Nada programado.'),
-        !cfg().autoSend&&h('span',{class:'note small'},'Los envíos automáticos están apagados.'))),
+        !cfg().autoSend&&h('span',{class:'note small'},'Los envíos automáticos están apagados.')),
+      can('tareas')&&h('section',{class:'panel','aria-label':'Mis recordatorios'},h('h3',{},'Mis recordatorios de tareas'),
+        due.length?due.slice(0,6).map(x=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:()=>{S.tWho='';location.hash='#tareas';}},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},x.c.text),h('span',{class:'chip '+dueCls(x.c.due),style:'flex:0 0 auto'},dueTxt(x.c)))):h('span',{class:'mute small'},'Ninguna tarea con fecha. Ponle fecha tocando una tarjeta en Tareas.'))),
     h('div',{class:'row',style:'align-items:stretch'},fs.map(f=>{const cols=(f.columns||[]).map(c=>({c,n:L.filter(l=>l.funnel===f.id&&l.column===c.id).length})),max=Math.max(1,...cols.map(x=>x.n)),tot=cols.reduce((a,x)=>a+x.n,0);
       return h('section',{class:'panel','aria-label':'Embudo '+f.name},h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('h3',{},f.name),h('span',{class:'chip'},tot+(tot===1?' lead':' leads'))),
         cols.map(x=>h('div',{class:'barrow',title:x.c.name+': '+x.n},h('span',{class:'mute',style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},x.c.name),h('span',{},x.n>0&&h('i',{style:'width:'+Math.round(x.n/max*100)+'%'})),h('em',{},x.n))),
         h('button',{class:'btn',style:'align-self:flex-start',onclick:()=>{S.funnel=f.id;location.hash='#embudos';}},'Abrir embudo'));})));
 }
+function dueCls(d){const t=new Date(d).getTime(),e=new Date();e.setHours(23,59,59,999);return t<Date.now()?'red':t<=e.getTime()?'warn':'';}
+function dueTxt(c){const t=new Date(c.due).getTime();return (c.done?'':t<Date.now()?'Vencida · ':'')+when(t);}
 const T_DEF=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Tareas próxima semana','Tareas sin fecha','Ideas'];
 function viewTareas(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
@@ -205,8 +210,8 @@ function viewTareas(){
   function editList(li){openForm(li?'Editar lista':'Nueva lista',[{key:'name',label:'Nombre de la lista',required:true,value:li&&li.name},{key:'pos',label:'Posición',type:'select',value:String(li?lists.indexOf(li):lists.length),options:Array.from({length:lists.length+(li?0:1)},(_,i)=>({value:String(i),label:'Lugar '+(i+1)}))}],
     o=>{const rest=lists.filter(x=>x!==li);rest.splice(+o.pos,0,li?{...li,name:o.name}:{id:uid(),name:o.name,cards:[]});saveB(rest);},
     li&&(()=>{if((li.cards||[]).length){toast('La lista tiene tarjetas. Muévelas o bórralas antes.');return false;}saveB(lists.filter(x=>x!==li));}));}
-  function editCard(li,c){openForm('Tarea',[{key:'text',label:'Tarea',required:true,value:c.text},{key:'note',label:'Descripción',type:'area',value:c.note||''},{key:'list',label:'Lista',type:'select',value:li.id,options:lists.map(x=>({value:x.id,label:x.name}))}],
-    o=>{const nc={...c,text:o.text,note:o.note};saveB(lists.map(x=>x.id===o.list&&x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?nc:y)}:x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x.id===o.list?{...x,cards:[...(x.cards||[]),nc]}:x));},
+  function editCard(li,c){openForm('Tarea',[{key:'text',label:'Tarea',required:true,value:c.text},{key:'note',label:'Descripción',type:'area',value:c.note||''},{key:'due',label:'Recordatorio: fecha y hora (opcional)',type:'datetime-local',value:c.due||''},{key:'list',label:'Lista',type:'select',value:li.id,options:lists.map(x=>({value:x.id,label:x.name}))}],
+    o=>{const nc={...c,text:o.text,note:o.note,due:o.due||''};saveB(lists.map(x=>x.id===o.list&&x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?nc:y)}:x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x.id===o.list?{...x,cards:[...(x.cards||[]),nc]}:x));},
     ()=>{saveB(lists.map(x=>x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x));});}
   const board=h('div',{id:'tboard'},lists.map(li=>{
     const inp=h('input',{class:'inp','aria-label':'Nueva tarjeta en '+li.name,placeholder:'+ Añade una tarjeta',style:'min-height:36px;font-size:13px',onkeydown:e=>{if(e.key==='Enter'){const v=inp.value.trim();if(!v)return;inp.value='';S.tFocus=li.id;saveB(lists.map(x=>x.id===li.id?{...x,cards:[...(x.cards||[]),{id:uid(),text:v.slice(0,300),done:false}]}:x));}}});
@@ -214,7 +219,7 @@ function viewTareas(){
       h('div',{class:'row colhead'},h('h3',{},li.name),h('span',{class:'row',style:'gap:2px;flex-wrap:nowrap'},h('span',{class:'chip'},(li.cards||[]).length),h('button',{class:'colbtn','aria-label':'Editar lista '+li.name,onclick:()=>editList(li)},'⋯'))),
       (li.cards||[]).map(c=>h('div',{class:'card slim tcard'+(c.done?' done':''),draggable:true,ondragstart:e=>e.dataTransfer.setData('text/plain',li.id+'|'+c.id)},
         h('button',{class:'ck','aria-label':(c.done?'Marcar pendiente: ':'Marcar hecha: ')+c.text,'aria-pressed':String(!!c.done),onclick:()=>saveB(lists.map(x=>x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?{...y,done:!y.done}:y)}:x))},c.done?'✓':''),
-        h('button',{class:'tx',onclick:()=>editCard(li,c)},c.text,c.note&&h('span',{class:'mute',style:'display:block;font-size:11px'},'Con descripción')))),
+        h('button',{class:'tx',onclick:()=>editCard(li,c)},c.text,c.note&&h('span',{class:'mute',style:'display:block;font-size:11px'},'Con descripción'),c.due&&h('span',{class:'chip '+(c.done?'':dueCls(c.due)),style:'display:inline-block;margin-top:3px'},dueTxt(c))))),
       inp);}));
   let target=null;const cols=()=>[...board.querySelectorAll('.col')],pick=x=>{let best=null,bd=1e9;for(const c of cols()){const r=c.getBoundingClientRect(),d=x<r.left?r.left-x:x>r.right?x-r.right:0;if(d<bd){bd=d;best=c;}}return best;},mark=c=>{if(target===c)return;target&&target.classList.remove('over');target=c;c&&c.classList.add('over');};
   board.addEventListener('dragover',e=>{e.preventDefault();mark(pick(e.clientX));const r=board.getBoundingClientRect();if(e.clientX>r.right-110)board.scrollLeft+=26;else if(e.clientX<r.left+110)board.scrollLeft-=26;});
@@ -582,7 +587,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['recordatorios','Recordatorios'],['respuestas','Respuestas rápidas']];
+const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['respuestas','Respuestas rápidas']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
