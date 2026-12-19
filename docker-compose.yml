@@ -1,0 +1,22 @@
+services:
+  crm:
+    image: node:24-alpine
+    restart: unless-stopped
+    command: sh -c "apk add --no-cache git >/dev/null && rm -rf /app && git clone --depth 1 https://github.com/creandosuenosstudio-code/crm-creando-suenos /app && node /app/server.js"
+    ports:
+      - "3000"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.crm-creando.rule=Host(`crm.srv2292142.hstgr.cloud`)
+      - traefik.http.routers.crm-creando.entrypoints=websecure
+      - traefik.http.routers.crm-creando.tls.certresolver=letsencrypt
+      - traefik.http.services.crm-creando.loadbalancer.server.port=3000
+    environment:
+      EVO_URL: https://evolution-api-bg1j.srv2292142.hstgr.cloud
+      ADMIN_EMAIL: creandosuenosstudio@gmail.com
+      DATA_DIR: /data
+      SELF_URL: https://crm.srv2292142.hstgr.cloud
+    volumes:
+      - crm_data:/data
+volumes:
+  crm_data:

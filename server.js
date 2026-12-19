@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 3000, DATA = process.env.DATA_DIR || './data';
-const EVO_URL = (process.env.EVO_URL || '').replace(/\/$/, ''), EVO_KEY = process.env.EVO_KEY || '';
+const ENV_URL = (process.env.EVO_URL || '').replace(/\/$/, ''), ENV_KEY = process.env.EVO_KEY || '';
 const ADMIN = (process.env.ADMIN_EMAIL || '').toLowerCase(), SELF = process.env.SELF_URL || 'http://crm:' + PORT;
 fs.mkdirSync(DATA, { recursive: true });
 const db = new DatabaseSync(path.join(DATA, 'crm.db'));
@@ -22,6 +22,8 @@ const newId = () => crypto.randomBytes(8).toString('hex');
 const meta = k => (q('SELECT v FROM meta WHERE k=?', k)[0] || {}).v;
 if (!meta('secret')) run('INSERT INTO meta VALUES(?,?)', 'secret', crypto.randomBytes(18).toString('hex'));
 const SECRET = meta('secret');
+const setMeta = (k, v) => run('INSERT INTO meta VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v);
+const evoUrl = () => (meta('evoUrl') || ENV_URL).replace(/\/$/, ''), evoKey = () => meta('evoKey') || ENV_KEY;
 if (!meta('seeded')) {
   const s = JSON.parse(fs.readFileSync(path.join(__dirname, 'seed.json'), 'utf8'));
   for (const id in s.funnels) setDoc('funnels', id, { ...s.funnels[id], columns: s.funnels[id].columns.map(([i, n]) => ({ id: i, name: n })) });
@@ -45,10 +47,10 @@ function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(
 
 /* ---------- WhatsApp (Evolution API) ---------- */
 async function evo(method, p, body) {
-  if (!EVO_URL) throw new Error('WhatsApp no configurado');
-  const r = await fetch(EVO_URL + p, { method, headers: { apikey: EVO_KEY, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
+  if (!evoUrl() || !evoKey()) throw new Error('Falta configurar la conexión de WhatsApp');
+  const r = await fetch(evoUrl() + p, { method, headers: { apikey: evoKey(), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
   const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t.slice(0, 200) }; }
-  if (!r.ok) throw new Error('WhatsApp respondió ' + r.status);
+  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'La clave de la conexión no es correcta' : 'WhatsApp respondió ' + r.status);
   return j;
 }
 const digits = s => String(s || '').replace(/\D/g, '');
@@ -128,7 +130,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c);
-        return send(res, 200, { v: version, me, data, users: q('SELECT email,name,role,hash IS NOT NULL AS active FROM users') });
+        return send(res, 200, { v: version, me, data, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,hash IS NOT NULL AS active FROM users') });
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
       const b = await readBody(req);
@@ -149,6 +151,13 @@ http.createServer(async (req, res) => {
         else if (b.op === 'reset') { run('UPDATE users SET salt=NULL,hash=NULL WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
         else { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return send(res, 400, { error: 'Correo inválido' }); run('INSERT OR IGNORE INTO users(email,name,role) VALUES(?,?,?)', email, String(b.name || '').slice(0, 60), 'seller'); }
         version++; return send(res, 200, { ok: true });
+      }
+      if (p === '/api/wa/config') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        const url = String(b.url || '').trim().replace(/\/$/, ''); if (!/^https?:\/\/[\w.-]+(:\d+)?$/.test(url)) return send(res, 400, { error: 'Dirección inválida' });
+        setMeta('evoUrl', url); if (b.key) setMeta('evoKey', String(b.key).trim()); version++;
+        try { await instances(); } catch (e) { return send(res, 400, { error: e.message }); }
+        return send(res, 200, { ok: true });
       }
       if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
       if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
