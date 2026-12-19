@@ -191,6 +191,7 @@ function viewResumen(){
 }
 const T_DEF=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Tareas próxima semana','Tareas sin fecha','Ideas'];
 function viewTareas(){
+  if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const admin=S.me&&S.me.role==='admin';const who=(admin&&S.tWho&&S.users.some(u=>u.email===S.tWho))?S.tWho:S.me.email;
   const b=S.boards.find(x=>x.owner===who);const own=who===S.me.email;
   const saveB=lists=>{if(b){b.lists=lists;viewTareas();return save(S.db.doc('boards/'+b.id).update({lists}));}return Promise.resolve(false);};
