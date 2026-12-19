@@ -78,8 +78,8 @@ function onHook(body) {
     if (!text) continue;
     const phone = jid.split('@')[0]; let hit = all('leads').find(l => samePhone(l.data.phone, phone));
     if (!hit) {
-      if (!st.autoLead || k.fromMe) continue;
-      hit = { id: newId(), data: { name: d.pushName || '+' + phone, phone: '+' + phone, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } };
+      if (!st.autoLead) continue;
+      hit = { id: newId(), data: { name: (!k.fromMe && d.pushName) || '+' + phone, phone: '+' + phone, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } };
     }
     if ((hit.data.log || []).some(e => e.wid && e.wid === k.id)) continue;
     addLog(hit.id, hit.data, { from: k.fromMe ? 'me' : 'lead', text, at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' });
