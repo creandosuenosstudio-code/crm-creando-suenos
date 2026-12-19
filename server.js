@@ -27,6 +27,16 @@ const meta = k => (q('SELECT v FROM meta WHERE k=?', k)[0] || {}).v;
 if (!meta('secret')) run('INSERT INTO meta VALUES(?,?)', 'secret', crypto.randomBytes(18).toString('hex'));
 const SECRET = meta('secret');
 const setMeta = (k, v) => run('INSERT INTO meta VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, v);
+const MAIL_API = process.env.MAIL_API || 'https://api.brevo.com/v3/smtp/email';
+const mailReady = () => !!(meta('mailKey') && meta('mailFrom'));
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function sendMail(to, subject, html) {
+  if (!mailReady()) throw new Error('El correo no está conectado');
+  const r = await fetch(MAIL_API, { method: 'POST', headers: { 'api-key': meta('mailKey'), 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sender: { name: meta('mailName') || 'Creando Sueños CRM', email: meta('mailFrom') }, to: [{ email: to }], subject, htmlContent: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#12243a;max-width:520px">' + html + '</div>' }), signal: AbortSignal.timeout(15000) });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch {} throw new Error('Brevo rechazó el correo' + (m ? ': ' + String(m).slice(0, 160) : ' (' + r.status + ')')); }
+}
+const codeBox = c => '<p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:16px 0">' + esc(c) + '</p>';
+const inviteMail = (u, code) => sendMail(u.email, 'Tu acceso al CRM de Creando Sueños', '<p>Hola ' + esc(u.name || '') + ',</p><p>Te dieron acceso al CRM de Creando Sueños. Para entrar la primera vez:</p><ol><li>Abre <a href="' + esc(SELF) + '">' + esc(SELF) + '</a></li><li>Escribe este correo (' + esc(u.email) + ') y pulsa Entrar.</li><li>Escribe este código de ingreso y crea tu contraseña:</li></ol>' + codeBox(code) + '<p>Si no esperabas este correo, puedes ignorarlo.</p>');
 const evoUrl = () => (meta('evoUrl') || ENV_URL).replace(/\/$/, ''), evoKey = () => meta('evoKey') || ENV_KEY;
 if (!meta('seeded')) {
   const s = JSON.parse(fs.readFileSync(path.join(__dirname, 'seed.json'), 'utf8'));
@@ -40,6 +50,7 @@ try { run('ALTER TABLE users ADD COLUMN perms TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
+for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
 const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'recordatorios', 'respuestas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
@@ -124,7 +135,7 @@ const readBody = (req, max = 2e6) => new Promise((ok, no) => { let b = ''; req.o
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 http.createServer(async (req, res) => {
   try {
-    const u = new URL(req.url, 'http://x'), p = u.pathname, ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const u = new URL(req.url, 'http://x'), p = u.pathname, ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress);
     if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req, 45e6)); } catch {} return send(res, 200, { ok: true }); }
     if (p === '/api/login' && req.method === 'POST') {
       if (limited(ip)) return send(res, 429, { error: 'Demasiados intentos. Espera 10 minutos.' });
@@ -136,15 +147,22 @@ http.createServer(async (req, res) => {
         if (usr.code && String(b.code || '').trim() !== usr.code) return send(res, 400, { error: 'El código de ingreso no coincide. Pídeselo al administrador.' });
         if (pw.length < 8) return send(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres.' });
         const salt = crypto.randomBytes(12).toString('hex'); run('UPDATE users SET salt=?,hash=?,code=NULL,forgot=0 WHERE email=?', salt, hashPw(pw, salt), email); version++;
+      } else if (b.create) {
+        if (!usr.rcode || !usr.rexp || usr.rexp < Date.now()) return send(res, 400, { error: 'El código venció. Pulsa "Olvidé mi contraseña" otra vez.' });
+        if (String(b.code || '').trim() !== usr.rcode) { const t = (usr.rtries || 0) + 1; if (t >= 5) run('UPDATE users SET rcode=NULL,rexp=NULL,rtries=0 WHERE email=?', email); else run('UPDATE users SET rtries=? WHERE email=?', t, email); return send(res, 400, { error: t >= 5 ? 'Demasiados intentos. Pide un código nuevo.' : 'El código no coincide.' }); }
+        if (pw.length < 8) return send(res, 400, { error: 'La contraseña debe tener al menos 8 caracteres.' });
+        const salt = crypto.randomBytes(12).toString('hex'); run('UPDATE users SET salt=?,hash=?,rcode=NULL,rexp=NULL,rtries=0,forgot=0 WHERE email=?', salt, hashPw(pw, salt), email); run('DELETE FROM sessions WHERE email=?', email); version++;
       } else if (hashPw(pw, usr.salt) !== usr.hash) return send(res, 401, { error: 'Contraseña incorrecta.' });
       const token = crypto.randomBytes(24).toString('hex'); run('INSERT INTO sessions VALUES(?,?,?)', token, email, Date.now() + 30 * 864e5);
       return send(res, 200, { ok: true }, { 'set-cookie': `sid=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${30 * 86400}` });
     }
     if (req.method === 'POST' && p === '/api/forgot') {
-      const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress; if (limited(ip)) return send(res, 429, { error: 'Demasiados intentos. Espera 10 minutos.' });
+      const ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress); if (limited(ip)) return send(res, 429, { error: 'Demasiados intentos. Espera 10 minutos.' });
       const b = await readBody(req), email = String(b.email || '').trim().toLowerCase();
-      if (q('SELECT 1 FROM users WHERE email=? AND hash IS NOT NULL', email)[0]) { run('UPDATE users SET forgot=1 WHERE email=?', email); version++; }
-      return send(res, 200, { ok: true });
+      const fu = q('SELECT email,rexp FROM users WHERE email=? AND hash IS NOT NULL', email)[0];
+      if (fu && mailReady()) { if (!(fu.rexp && fu.rexp - 14 * 60000 > Date.now())) { const c = newCode(); run('UPDATE users SET rcode=?,rexp=?,rtries=0 WHERE email=?', c, Date.now() + 15 * 60000, email); sendMail(email, 'Tu código para cambiar la contraseña', '<p>Pediste cambiar tu contraseña del CRM de Creando Sueños. Este es tu código:</p>' + codeBox(c) + '<p>Vence en 15 minutos y sirve una sola vez. Si no lo pediste, ignora este correo: tu contraseña sigue igual.</p>').catch(e => console.error('mail', e.message)); } }
+      else if (fu) { run('UPDATE users SET forgot=1 WHERE email=?', email); version++; }
+      return send(res, 200, { ok: true, mailed: mailReady() });
     }
     if (p.startsWith('/api/')) {
       const me = userOf(req); if (!me) return send(res, 401, { error: 'Inicia sesión.' });
@@ -153,7 +171,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin) data.boards = data.boards.filter(x => x.data.owner === me.email);
-        return send(res, 200, { v: version, me, data, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
+        return send(res, 200, { v: version, me, data, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
       }
       if (req.method === 'GET' && p.startsWith('/api/media/')) {
         const name = path.basename(p); const f = path.join(MEDIA, name); if (!/^[a-f0-9]{20}\.\w+$/.test(name) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -187,8 +205,22 @@ http.createServer(async (req, res) => {
         if (b.op === 'perms') { if (email === me.email || email === ADMIN) return send(res, 400, { error: 'El acceso del usuario principal no se puede cambiar' }); if (!q('SELECT 1 FROM users WHERE email=?', email)[0]) return send(res, 404, { error: 'No existe' }); run('UPDATE users SET perms=?,role=? WHERE email=?', JSON.stringify((Array.isArray(b.perms) ? b.perms : []).filter(x => SECTIONS.includes(x))), b.admin ? 'admin' : 'seller', email); }
         else if (b.op === 'delete') { if (email === me.email) return send(res, 400, { error: 'No puedes quitarte a ti mismo' }); run('DELETE FROM users WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
         else if (b.op === 'reset') { run('UPDATE users SET salt=NULL,hash=NULL,forgot=0,code=? WHERE email=?', newCode(), email); run('DELETE FROM sessions WHERE email=?', email); }
-        else { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return send(res, 400, { error: 'Correo inválido' }); run('INSERT OR IGNORE INTO users(email,name,role,code) VALUES(?,?,?,?)', email, String(b.name || '').slice(0, 60), 'seller', newCode()); }
-        version++; return send(res, 200, { ok: true });
+        else { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return send(res, 400, { error: 'Correo inválido' }); run('INSERT OR IGNORE INTO users(email,name,role,code) VALUES(?,?,?,?)', email, String(b.name || '').slice(0, 60), 'seller', newCode()); b.op = 'invite'; }
+        let mailed = false, mailError = '';
+        if (b.op === 'invite' || b.op === 'reset') { const u = q('SELECT email,name,code FROM users WHERE email=?', email)[0]; if (u && u.code && mailReady()) { try { await inviteMail(u, u.code); mailed = true; } catch (e) { mailError = e.message; } } }
+        version++; return send(res, 200, { ok: true, mailed, mailError });
+      }
+      if (p === '/api/mail/config') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        const from = String(b.from || '').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(from)) return send(res, 400, { error: 'Escribe el correo remitente' });
+        if (!b.key && !meta('mailKey')) return send(res, 400, { error: 'Falta la clave de Brevo' });
+        setMeta('mailFrom', from); setMeta('mailName', String(b.name || 'Creando Sueños CRM').slice(0, 60)); if (b.key) setMeta('mailKey', String(b.key).trim()); version++;
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/mail/test') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        await sendMail(me.email, 'Prueba de correo del CRM', '<p>Si lees esto, el CRM de Creando Sueños ya puede enviar correos.</p>');
+        return send(res, 200, { ok: true });
       }
       if (p === '/api/wa/config') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
