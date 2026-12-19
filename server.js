@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS docs(coll TEXT, id TEXT, data TEXT, PRIMARY KEY(coll,
 CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY, name TEXT, role TEXT, salt TEXT, hash TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, email TEXT, exp INTEGER);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);`);
-const COLLS = ['funnels', 'leads', 'replies', 'rules', 'settings'];
+const COLLS = ['funnels', 'leads', 'replies', 'rules', 'settings', 'boards'];
 let version = Date.now();
 const q = (s, ...a) => db.prepare(s).all(...a), run = (s, ...a) => db.prepare(s).run(...a);
 const getDoc = (c, id) => { const r = q('SELECT data FROM docs WHERE coll=? AND id=?', c, id)[0]; return r ? JSON.parse(r.data) : null; };
@@ -40,7 +40,7 @@ try { run('ALTER TABLE users ADD COLUMN perms TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
-const SECTIONS = ['resumen', 'embudos', 'chat', 'recordatorios', 'respuestas'], DEF_PERMS = ['resumen', 'embudos', 'chat'];
+const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'recordatorios', 'respuestas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const settings = () => getDoc('settings', 'main') || {};
@@ -152,7 +152,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/logout') { run('DELETE FROM sessions WHERE email=?', me.email); return send(res, 200, { ok: true }, { 'set-cookie': 'sid=; Path=/; Max-Age=0' }); }
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
-        const data = {}; for (const c of COLLS) data[c] = all(c);
+        const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin) data.boards = data.boards.filter(x => x.data.owner === me.email);
         return send(res, 200, { v: version, me, data, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
       }
       if (req.method === 'GET' && p.startsWith('/api/media/')) {
@@ -171,7 +171,8 @@ http.createServer(async (req, res) => {
       const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file') ? 35e6 : 2e6);
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
-        { const need = { replies: ['respuestas'], rules: ['recordatorios'], funnels: ['embudos'], leads: ['embudos', 'chat'] }[b.coll]; if (need && !need.some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' }); }
+        if (b.coll === 'boards' && !admin) { const cur = b.op === 'add' ? null : getDoc('boards', String(b.id || '')); if (b.op === 'delete' || (cur ? cur.owner !== me.email : (b.op !== 'add' && b.op !== 'set')) || (b.data && b.data.owner !== undefined && b.data.owner !== me.email) || (!cur && (!b.data || b.data.owner !== me.email))) return send(res, 403, { error: 'Ese tablero es de otra persona' }); }
+        { const need = { replies: ['respuestas'], rules: ['recordatorios'], funnels: ['embudos'], leads: ['embudos', 'chat'], boards: ['tareas'] }[b.coll]; if (need && !need.some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' }); }
         const id = b.op === 'add' ? newId() : String(b.id || '');
         if (!/^[\w-]{1,40}$/.test(id)) return send(res, 400, { error: 'Id inválido' });
         if (b.op === 'delete') delDoc(b.coll, id);
