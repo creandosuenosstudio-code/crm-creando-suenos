@@ -517,11 +517,18 @@ function viewTeam(){
   const admin=S.me&&S.me.role==='admin';
   main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Equipo'),admin&&h('button',{class:'btn pri',onclick:()=>openForm('Agregar persona',[{key:'name',label:'Nombre',required:true},{key:'email',label:'Correo',type:'email',required:true}],o=>save(api('/api/users',o)).then(ok=>{if(ok)S.db.refresh();return ok;}))},'Agregar persona')),
     h('p',{class:'note',style:'margin:0'},'Cada persona entra con su correo. La primera vez el CRM le pide crear su propia contraseña.'),
-    ...S.users.map(u=>h('div',{class:'item'},h('div',{style:'flex:1 1 240px;display:flex;flex-direction:column;gap:4px'},h('strong',{},u.name||u.email),h('span',{class:'mute small'},u.email)),
-      h('span',{class:'chip'},u.role==='admin'?'Administrador':'Asesor'),h('span',{class:'chip '+(u.active?'ok':'warn')},u.active?'Activo':'Aún no ha entrado'),
-      admin&&u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('La próxima vez creará una contraseña nueva.');S.db.refresh();})},'Reiniciar contraseña'),
-      admin&&u.email!==S.me.email&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'))));
+    admin&&h('p',{class:'note',style:'margin:0'},'Marca a qué secciones entra cada persona. El cambio se aplica de inmediato. "WhatsApp por QR" y "Equipo" son solo para administradores.'),
+    ...S.users.map(u=>{const isAdm=u.role==='admin',main_=u.email===S.me.email,perms=u.perms||[];
+      const setP=(list,adm)=>save(api('/api/users',{op:'perms',email:u.email,perms:list,admin:adm})).then(()=>S.db.refresh());
+      return h('div',{class:'item',style:'align-items:flex-start'},h('div',{style:'flex:1 1 220px;display:flex;flex-direction:column;gap:4px'},h('strong',{},u.name||u.email),h('span',{class:'mute small'},u.email),
+          h('span',{class:'row',style:'gap:6px'},h('span',{class:'chip'},isAdm?'Administrador':'Asesor'),h('span',{class:'chip '+(u.active?'ok':'warn')},u.active?'Activo':'Aún no ha entrado'))),
+        admin&&h('fieldset',{style:'flex:2 1 320px;border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px',disabled:main_||isAdm},h('legend',{class:'small mute',style:'padding:0 0 4px'},main_?'Usuario principal: entra a todo':isAdm?'Administrador: entra a todo':'Puede entrar a'),
+          SECS.map(x=>h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:400'},h('input',{type:'checkbox',checked:isAdm||perms.includes(x[0]),style:'width:18px;height:18px',onchange:e=>setP(e.target.checked?[...perms,x[0]]:perms.filter(y=>y!==x[0]),false)}),x[1]))),
+        admin&&!main_&&h('button',{class:'btn',onclick:()=>setP(perms.filter(x=>SECS.some(y=>y[0]===x)),!isAdm)},isAdm?'Quitar administrador':'Hacer administrador'),
+        admin&&u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('La próxima vez creará una contraseña nueva.');S.db.refresh();})},'Reiniciar contraseña'),
+        admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
+const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['recordatorios','Recordatorios'],['respuestas','Respuestas rápidas']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
@@ -544,6 +551,8 @@ function makeDb(){
 
 /* ---------- arranque ---------- */
 function render(){
+  paintNav();if(S.me&&!can(S.view)){route();}
+  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','recordatorios','respuestas'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
   document.querySelectorAll('#nav a').forEach(a=>a.getAttribute('href')==='#'+S.view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   if(document.getElementById('convDlg')){drawBoard();drawChat();return;}
   if(document.querySelector('dialog[open]:not(#leadDlg)'))return;
@@ -554,7 +563,9 @@ function render(){
   if(act==='autoCol')return;
   ({resumen:viewResumen,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
-function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)?v:'embudos';}
+function can(v){return !S.me||(S.me.perms||[]).includes(v);}
+function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','resumen','recordatorios','respuestas'].find(can)||'embudos');}
+function paintNav(){document.querySelectorAll('#nav a').forEach(a=>{a.style.display=can(a.getAttribute('href').slice(1))?'':'none';});}
 addEventListener('hashchange',()=>{route();render();if(S.view==='whatsapp')loadWa();});
 document.getElementById('out').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});location.reload();});
 function start(){

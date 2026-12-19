@@ -36,6 +36,9 @@ if (!meta('seeded')) {
   setDoc('settings', 'main', { instance: '', autoLead: false, autoSend: false, autoFunnel: 'ventas', autoColumn: 'primer' });
   run('INSERT INTO meta VALUES(?,?)', 'seeded', '1');
 }
+try { run('ALTER TABLE users ADD COLUMN perms TEXT'); } catch {}
+const SECTIONS = ['resumen', 'embudos', 'chat', 'recordatorios', 'respuestas'], DEF_PERMS = ['resumen', 'embudos', 'chat'];
+const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const settings = () => getDoc('settings', 'main') || {};
 
@@ -44,7 +47,7 @@ const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 function userOf(req) {
   const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
   const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
-  return q('SELECT email,name,role FROM users WHERE email=?', s.email)[0] || null;
+  const u = q('SELECT email,name,role,perms FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); return u;
 }
 const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
@@ -140,7 +143,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c);
-        return send(res, 200, { v: version, me, data, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,hash IS NOT NULL AS active FROM users') });
+        return send(res, 200, { v: version, me, data, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u) })) });
       }
       if (req.method === 'GET' && p.startsWith('/api/media/')) {
         const name = path.basename(p); const f = path.join(MEDIA, name); if (!/^[a-f0-9]{20}\.\w+$/.test(name) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -158,6 +161,7 @@ http.createServer(async (req, res) => {
       const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file') ? 35e6 : 2e6);
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
+        { const need = { replies: ['respuestas'], rules: ['recordatorios'], funnels: ['embudos'], leads: ['embudos', 'chat'] }[b.coll]; if (need && !need.some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' }); }
         const id = b.op === 'add' ? newId() : String(b.id || '');
         if (!/^[\w-]{1,40}$/.test(id)) return send(res, 400, { error: 'Id inválido' });
         if (b.op === 'delete') delDoc(b.coll, id);
@@ -169,7 +173,8 @@ http.createServer(async (req, res) => {
       if (p === '/api/users') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
         const email = String(b.email || '').trim().toLowerCase();
-        if (b.op === 'delete') { if (email === me.email) return send(res, 400, { error: 'No puedes quitarte a ti mismo' }); run('DELETE FROM users WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
+        if (b.op === 'perms') { if (email === me.email || email === ADMIN) return send(res, 400, { error: 'El acceso del usuario principal no se puede cambiar' }); if (!q('SELECT 1 FROM users WHERE email=?', email)[0]) return send(res, 404, { error: 'No existe' }); run('UPDATE users SET perms=?,role=? WHERE email=?', JSON.stringify((Array.isArray(b.perms) ? b.perms : []).filter(x => SECTIONS.includes(x))), b.admin ? 'admin' : 'seller', email); }
+        else if (b.op === 'delete') { if (email === me.email) return send(res, 400, { error: 'No puedes quitarte a ti mismo' }); run('DELETE FROM users WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
         else if (b.op === 'reset') { run('UPDATE users SET salt=NULL,hash=NULL WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
         else { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return send(res, 400, { error: 'Correo inválido' }); run('INSERT OR IGNORE INTO users(email,name,role) VALUES(?,?,?)', email, String(b.name || '').slice(0, 60), 'seller'); }
         version++; return send(res, 200, { ok: true });
@@ -184,6 +189,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
       if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
       if (p === '/api/wa/qr') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const r = await evo('GET', '/instance/connect/' + encodeURIComponent(String(b.name || ''))); return send(res, 200, { base64: r.base64 || '', code: r.pairingCode || '' }); }
+      if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
       if (p === '/api/wa/send') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
