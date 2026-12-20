@@ -44,6 +44,17 @@ const inviteMail = (u, code) => sendMail(u.email, 'Tu acceso a Vértice, la plat
 const G_TOKEN = process.env.G_TOKEN_URL || 'https://oauth2.googleapis.com/token', G_API = process.env.G_CAL_API || 'https://www.googleapis.com/calendar/v3';
 const calKey = () => { try { const k = JSON.parse(meta('gcalKey') || ''); return k && k.client_email && k.private_key ? k : null; } catch { return null; } };
 let gTok = { t: '', exp: 0, who: '' };
+let gDrv = { t: '', exp: 0 };
+async function gDriveToken() {
+  const k = calKey(); if (!k) throw new Error('La cuenta de Google no está conectada en Vértice');
+  if (gDrv.t && gDrv.exp > Date.now() + 60000) return gDrv.t;
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url'), now = Math.floor(Date.now() / 1000);
+  const input = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ iss: k.client_email, scope: 'https://www.googleapis.com/auth/drive.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+  const sig = crypto.createSign('RSA-SHA256').update(input).sign(k.private_key, 'base64url');
+  const r = await fetch(G_TOKEN, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + input + '.' + sig, signal: AbortSignal.timeout(15000) });
+  const j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error('Google rechazó la clave' + (j.error_description ? ': ' + String(j.error_description).slice(0, 120) : ''));
+  gDrv = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }; return gDrv.t;
+}
 async function gToken() {
   const k = calKey(); if (!k) throw new Error('Google Calendar no está conectado');
   if (gTok.t && gTok.exp > Date.now() + 60000 && gTok.who === k.client_email) return gTok.t;
@@ -691,6 +702,33 @@ http.createServer(async (req, res) => {
         const multi = GEO.tz.city[c] || null; let tz = GEO.tz.def[c] || '';
         if (multi && city) { const nrm = x => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(), k = nrm(city); for (const z in multi) { if (multi[z].some(n => n === city || nrm(n) === k)) { tz = z; break; } } }
         return send(res, 200, { tz, multi: !!multi }); }
+      if (p === '/api/drive/scan' || p === '/api/drive/attach') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        const tok = await gDriveToken(), DR = process.env.G_DRIVE_API || 'https://www.googleapis.com/drive/v3', H = { authorization: 'Bearer ' + tok };
+        if (p === '/api/drive/scan') {
+          const root = String(b.folder || ''); if (!/^[\w-]{10,80}$/.test(root)) return send(res, 400, { error: 'Falta la carpeta' });
+          const out = [], queue = [{ id: root, path: '' }]; let folders = 0;
+          while (queue.length && folders < 3000 && out.length < 20000) { const f = queue.shift(); folders++; let pt = '';
+            do { const r = await fetch(DR + '/files?q=' + encodeURIComponent("'" + f.id + "' in parents and trashed=false") + '&fields=' + encodeURIComponent('nextPageToken,files(id,name,mimeType,size,modifiedTime)') + '&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true' + (pt ? '&pageToken=' + encodeURIComponent(pt) : ''), { headers: H, signal: AbortSignal.timeout(30000) });
+              const j = await r.json().catch(() => ({})); if (!r.ok) return send(res, 400, { error: 'Google Drive respondió ' + r.status + ': ' + String((j.error && j.error.message) || '').slice(0, 300) });
+              for (const x of j.files || []) { if (x.mimeType === 'application/vnd.google-apps.folder') queue.push({ id: x.id, path: f.path + '/' + x.name }); else out.push({ id: x.id, name: x.name, mime: x.mimeType, size: +x.size || 0, path: f.path, mod: x.modifiedTime }); }
+              pt = j.nextPageToken || ''; } while (pt);
+          }
+          return send(res, 200, { files: out, folders });
+        }
+        const res2 = []; for (const pr of (Array.isArray(b.pairs) ? b.pairs : []).slice(0, 40)) {
+          const fid = String(pr.file || ''), lid = String(pr.lead || ''), l = getDoc('leads', lid); if (!/^[\w-]{10,80}$/.test(fid) || !l) { res2.push({ file: fid, err: 'sin lead' }); continue; }
+          if ((l.docs || []).some(x => x.drive === fid)) { res2.push({ file: fid, ok: true, ya: true }); continue; } if ((l.docs || []).length >= 20) { res2.push({ file: fid, err: 'lleno' }); continue; }
+          try { const mr = await fetch(DR + '/files/' + fid + '?fields=' + encodeURIComponent('id,name,mimeType,size') + '&supportsAllDrives=true', { headers: H, signal: AbortSignal.timeout(20000) }); const md = await mr.json(); if (!mr.ok) throw new Error('meta ' + mr.status);
+            const gdoc = md.mimeType === 'application/vnd.google-apps.document', ext = gdoc ? 'pdf' : DOC_TYPES[md.mimeType]; if (!ext) throw new Error('tipo no admitido'); if (+md.size > 20e6) throw new Error('pesa más de 20 MB');
+            const dr = await fetch(DR + '/files/' + fid + (gdoc ? '/export?mimeType=application/pdf' : '?alt=media&supportsAllDrives=true'), { headers: H, signal: AbortSignal.timeout(60000) }); if (!dr.ok) throw new Error('descarga ' + dr.status);
+            const buf = Buffer.from(await dr.arrayBuffer()); if (!buf.length || buf.length > 20e6) throw new Error('vacío o muy grande'); if (ext === 'pdf' && buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('no es PDF');
+            let name = String(md.name || 'Contrato').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 115) || 'Contrato'; if (!new RegExp('\\.' + ext + '$', 'i').test(name)) name += '.' + ext;
+            const id = crypto.randomBytes(10).toString('hex'); fs.writeFileSync(path.join(DOCS, id + '.' + ext), buf); const cur = getDoc('leads', lid); cur.docs = [...(cur.docs || []), { id, name, ext, size: buf.length, at: Date.now(), by: me.email, drive: fid }]; setDoc('leads', lid, cur); res2.push({ file: fid, ok: true });
+          } catch (e) { res2.push({ file: fid, err: String(e.message).slice(0, 120) }); }
+        }
+        return send(res, 200, { res: res2 });
+      }
       if (p === '/api/leads/bulk') {
         if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' });
         const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].filter(x => /^[\w-]{1,40}$/.test(x)); if (!ids.length || ids.length > 3000) return send(res, 400, { error: 'Elige los leads' });
