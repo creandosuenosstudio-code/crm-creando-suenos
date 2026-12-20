@@ -78,7 +78,7 @@ try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
-const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
+const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'gastosfijos'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const settings = () => getDoc('settings', 'main') || {};
@@ -193,10 +193,15 @@ header .header-right{margin-left:auto}
 ::-webkit-scrollbar-corner{background:transparent}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#18365A;border-radius:6px}::-webkit-scrollbar-track{background:transparent}
 `;
-function finSkin(html, me) {
+function finSkin(html, me, gf) {
   const first = String(me.name || '').trim().split(/\s+/)[0], known = ['Juanpa', 'Valen', 'Jhonfer'].find(n => n.toLowerCase() === first.toLowerCase());
   const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<title>Finanzas · Vértice</title>';
-  const i = html.indexOf('</head>'); return i < 0 ? html : html.slice(0, i) + add + html.slice(i);
+  const css2 = '<style>' + (gf ? 'header{display:none!important}main{padding-top:4px!important}' : 'header nav button:nth-child(4){display:none!important}') + '</style>';
+  const js = '<script>(function(){var o=window.showSection;if(typeof o!=="function")return;' + (gf
+    ? 'window.gfDesbloqueado=function(){return true};window.showSection=function(){return o("presupuesto")};var go=function(){try{o("presupuesto")}catch(e){}};go();window.addEventListener("load",go);var ov=document.querySelector(".loading-overlay");if(ov)new MutationObserver(go).observe(ov,{attributes:true});'
+    : 'window.showSection=function(id){if(id==="presupuesto")return;return o(id)};') + '})();</script>';
+  let i = html.indexOf('</head>'); if (i < 0) return html; html = html.slice(0, i) + add + css2 + html.slice(i);
+  i = html.lastIndexOf('</body>'); return i < 0 ? html + js : html.slice(0, i) + js + html.slice(i);
 }
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
@@ -280,9 +285,10 @@ http.createServer(async (req, res) => {
         return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
       }
       if (req.method === 'GET' && p === '/api/fin/app') {
-        if (!me.perms.includes('finanzas')) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No tienes acceso a Finanzas.</p>'); }
+        const gf = /[?&]s=gf(&|$)/.test(req.url);
+        if (!me.perms.includes(gf ? 'gastosfijos' : 'finanzas')) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No tienes acceso a esta sección.</p>'); }
         if (!finCache.html || Date.now() - finCache.at > 60000) { try { const r = await fetch(FIN_URL, { signal: AbortSignal.timeout(15000), redirect: 'error' }); if (!r.ok) throw new Error('GitHub respondió ' + r.status); const t = await r.text(); if (t.length < 1000 || t.length > 5e6) throw new Error('archivo inesperado'); finCache = { html: t, at: Date.now() }; } catch (e) { if (!finCache.html) { res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No se pudo cargar Finanzas (' + String(e.message).replace(/[<>&]/g, '') + '). Intenta de nuevo en un momento.</p>'); } } }
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finCache.html, me));
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finCache.html, me, gf));
       }
       if (req.method === 'GET' && p.startsWith('/api/pic/')) {
         const id = path.basename(p), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id), f = path.join(PICS, id + '.img');
