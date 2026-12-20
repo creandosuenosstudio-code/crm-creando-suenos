@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 3000, DATA = process.env.DATA_DIR || './data';
 const ENV_URL = (process.env.EVO_URL || '').replace(/\/$/, ''), ENV_KEY = process.env.EVO_KEY || '';
-const ADMIN = (process.env.ADMIN_EMAIL || '').toLowerCase(), SELF = process.env.SELF_URL || 'http://crm:' + PORT;
+const ADMIN = (process.env.ADMIN_EMAIL || '').toLowerCase(), SELF = process.env.SELF_URL || 'http://crm:' + PORT, PUB = (process.env.PUBLIC_URL || 'https://vertice.creandosuenosstudio.com').replace(/\/+$/, '');
 fs.mkdirSync(DATA, { recursive: true });
 const MEDIA = path.join(DATA, 'media'); fs.mkdirSync(MEDIA, { recursive: true });
 const DOCS = path.join(DATA, 'docs'); fs.mkdirSync(DOCS, { recursive: true });
@@ -34,11 +34,11 @@ const mailReady = () => !!(meta('mailKey') && meta('mailFrom'));
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function sendMail(to, subject, html) {
   if (!mailReady()) throw new Error('El correo no está conectado');
-  const r = await fetch(MAIL_API, { method: 'POST', headers: { 'api-key': meta('mailKey'), 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sender: { name: meta('mailName') || 'Vértice · Creando Sueños', email: meta('mailFrom') }, to: [{ email: to }], subject, htmlContent: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#12243a;max-width:520px"><div style="background:#081423;border-radius:12px;padding:18px;text-align:center;margin-bottom:18px"><img src="' + esc(SELF) + '/logo.png" alt="Creando Sueños Studio" width="180" style="max-width:180px;height:auto;border:0;color:#ffffff;font-size:18px"><div style="color:#22D3FF;font-size:20px;font-weight:bold;letter-spacing:1px;margin-top:8px">Vértice</div></div>' + html + '</div>' }), signal: AbortSignal.timeout(15000) });
+  const r = await fetch(MAIL_API, { method: 'POST', headers: { 'api-key': meta('mailKey'), 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sender: { name: meta('mailName') || 'Vértice · Creando Sueños', email: meta('mailFrom') }, to: [{ email: to }], subject, htmlContent: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#12243a;max-width:520px"><div style="background:#081423;border-radius:12px;padding:18px;text-align:center;margin-bottom:18px"><img src="' + esc(PUB) + '/logo.png" alt="Creando Sueños Studio" width="180" style="max-width:180px;height:auto;border:0;color:#ffffff;font-size:18px"><div style="color:#22D3FF;font-size:20px;font-weight:bold;letter-spacing:1px;margin-top:8px">Vértice</div></div>' + html + '</div>' }), signal: AbortSignal.timeout(15000) });
   if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch {} throw new Error('Brevo rechazó el correo' + (m ? ': ' + String(m).slice(0, 160) : ' (' + r.status + ')')); }
 }
 const codeBox = c => '<p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:16px 0">' + esc(c) + '</p>';
-const inviteMail = (u, code) => sendMail(u.email, 'Tu acceso a Vértice, la plataforma de Creando Sueños', '<p>Hola ' + esc(u.name || '') + ',</p><p>Te dieron acceso a Vértice, la plataforma de Creando Sueños. Para entrar la primera vez:</p><ol><li>Abre <a href="' + esc(SELF) + '">' + esc(SELF) + '</a></li><li>Escribe este correo (' + esc(u.email) + ') y pulsa Entrar.</li><li>Escribe este código de ingreso y crea tu contraseña:</li></ol>' + codeBox(code) + '<p>Si no esperabas este correo, puedes ignorarlo.</p>');
+const inviteMail = (u, code) => sendMail(u.email, 'Tu acceso a Vértice, la plataforma de Creando Sueños', '<p>Hola ' + esc(u.name || '') + ',</p><p>Te dieron acceso a Vértice, la plataforma de Creando Sueños. Para entrar la primera vez:</p><ol><li>Abre <a href="' + esc(PUB) + '">' + esc(PUB) + '</a></li><li>Escribe este correo (' + esc(u.email) + ') y pulsa Entrar.</li><li>Escribe este código de ingreso y crea tu contraseña:</li></ol>' + codeBox(code) + '<p>Si no esperabas este correo, puedes ignorarlo.</p>');
 /* Google Calendar (solo lectura, con cuenta de servicio) */
 const G_TOKEN = process.env.G_TOKEN_URL || 'https://oauth2.googleapis.com/token', G_API = process.env.G_CAL_API || 'https://www.googleapis.com/calendar/v3';
 const calKey = () => { try { const k = JSON.parse(meta('gcalKey') || ''); return k && k.client_email && k.private_key ? k : null; } catch { return null; } };
@@ -229,12 +229,12 @@ function weekMailOne(x, r) {
     + (x.total ? '<p style="font-size:30px;font-weight:bold;margin:8px 0;color:' + weekColor(x.pct) + '">' + x.pct + '% · ' + esc(x.level) + '</p><p><b>Tareas:</b> hiciste ' + x.done + ' de ' + x.total + '.</p>' : '<p>Esta semana no tuviste tareas en tu tablero.</p>')
     + (x.citas != null ? '<p><b>Citas en tu calendario:</b> ' + x.citas + '.</p>' : '')
     + (x.pend.length ? '<p><b>Te faltó:</b></p><ul>' + x.pend.slice(0, 20).map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + (x.pend.length > 20 ? '<p>Y ' + (x.pend.length - 20) + ' más.</p>' : '') : (x.total ? '<p>No te quedó nada pendiente. ¡Semana completa!</p>' : ''))
-    + '<p><a href="' + esc(SELF) + '">Abrir Vértice</a></p>';
+    + '<p><a href="' + esc(PUB) + '">Abrir Vértice</a></p>';
 }
 function weekMailTeam(rows, r) {
   const d = t => new Date(t + BOG).toISOString().slice(8, 10) + '/' + new Date(t + BOG).toISOString().slice(5, 7), td = 'style="padding:6px 10px;border-bottom:1px solid #d5dde6;text-align:left"';
   return '<p>Resumen del equipo, semana del ' + d(r.from) + ' al ' + d(r.to - 864e5) + ':</p><table style="border-collapse:collapse;font-size:14px"><tr><th ' + td + '>Persona</th><th ' + td + '>Tareas</th><th ' + td + '>Avance</th><th ' + td + '>Citas</th><th ' + td + '>Nivel</th></tr>'
-    + rows.map(x => '<tr><td ' + td + '>' + esc(x.name) + '</td><td ' + td + '>' + x.done + ' de ' + x.total + '</td><td ' + td + '>' + (x.pct == null ? '—' : x.pct + '%') + '</td><td ' + td + '>' + (x.citas == null ? '—' : x.citas) + '</td><td ' + td + '><b style="color:' + weekColor(x.pct) + '">' + esc(x.level) + '</b></td></tr>').join('') + '</table><p><a href="' + esc(SELF) + '">Abrir Vértice</a></p>';
+    + rows.map(x => '<tr><td ' + td + '>' + esc(x.name) + '</td><td ' + td + '>' + x.done + ' de ' + x.total + '</td><td ' + td + '>' + (x.pct == null ? '—' : x.pct + '%') + '</td><td ' + td + '>' + (x.citas == null ? '—' : x.citas) + '</td><td ' + td + '><b style="color:' + weekColor(x.pct) + '">' + esc(x.level) + '</b></td></tr>').join('') + '</table><p><a href="' + esc(PUB) + '">Abrir Vértice</a></p>';
 }
 async function weekReport(onlyTo, noMail) {
   const r = weekRange(), us = weekUsers(), rows = []; for (const u of us) rows.push(await weekStats(u, r));
