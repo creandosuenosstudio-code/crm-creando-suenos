@@ -59,7 +59,7 @@ async function calEvents(id, from, to) {
     const r = await fetch(G_API + '/calendars/' + encodeURIComponent(id) + '/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=' + encodeURIComponent(new Date(from).toISOString()) + '&timeMax=' + encodeURIComponent(new Date(to).toISOString()) + (page ? '&pageToken=' + encodeURIComponent(page) : ''), { headers: { authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(15000) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status === 404 ? 'Este calendario todavía no está compartido con Vértice' : r.status === 403 ? 'Google no dio permiso para leer este calendario' : 'Google respondió ' + r.status);
-    for (const e of j.items || []) { if (e.status === 'cancelled') continue; out.push({ id: e.id, title: String(e.summary || '(Sin título)').slice(0, 200), start: (e.start && (e.start.dateTime || e.start.date)) || '', end: (e.end && (e.end.dateTime || e.end.date)) || '', allDay: !!(e.start && e.start.date), where: String(e.location || '').slice(0, 200), meet: e.hangoutLink || '', link: e.htmlLink || '' }); }
+    for (const e of j.items || []) { if (e.status === 'cancelled') continue; out.push({ id: e.id, title: String(e.summary || '(Sin título)').slice(0, 200), start: (e.start && (e.start.dateTime || e.start.date)) || '', end: (e.end && (e.end.dateTime || e.end.date)) || '', allDay: !!(e.start && e.start.date), where: String(e.location || '').slice(0, 200), desc: String(e.description || '').slice(0, 4000), descLong: String(e.description || '').length > 4000, rec: !!e.recurringEventId, meet: e.hangoutLink || '', link: e.htmlLink || '' }); }
     page = j.nextPageToken || ''; if (!page) break;
   }
   if (calCache.size > 200) calCache.clear(); calCache.set(key, { at: Date.now(), ev: out }); return out;
@@ -324,6 +324,22 @@ http.createServer(async (req, res) => {
         setMeta('gcalKey', JSON.stringify({ client_email: k.client_email, private_key: k.private_key })); gTok = { t: '', exp: 0, who: '' }; calCache.clear();
         try { await gToken(); } catch (e) { setMeta('gcalKey', ''); return send(res, 400, { error: e.message }); }
         version++; return send(res, 200, { ok: true, email: k.client_email });
+      }
+      if (p === '/api/cal/update' || p === '/api/cal/delete') {
+        if (!me.perms.includes('calendario')) return send(res, 403, { error: 'No tienes acceso al calendario' });
+        const c = (settings().calendars || []).find(x => x && x.id === String(b.cal || '')); if (!c) return send(res, 400, { error: 'Elige un calendario' });
+        const eid = String(b.id || ''); if (!/^[\w@.-]{1,200}$/.test(eid)) return send(res, 400, { error: 'Falta el evento' });
+        const url = G_API + '/calendars/' + encodeURIComponent(c.id) + '/events/' + encodeURIComponent(eid), t = await gToken();
+        const fail = st => send(res, 400, { error: st === 403 ? 'Vértice no tiene permiso de cambiar el calendario de ' + c.name + '.' : st === 404 || st === 410 ? 'Ese evento ya no existe en el calendario de ' + c.name + '.' : 'Google respondió ' + st });
+        if (p === '/api/cal/delete') { const r = await fetch(url, { method: 'DELETE', headers: { authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(15000) }); if (!r.ok && r.status !== 410) return fail(r.status); calCache.clear(); return send(res, 200, { ok: true }); }
+        const title = String(b.title || '').trim().slice(0, 200); if (!title) return send(res, 400, { error: 'Escribe el título' });
+        const patch = { summary: title }; if (typeof b.where === 'string') patch.location = b.where.slice(0, 200);
+        if (typeof b.desc === 'string') patch.description = b.desc.slice(0, 4000);
+        if (b.allDay) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return send(res, 400, { error: 'Elige la fecha' }); const d = new Date(b.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); patch.start = { date: b.date, dateTime: null, timeZone: null }; patch.end = { date: d.toISOString().slice(0, 10), dateTime: null, timeZone: null }; }
+        else if (b.start != null) { const a = +b.start, z = +b.end; if (!(a > 0 && z > a && z - a <= 24 * 36e5)) return send(res, 400, { error: 'Revisa la hora de inicio y de fin' }); patch.start = { dateTime: new Date(a).toISOString(), date: null }; patch.end = { dateTime: new Date(z).toISOString(), date: null }; }
+        const r = await fetch(url, { method: 'PATCH', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(patch), signal: AbortSignal.timeout(15000) });
+        if (!r.ok) return fail(r.status);
+        calCache.clear(); return send(res, 200, { ok: true });
       }
       if (p === '/api/cal/create') {
         if (!me.perms.includes('calendario') && !me.perms.includes('tareas')) return send(res, 403, { error: 'No tienes acceso al calendario' });
