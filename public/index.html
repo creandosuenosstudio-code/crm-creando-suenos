@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vértice · Creando Sueños</title>
+<link rel="icon" type="image/png" href="/icon.png">
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
@@ -119,7 +120,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 </style>
 <div id="app">
   <nav id="nav" aria-label="Principal">
-    <div class="brand"><span style="color:var(--acc)">Vértice</span><span style="display:block;font-size:11px;font-weight:500;letter-spacing:.4px;color:var(--mute);font-family:Inter,sans-serif">Creando Sueños</span></div>
+    <div class="brand" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px"><img src="/logo.png" alt="Creando Sueños Studio" width="150" height="90" style="width:150px;height:auto;display:block"><span style="color:var(--acc);letter-spacing:.5px">Vértice</span></div>
     <div style="display:flex;flex-direction:column;gap:4px">
       <a href="#resumen">Resumen</a>
       <a href="#embudos">Embudos</a>
@@ -684,7 +685,7 @@ function showLogin(){
   const form=h('form',{style:'display:flex;flex-direction:column;gap:14px',onsubmit:async ev=>{ev.preventDefault();try{const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:email.value,password:pw.value,create,code:code.value})});const j=await r.json();
       if(j.needPassword){create=true;pw.autocomplete='new-password';if(j.needCode)codeL.style.display='';forgot.style.display='none';msg.textContent=(j.needCode?'Escribe el código de ingreso que te dio el administrador y la':'Es tu primera vez. Escribe abajo la')+' contraseña que quieres usar (mínimo 8 caracteres).';pw.placeholder='Crea aquí tu contraseña';btn.textContent='Crear contraseña y entrar';pw.focus();return;}
       if(!r.ok){msg.textContent=j.error||'No se pudo entrar.';return;}location.reload();}catch(e){msg.textContent='Sin conexión con el servidor.';}}},
-    h('h1',{style:'font-size:22px'},h('span',{style:'color:var(--acc)'},'Vértice'),h('span',{style:'display:block;font-size:13px;font-weight:500;color:var(--mute)'},'Creando Sueños')),msg,h('label',{for:'lg_email'},'Correo',email),codeL,h('label',{for:'lg_pw'},'Contraseña',pw),btn,forgot);
+    h('img',{src:'/logo.png',alt:'Creando Sueños Studio',width:200,height:119,style:'width:200px;height:auto;align-self:center'}),h('h1',{style:'font-size:22px;text-align:center;color:var(--acc)'},'Vértice'),msg,h('label',{for:'lg_email'},'Correo',email),codeL,h('label',{for:'lg_pw'},'Contraseña',pw),btn,forgot);
   document.body.append(h('div',{id:'login',style:'position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;z-index:10'},h('div',{style:'width:min(380px,100%);padding:24px;border-radius:14px;background:var(--side);border:1px solid var(--line)'},form)));
 }
 function makeDb(){

@@ -32,7 +32,7 @@ const mailReady = () => !!(meta('mailKey') && meta('mailFrom'));
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 async function sendMail(to, subject, html) {
   if (!mailReady()) throw new Error('El correo no está conectado');
-  const r = await fetch(MAIL_API, { method: 'POST', headers: { 'api-key': meta('mailKey'), 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sender: { name: meta('mailName') || 'Vértice · Creando Sueños', email: meta('mailFrom') }, to: [{ email: to }], subject, htmlContent: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#12243a;max-width:520px">' + html + '</div>' }), signal: AbortSignal.timeout(15000) });
+  const r = await fetch(MAIL_API, { method: 'POST', headers: { 'api-key': meta('mailKey'), 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ sender: { name: meta('mailName') || 'Vértice · Creando Sueños', email: meta('mailFrom') }, to: [{ email: to }], subject, htmlContent: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#12243a;max-width:520px"><div style="background:#081423;border-radius:12px;padding:18px;text-align:center;margin-bottom:18px"><img src="' + esc(SELF) + '/logo.png" alt="Creando Sueños Studio" width="180" style="max-width:180px;height:auto;border:0;color:#ffffff;font-size:18px"><div style="color:#22D3FF;font-size:20px;font-weight:bold;letter-spacing:1px;margin-top:8px">Vértice</div></div>' + html + '</div>' }), signal: AbortSignal.timeout(15000) });
   if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch {} throw new Error('Brevo rechazó el correo' + (m ? ': ' + String(m).slice(0, 160) : ' (' + r.status + ')')); }
 }
 const codeBox = c => '<p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:16px 0">' + esc(c) + '</p>';
@@ -159,7 +159,7 @@ setInterval(async () => {
 /* ---------- HTTP ---------- */
 const send = (res, code, obj, headers) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
 const readBody = (req, max = 2e6) => new Promise((ok, no) => { let b = ''; req.on('data', c => { b += c; if (b.length > max) { no(new Error('grande')); req.destroy(); } }); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch { no(new Error('json')); } }); });
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
 http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress);
