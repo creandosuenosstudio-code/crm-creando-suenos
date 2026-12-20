@@ -198,6 +198,7 @@ function onHook(body) {
     if (isGroup && !k.fromMe) entry.who = String(d.pushName || '').slice(0, 40) || ('+' + digits(String(k.participantPn || k.participantAlt || k.participant || '').split('@')[0]).slice(-10));
     if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
     addLog(hit.id, hit.data, entry);
+    if (!k.fromMe && !isGroup) { try { reservaMatch(hit.id, entry.text); } catch {} }
     if (newGroup) nameGroup(hit.id, jid);
     if (picDue(hit.data)) fetchPic(hit.id);
   }
@@ -337,17 +338,32 @@ const setQuiet = (c, id, d) => run('INSERT INTO docs(coll,id,data) VALUES(?,?,?)
 const MAIL_RE = /^[^@\s<>"']+@[^@\s<>"']+\.[a-z]{2,}$/i, bajaTok = id => crypto.createHmac('sha256', String(SECRET)).update('baja:' + id).digest('hex').slice(0, 24);
 const MAIL_DAILY = () => Math.max(1, Math.min(5000, +meta('mailDaily') || 280));
 const mailDay = () => { let d = {}; try { d = JSON.parse(meta('mailDay') || '{}'); } catch {} const k = new Date().toISOString().slice(0, 10); return d.k === k ? d : { k, n: 0 }; };
+const mailOut = () => { try { return new Set(JSON.parse(meta('mailOut') || '[]')); } catch { return new Set(); } };
+let brevoCache = { at: 0, list: [] };
+async function brevoList() {
+  if (Date.now() - brevoCache.at < 5 * 60e3) return brevoCache.list;
+  const base = MAIL_API.replace(/\/smtp\/email$/, ''), id = +meta('brevoList') || 5, out = []; if (base === MAIL_API || !mailReady()) return [];
+  for (let off = 0; off < 20000; off += 500) { const r = await fetch(base + '/contacts/lists/' + id + '/contacts?limit=500&offset=' + off + '&sort=desc', { headers: { 'api-key': meta('mailKey'), accept: 'application/json' }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('Brevo respondió ' + r.status + ' al leer la lista de contactos'); const j = await r.json(); const c = j.contacts || [];
+    for (const x of c) { const em = String(x.email || '').trim().toLowerCase(); if (!MAIL_RE.test(em) || x.emailBlacklisted) continue; out.push({ id: 'e:' + em, email: em, name: String((x.attributes && (x.attributes.NOMBRE || x.attributes.FIRSTNAME)) || '').slice(0, 80) }); } if (c.length < 500) break; }
+  brevoCache = { at: Date.now(), list: out }; return out;
+}
+async function mailAudienceAny(me, a) {
+  if (String((a && a.funnel) || '') !== '__brevo') return mailAudience(me, a);
+  const out = mailOut(), bajaLead = new Set(all('leads').filter(l => l.data.noMail && l.data.email).map(l => String(l.data.email).trim().toLowerCase())), L = await brevoList(), seen = new Set(), list = []; let baja = 0;
+  for (const x of L) { if (out.has(x.email) || bajaLead.has(x.email)) { baja++; continue; } if (seen.has(x.email)) continue; seen.add(x.email); list.push(x); }
+  return { list, sin: 0, baja, total: L.length };
+}
 function mailAudience(me, a) {
-  const fid = String((a && a.funnel) || ''), col = String((a && a.column) || ''), seen = new Set(), list = [], L = all('leads'), out = new Set(L.filter(l => l.data.noMail && l.data.email).map(l => String(l.data.email).trim().toLowerCase())); let sin = 0, baja = 0, total = 0;
+  const fid = String((a && a.funnel) || ''), col = String((a && a.column) || ''), seen = new Set(), list = [], outE = mailOut(), L = all('leads'), out = new Set(L.filter(l => l.data.noMail && l.data.email).map(l => String(l.data.email).trim().toLowerCase())); let sin = 0, baja = 0, total = 0;
   for (const l of L) { const d = l.data; if ((d.gid && !String(d.email || '').trim()) || !fOk(me, d.funnel) || (fid && d.funnel !== fid) || (fid && col && d.column !== col)) continue; total++;
-    const em = String(d.email || '').trim().toLowerCase(); if (!MAIL_RE.test(em)) { sin++; continue; } if (d.noMail || out.has(em)) { baja++; continue; } if (seen.has(em)) continue; seen.add(em); list.push({ id: l.id, email: em, name: String(d.name || '').slice(0, 80) }); }
+    const em = String(d.email || '').trim().toLowerCase(); if (!MAIL_RE.test(em)) { sin++; continue; } if (d.noMail || out.has(em) || outE.has(em)) { baja++; continue; } if (seen.has(em)) continue; seen.add(em); list.push({ id: l.id, email: em, name: String(d.name || '').slice(0, 80) }); }
   return { list, sin, baja, total };
 }
 function mailHtml(c, r) {
   const first = String(r.name || '').replace(/[^\p{L}\p{N} .'-]/gu, ' ').trim().split(/\s+/)[0] || '', fill = t => String(t).replace(/\{nombre\}/gi, first);
   const para = esc(fill(c.body)).split(/\n{2,}/).map(p => '<p style="margin:0 0 14px">' + p.replace(/\n/g, '<br>').replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" style="color:#0b6fc2">$1</a>') + '</p>').join('');
   const btn = c.btnText && /^https:\/\/[^\s"<>]+$/.test(c.btnUrl || '') ? '<p style="margin:22px 0;text-align:center"><a href="' + esc(c.btnUrl) + '" style="display:inline-block;background:#1AA6F0;color:#ffffff;font-weight:bold;text-decoration:none;padding:13px 26px;border-radius:26px">' + esc(fill(c.btnText)) + '</a></p>' : '';
-  const out = PUB + '/baja/' + r.id + '/' + bajaTok(r.id);
+  const out = String(r.id).startsWith('e:') ? PUB + '/baja/e/' + Buffer.from(r.email).toString('base64url') + '/' + bajaTok('e:' + r.email) : PUB + '/baja/' + r.id + '/' + bajaTok(r.id);
   return { html: para + btn + '<p style="margin-top:28px;padding-top:14px;border-top:1px solid #d9e2ec;font-size:12px;color:#6b7c8f">Recibes este correo porque estás en contacto con Creando Sueños Studio. Si no quieres recibir más correos nuestros, <a href="' + esc(out) + '" style="color:#6b7c8f">date de baja aquí</a>.</p>', out, subject: fill(c.subject) };
 }
 let mailBusy = false;
@@ -357,7 +373,7 @@ async function mailWorker() {
     for (const row of all('campaigns')) { let c = row.data; if (c.status !== 'enviando') continue; let fails = 0, since = 0;
       for (const r of c.list) { if (r.st) continue; const live = getDoc('campaigns', row.id); if (!live || live.status !== 'enviando') break;
         const day = mailDay(); if (day.n >= MAIL_DAILY()) { c.note = 'Se llegó al tope de ' + MAIL_DAILY() + ' correos por día. Sigue sola mañana.'; setQuiet('campaigns', row.id, c); mailBusy = false; return; }
-        const lead = getDoc('leads', r.id); if (!lead || lead.noMail || all('leads').some(x => x.data.noMail && String(x.data.email || '').trim().toLowerCase() === r.email)) { r.st = 'x'; c.skip = (c.skip || 0) + 1; continue; }
+        const isE = String(r.id).startsWith('e:'), lead = isE ? {} : getDoc('leads', r.id); if (!lead || lead.noMail || mailOut().has(r.email) || all('leads').some(x => x.data.noMail && String(x.data.email || '').trim().toLowerCase() === r.email)) { r.st = 'x'; c.skip = (c.skip || 0) + 1; continue; }
         try { const m = mailHtml(c, r); await sendMail(r.email, m.subject, m.html, { brand: true, from: 'Creando Sueños Studio', headers: { 'List-Unsubscribe': '<' + m.out + '>' } }); r.st = 'ok'; c.sent = (c.sent || 0) + 1; fails = 0; day.n++; setMeta('mailDay', JSON.stringify(day)); }
         catch (e) { r.st = 'err'; c.fail = (c.fail || 0) + 1; c.lastErr = String(e.message).slice(0, 200); if (++fails >= 5) { r.st = ''; c.fail--; c.status = 'pausada'; c.note = 'Se pausó porque Brevo rechazó 5 correos seguidos: ' + c.lastErr; setQuiet('campaigns', row.id, c); mailBusy = false; return; } }
         c.note = ''; if (++since >= 5) { since = 0; const lv = getDoc('campaigns', row.id); if (lv && lv.status !== 'enviando') { c.status = lv.status; c.note = lv.note || ''; setQuiet('campaigns', row.id, c); break; } setQuiet('campaigns', row.id, c); }
@@ -369,6 +385,22 @@ async function mailWorker() {
   } catch {} finally { mailBusy = false; }
 }
 setInterval(mailWorker, 60000); setTimeout(mailWorker, 15000);
+/* ---------- reservas de la landing: guarda el correo en el lead cuando llega su mensaje de WhatsApp ---------- */
+const rNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+const reservas = () => { try { const a = JSON.parse(meta('reservas') || '[]'); return Array.isArray(a) ? a.filter(x => x && Date.now() - x.at < 4 * 864e5) : []; } catch { return []; } };
+const RES_RE = /hola,?\s+soy\s+(.{2,80}?)\s+y quiero conocer la comunidad ruta 500/i;
+function reservaNueva(o) {
+  const n = String(o.nombre || '').trim().slice(0, 80), e = String(o.correo || '').trim().toLowerCase().slice(0, 120); if (!n || !MAIL_RE.test(e)) return false;
+  const L = reservas().filter(x => !(x.e === e && rNorm(x.n) === rNorm(n))); const r = { n, e, i: String(o.inicio || '').slice(0, 40), at: Date.now() }; L.push(r);
+  const k = rNorm(n), since = Date.now() - 3 * 3600e3;
+  const hit = all('leads').filter(l => !l.data.gid && !l.data.email && (l.data.log || []).some(m => m.from === 'lead' && m.at > since && (RES_RE.exec(m.text || '') || [])[1] && rNorm(RES_RE.exec(m.text)[1]) === k));
+  if (hit.length === 1) { const d = getDoc('leads', hit[0].id); d.email = e; setDoc('leads', hit[0].id, d); r.lead = hit[0].id; }
+  setMeta('reservas', JSON.stringify(L.slice(-600))); return true;
+}
+function reservaMatch(leadId, text) {
+  const m = RES_RE.exec(String(text || '')); if (!m) return; const k = rNorm(m[1]), L = reservas(), c = L.filter(x => !x.lead && rNorm(x.n) === k).sort((a, b) => b.at - a.at)[0]; if (!c) return;
+  const d = getDoc('leads', leadId); if (!d) return; if (!d.email) { d.email = c.e; setDoc('leads', leadId, d); } c.lead = leadId; setMeta('reservas', JSON.stringify(L));
+}
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
@@ -441,7 +473,10 @@ http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress);
     if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req, 45e6)); } catch {} return send(res, 200, { ok: true }); }
+    if (p === '/hook/reserva') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'cache-control': 'no-store' }); if (req.method !== 'POST') return res.end();
+      let raw = ''; req.on('data', c => { raw += c; if (raw.length > 4000) req.destroy(); }); req.on('end', () => { try { if (limited(ip)) return; let o; try { o = JSON.parse(raw); } catch { o = Object.fromEntries(new URLSearchParams(raw)); } if (String(o.origen || '') === 'landing') reservaNueva(o); } catch {} }); return res.end(); }
     if (req.method === 'GET' && p.startsWith('/baja/')) { const [, , lid, tok] = p.split('/'); const page = t => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Creando Sueños Studio</title><body style="font-family:Arial,sans-serif;background:#081423;color:#EAF3FB;display:flex;min-height:90vh;align-items:center;justify-content:center;text-align:center;padding:24px"><div><h1 style="font-size:22px">Creando Sueños Studio</h1><p style="font-size:16px;line-height:1.5;max-width:420px">' + t + '</p></div></body>'); };
+      if (lid === 'e') { const parts = p.split('/'); let em = ''; try { em = Buffer.from(String(parts[3] || ''), 'base64url').toString('utf8').toLowerCase(); } catch {} if (!MAIL_RE.test(em) || String(parts[4] || '') !== bajaTok('e:' + em)) return page('Este enlace no es válido.'); const o = mailOut(); if (!o.has(em)) { o.add(em); setMeta('mailOut', JSON.stringify([...o].slice(-20000))); } return page('Listo. Ya no recibirás más correos nuestros.'); }
       const l = /^[\w-]{1,40}$/.test(lid || '') && getDoc('leads', lid); if (!l || String(tok || '') !== bajaTok(lid)) return page('Este enlace no es válido.'); if (!l.noMail) { l.noMail = true; l.noMailAt = Date.now(); setDoc('leads', lid, l); } return page('Listo. Ya no recibirás más correos nuestros.'); }
     if (p === '/api/login' && req.method === 'POST') {
       if (limited(ip)) return send(res, 429, { error: 'Demasiados intentos. Espera 10 minutos.' });
@@ -650,13 +685,13 @@ http.createServer(async (req, res) => {
         if (!me.perms.includes('email')) return send(res, 403, { error: 'No tienes acceso a Email marketing' });
         const clean = () => ({ subject: String(b.subject || '').trim().slice(0, 160), body: String(b.body || '').trim().slice(0, 8000), btnText: String(b.btnText || '').trim().slice(0, 60), btnUrl: String(b.btnUrl || '').trim().slice(0, 500) });
         const check = c => !c.subject ? 'Escribe el asunto' : !c.body ? 'Escribe el mensaje' : (c.btnText || c.btnUrl) && !(c.btnText && /^https:\/\/[^\s"<>]+$/.test(c.btnUrl)) ? 'El botón necesita texto y un enlace que empiece por https://' : '';
-        if (p === '/api/mail/aud') { const a = mailAudience(me, b), day = mailDay(); return send(res, 200, { n: a.list.length, sin: a.sin, baja: a.baja, total: a.total, muestra: a.list.slice(0, 6).map(x => x.name || x.email), ready: mailReady(), hoy: day.n, tope: MAIL_DAILY() }); }
+        if (p === '/api/mail/aud') { const a = await mailAudienceAny(me, b), day = mailDay(); return send(res, 200, { n: a.list.length, sin: a.sin, baja: a.baja, total: a.total, muestra: a.list.slice(0, 6).map(x => x.name || x.email), ready: mailReady(), hoy: day.n, tope: MAIL_DAILY() }); }
         if (p === '/api/mail/list') return send(res, 200, { list: all('campaigns').map(x => ({ id: x.id, subject: x.data.subject, at: x.data.at, by: x.data.by, aud: x.data.aud, total: x.data.list.length, sent: x.data.sent || 0, fail: x.data.fail || 0, skip: x.data.skip || 0, status: x.data.status, note: x.data.note || '' })).sort((x, y) => y.at - x.at).slice(0, 40) });
         if (!mailReady()) return send(res, 400, { error: 'El correo (Brevo) no está conectado en Vértice' });
         if (p === '/api/mail/test') { const c = clean(), er = check(c); if (er) return send(res, 400, { error: er }); const m = mailHtml(c, { id: 'prueba', name: me.name || '' }); await sendMail(me.email, '[Prueba] ' + m.subject, m.html, { brand: true, from: 'Creando Sueños Studio' }); return send(res, 200, { ok: true, to: me.email }); }
-        if (p === '/api/mail/send') { const c = clean(), er = check(c); if (er) return send(res, 400, { error: er }); const a = mailAudience(me, b); if (!a.list.length) return send(res, 400, { error: 'Nadie de ese grupo tiene correo' }); if (+b.sure !== a.list.length) return send(res, 400, { error: 'La lista cambió (ahora son ' + a.list.length + '). Revisa y vuelve a enviar.' });
-          const f = b.funnel && getDoc('funnels', String(b.funnel)), col = f && (f.columns || []).find(x => x.id === String(b.column || '')); const id = newId();
-          setQuiet('campaigns', id, { ...c, at: Date.now(), by: me.email, aud: f ? f.name + (col ? ' › ' + col.name : '') : 'Todos los leads', list: a.list.map(x => ({ ...x, st: '' })), sent: 0, fail: 0, status: 'enviando' }); setTimeout(mailWorker, 200); return send(res, 200, { ok: true, id, n: a.list.length }); }
+        if (p === '/api/mail/send') { const c = clean(), er = check(c); if (er) return send(res, 400, { error: er }); const a = await mailAudienceAny(me, b); if (!a.list.length) return send(res, 400, { error: 'Nadie de ese grupo tiene correo' }); if (+b.sure !== a.list.length) return send(res, 400, { error: 'La lista cambió (ahora son ' + a.list.length + '). Revisa y vuelve a enviar.' });
+          const f = b.funnel && b.funnel !== '__brevo' && getDoc('funnels', String(b.funnel)), col = f && (f.columns || []).find(x => x.id === String(b.column || '')); const id = newId();
+          setQuiet('campaigns', id, { ...c, at: Date.now(), by: me.email, aud: b.funnel === '__brevo' ? 'Reservas de la landing' : f ? f.name + (col ? ' › ' + col.name : '') : 'Todos los leads', list: a.list.map(x => ({ ...x, st: '' })), sent: 0, fail: 0, status: 'enviando' }); setTimeout(mailWorker, 200); return send(res, 200, { ok: true, id, n: a.list.length }); }
         if (p === '/api/mail/stop' || p === '/api/mail/resume') { const c = getDoc('campaigns', String(b.id || '')); if (!c) return send(res, 404, { error: 'No existe' }); if (p === '/api/mail/stop' && c.status === 'enviando') { c.status = 'pausada'; c.note = 'Pausada por ' + (me.name || me.email) + '.'; setQuiet('campaigns', String(b.id), c); } else if (p === '/api/mail/resume' && c.status === 'pausada') { c.status = 'enviando'; c.note = ''; setQuiet('campaigns', String(b.id), c); setTimeout(mailWorker, 200); } return send(res, 200, { ok: true }); }
         return send(res, 404, { error: 'No existe' });
       }

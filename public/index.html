@@ -1198,7 +1198,7 @@ function emPaintList(){const el=document.getElementById('em_list');if(!el)return
 function viewEmail(){
   if(document.getElementById('em_subject'))return;
   const fs=[...S.funnels].sort(byOrder),fx=()=>fs.find(x=>x.id===EM.f);
-  const fsel=h('select',{class:'inp',id:'em_f',onchange:e=>{EM.f=e.target.value;EM.c='';fillC();EM.aud=null;emPaintAud();emAud();}},h('option',{value:''},'Todos los leads con correo'),fs.map(x=>h('option',{value:x.id,selected:x.id===EM.f},x.name)));
+  const fsel=h('select',{class:'inp',id:'em_f',onchange:e=>{EM.f=e.target.value;EM.c='';fillC();EM.aud=null;emPaintAud();emAud();}},h('option',{value:''},'Todos los leads con correo'),h('option',{value:'__brevo',selected:EM.f==='__brevo'},'Quienes reservaron en la landing (lista de Brevo)'),fs.map(x=>h('option',{value:x.id,selected:x.id===EM.f},x.name)));
   const csel=h('select',{class:'inp',id:'em_c',onchange:e=>{EM.c=e.target.value;EM.aud=null;emPaintAud();emAud();}});
   const fillC=()=>{const f=fx();csel.disabled=!f;csel.replaceChildren(h('option',{value:''},f?'Todas las columnas':'—'),...((f&&f.columns)||[]).map(x=>h('option',{value:x.id,selected:x.id===EM.c},(x.group?x.group+' › ':'')+x.name)));};fillC();
   const fld=(id,label,el)=>h('label',{for:id,class:'small mute',style:'display:flex;flex-direction:column;gap:4px;flex:1 1 220px'},label,el);
