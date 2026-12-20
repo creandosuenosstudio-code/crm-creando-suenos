@@ -234,17 +234,18 @@ function weekMailTeam(rows, r) {
   return '<p>Resumen del equipo, semana del ' + d(r.from) + ' al ' + d(r.to - 864e5) + ':</p><table style="border-collapse:collapse;font-size:14px"><tr><th ' + td + '>Persona</th><th ' + td + '>Tareas</th><th ' + td + '>Avance</th><th ' + td + '>Citas</th><th ' + td + '>Nivel</th></tr>'
     + rows.map(x => '<tr><td ' + td + '>' + esc(x.name) + '</td><td ' + td + '>' + x.done + ' de ' + x.total + '</td><td ' + td + '>' + (x.pct == null ? '—' : x.pct + '%') + '</td><td ' + td + '>' + (x.citas == null ? '—' : x.citas) + '</td><td ' + td + '><b style="color:' + weekColor(x.pct) + '">' + esc(x.level) + '</b></td></tr>').join('') + '</table><p><a href="' + esc(SELF) + '">Abrir Vértice</a></p>';
 }
-async function weekReport(onlyTo) {
+async function weekReport(onlyTo, noMail) {
   const r = weekRange(), us = weekUsers(), rows = []; for (const u of us) rows.push(await weekStats(u, r));
   rows.sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct));
   if (!onlyTo) { const hist = weekHist().filter(h => h.week !== r.key); hist.push({ week: r.key, at: Date.now(), rows: rows.map(x => ({ email: x.email, name: x.name, total: x.total, done: x.done, pct: x.pct, citas: x.citas, level: x.level, pend: x.pend.slice(0, 20) })) }); setMeta('weekHist', JSON.stringify(hist.slice(-12))); version++; }
   let sent = 0; const fail = [];
+  if (noMail) return { sent, fail };
   for (const u of us) { const x = rows.find(y => y.email === u.email), to = onlyTo || u.email; if (onlyTo && u.email !== onlyTo) continue; try { await sendMail(to, 'Tu semana en Vértice: ' + (x.pct == null ? 'sin tareas' : x.pct + '% · ' + x.level), weekMailOne(x, r)); sent++; } catch (e) { fail.push(e.message); } }
   for (const u of us.filter(u => u.role === 'admin')) { if (onlyTo && u.email !== onlyTo) continue; try { await sendMail(u.email, 'Productividad del equipo esta semana', weekMailTeam(rows, r)); sent++; } catch (e) { fail.push(e.message); } }
   return { sent, fail: fail.slice(0, 3) };
 }
 { const d = new Date(Date.now() + BOG); if (!meta('weekSent')) setMeta('weekSent', d.getUTCDay() === WEEK_DAY && d.getUTCHours() >= WEEK_HOUR ? weekRange().key : '-'); }
-setInterval(() => { try { const d = new Date(Date.now() + BOG), r = weekRange(); if (d.getUTCDay() !== WEEK_DAY || d.getUTCHours() < WEEK_HOUR || meta('weekSent') === r.key || !mailReady()) return; setMeta('weekSent', r.key); weekReport().catch(() => {}); } catch {} }, 60000);
+setInterval(() => { try { const d = new Date(Date.now() + BOG), r = weekRange(); if (d.getUTCDay() !== WEEK_DAY || d.getUTCHours() < WEEK_HOUR || meta('weekSent') === r.key) return; setMeta('weekSent', r.key); weekReport(null, true).catch(() => {}); } catch {} }, 60000);
 /* recursos: links del equipo con su imagen */
 const RES_DEF = [{ id: 'r1', name: 'Song Mission', url: 'https://songmission.com', desc: 'Nuestra app para artistas cristianos.' }, { id: 'r2', name: 'Agenda de ventas', url: 'https://creandosuenosstudio.com/', desc: 'Agenda de las llamadas grupales.' }, { id: 'r3', name: 'Agenda Juanpa', url: 'https://creandosuenosstudio.com/index-juanpa.html', desc: 'Sesiones 1 a 1 con Juanpa.' }, { id: 'r4', name: 'Agenda Catalina', url: 'https://creandosuenosstudio.com/onboarding-catalina.html', desc: 'Onboarding con Catalina.' }];
 try { const st = getDoc('settings', 'main'); if (st && !Array.isArray(st.resources)) { st.resources = RES_DEF; setDoc('settings', 'main', st); } } catch {}

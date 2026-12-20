@@ -260,10 +260,10 @@ function weekPanel(){
       return x.pct<50?(soy?'😅 Uy, jefe… vas en '+x.pct+'%. Así no puedes regañar a nadie.':'😅 Uy… vas en '+x.pct+'%. '+jefe+' te va a regañar. ¡Ponte las pilas!'):x.pct<90?'💪 Vas bien, ya pasaste la mitad. Un empujón más y cierras la semana.':'🏆 ¡Semana destacada! Así da gusto.';})()),
     x.pend.length>0&&h('details',{class:'checks'},h('summary',{},'Te falta',h('span',{class:'mute',style:'font-weight:500'},' · '+x.pend.length+(x.pend.length===1?' tarea':' tareas'))),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},x.pend.slice(0,30).map(t=>h('span',{class:'small'},'○ '+t)))),
     W.last&&h('span',{class:'mute small'},'Semana pasada: '+(W.last.pct==null?'sin tareas':W.last.pct+'% · '+W.last.level+' ('+W.last.done+' de '+W.last.total+' tareas)')),
-    h('span',{class:'mute small'},'El avance sale de las tareas marcadas como hechas en tu tablero de Tareas. Cada sábado a las 5 p. m. llega por correo el resumen de la semana.'));
+    h('span',{class:'mute small'},'El avance sale de las tareas marcadas como hechas en tu tablero de Tareas.'));
   if(!admin||!W.team)return mine;
   const team=h('section',{class:'panel','aria-label':'Productividad del equipo'},
-    h('div',{class:'row',style:'justify-content:space-between'},h('h3',{},'Productividad del equipo esta semana'),W.mailReady&&h('button',{class:'btn',style:'min-height:34px;font-size:13px',onclick:async e=>{e.target.disabled=true;try{await api('/api/week/test',{});toast('Te envié a tu correo el resumen de prueba (el tuyo y el del equipo).');}catch(x){toast(x.message);}e.target.disabled=false;}},'Enviarme el resumen de prueba')),
+    h('div',{class:'row',style:'justify-content:space-between'},h('h3',{},'Productividad del equipo esta semana')),
     W.team.map(r=>h('div',{class:'wrow'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'},r.name),weekBar(r),h('em',{},r.pct==null?'—':r.pct+'%'),h('span',{class:'small mute',style:'white-space:nowrap'},r.done+'/'+r.total+' tareas'+(r.citas!=null?' · '+r.citas+' citas':'')),h('span',{class:'lvl '+lvlCls(r.pct)},r.level))),
     W.lastTeam&&h('details',{class:'checks'},h('summary',{},'Semana pasada'),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},W.lastTeam.rows.map(r=>h('span',{class:'small'},r.name+': '+(r.pct==null?'sin tareas':r.pct+'% · '+r.level+' ('+r.done+' de '+r.total+')'))))));
   return h('div',{class:'row',style:'align-items:stretch'},mine,team);}
