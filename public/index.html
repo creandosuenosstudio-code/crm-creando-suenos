@@ -48,6 +48,7 @@ button{cursor:pointer}
 .col{transition:border-color .12s,box-shadow .12s,background .12s}.col.over{border-color:var(--acc);box-shadow:var(--glow);background:rgba(34,211,255,.08)}
 .card[draggable=true]{cursor:grab}.card[draggable=true]:active{cursor:grabbing}
 .col h3{font-family:Inter,sans-serif;font-size:14px;color:#fff;letter-spacing:.2px}
+.arate{flex:0 0 auto;min-width:44px;height:32px;border-radius:16px;border:0;background:rgba(2,24,36,.35);color:inherit;font:inherit;font-weight:700;font-size:13px;cursor:pointer}.arate:hover{background:rgba(2,24,36,.55)}
 .colhead.grab{cursor:grab}.colhead.grab:active{cursor:grabbing}.col.dragging{opacity:.45}.col.insL{box-shadow:-5px 0 0 0 var(--acc)}.col.insR{box-shadow:5px 0 0 0 var(--acc)}
 .colhead{margin:-12px -12px 0;padding:4px 4px 4px 12px;border-radius:11px 11px 0 0;background:linear-gradient(180deg,#123E66,#0B2A47);border-bottom:2px solid var(--acc);justify-content:space-between;flex-wrap:nowrap}
 .card.tcard{display:flex;flex-direction:row;gap:8px;align-items:flex-start;flex-wrap:nowrap}
@@ -927,7 +928,9 @@ function goChat(id){if(S.view==='chat'){S.chatId=id;resetPane();drawChat();}else
 function mediaNode(m,lid){
   if(!m.kind)return null;const src=m.media?'/api/media/'+m.media:(m.wid&&m.wid!=='x'?'/api/mediaw/'+lid+'/'+encodeURIComponent(m.wid):'');
   if(!src)return h('em',{},m.kind==='audio'?'Nota de voz (no disponible)':'Archivo no disponible');
-  if(m.kind==='audio')return h('audio',{controls:true,preload:'none',src,style:'display:block;width:min(280px,62vw);height:40px;margin-bottom:4px'});
+  if(m.kind==='audio'){const au=h('audio',{controls:true,preload:'none',src,style:'display:block;flex:1 1 auto;min-width:0;width:min(250px,56vw);height:40px'}),lab=()=>String(S.aRate||1).replace('.',',')+'x',set=()=>{try{au.playbackRate=S.aRate||1;}catch(e){}};
+    const b=h('button',{type:'button',class:'arate','aria-label':'Velocidad del audio',title:'Cambiar la velocidad',onclick:e=>{e.stopPropagation();S.aRate=({1:1.5,1.5:2,2:1})[S.aRate||1]||1;set();document.querySelectorAll('.arate').forEach(x=>x.textContent=lab());}},lab());
+    au.addEventListener('play',set);au.addEventListener('loadedmetadata',set);return h('span',{style:'display:flex;align-items:center;gap:6px;margin-bottom:4px'},au,b);}
   if(m.kind==='image')return h('a',{href:src,target:'_blank',rel:'noopener'},h('img',{src,alt:'Imagen del chat',loading:'lazy',style:'display:block;max-width:min(280px,62vw);border-radius:12px;margin-bottom:4px'}));
   if(m.kind==='video')return h('video',{controls:true,preload:'none',src,style:'display:block;max-width:min(300px,62vw);border-radius:12px;margin-bottom:4px'});
   return h('a',{href:src,target:'_blank',rel:'noopener',download:m.file||'',style:'color:inherit;font-weight:600;display:block'},'Documento: '+(m.file||'abrir'));
