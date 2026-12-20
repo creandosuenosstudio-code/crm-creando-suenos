@@ -123,7 +123,7 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .col.grp{cursor:pointer;flex-basis:200px;width:200px;border-style:dashed;border-color:#3E7FD0;background:linear-gradient(180deg,#0B2340,#081423)}
 .col.grp:hover,.col.grp:focus-visible{border-color:var(--acc);box-shadow:var(--glow)}
 .col.grp .sub{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--soft);padding:5px 8px;border-radius:8px;background:rgba(16,38,60,.8)}
-.grpbar{flex:0 0 30px;width:30px;border-radius:10px;border:1px dashed #3E7FD0;background:#0B2340;color:#BFE3FF;font-weight:700;font-size:12.5px;writing-mode:vertical-rl;transform:rotate(180deg);padding:10px 0;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;overflow:hidden}
+.grpbar{flex:0 0 30px;width:30px;border-radius:10px;border:1px dashed #3E7FD0;background:#0B2340;color:#BFE3FF;font-weight:700;font-size:12.5px;writing-mode:vertical-rl;transform:rotate(180deg);padding:10px 0;display:flex;align-items:center;justify-content:flex-end;gap:8px;white-space:nowrap;overflow:hidden}
 .grpbar:hover,.grpbar:focus-visible{border-color:var(--acc);color:#fff;box-shadow:var(--glow)}
 .col.ing{border-color:#2B5C96}
 .grpside{flex:0 0 30px;display:flex;flex-direction:column;gap:6px;align-items:center}.grpside .grpbar{flex:1 1 auto}
@@ -744,7 +744,7 @@ function drawBoard(){
         h('div',{class:'row colhead'},h('h3',{},'▸ '+r.g),h('span',{class:'row',style:'gap:4px;flex-wrap:nowrap'},un>0&&h('span',{class:'ub',title:un+' chats sin leer'},un),h('span',{class:'chip'},tot),h('button',{class:'colbtn','aria-label':'Editar o deshacer el grupo '+r.g,title:'Editar o deshacer el grupo',onclick:e=>{e.stopPropagation();groupDlg(f,r.g);}},'⋯'))),
         per.map(x=>h('div',{class:'sub'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},x.c.name),h('b',{},x.L.length))),
         h('span',{class:'mute small'},r.cols.length+(r.cols.length===1?' columna plegada':' columnas plegadas'))));}
-    else{out.push(h('div',{class:'grpside'},h('button',{class:'grpbar','aria-expanded':'true','aria-label':'Plegar el grupo '+r.g,title:'Plegar las columnas de '+r.g,onclick:tog},'▾ '+r.g),h('button',{class:'colbtn','aria-label':'Editar o deshacer el grupo '+r.g,title:'Editar o deshacer el grupo',onclick:()=>groupDlg(f,r.g)},'⋯')));r.cols.forEach(c=>out.push(colEl(c,true)));}}
+    else{out.push(h('div',{class:'grpside'},h('button',{class:'colbtn','aria-label':'Editar o deshacer el grupo '+r.g,title:'Editar o deshacer el grupo',onclick:()=>groupDlg(f,r.g)},'⋯'),h('button',{class:'grpbar','aria-expanded':'true','aria-label':'Plegar el grupo '+r.g,title:'Plegar las columnas de '+r.g,onclick:tog},r.g+' ▾')));r.cols.forEach(c=>out.push(colEl(c,true)));}}
   board.replaceChildren(...out);
 }
 function moveCol(id,refId,after){const f=curFunnel();if(!f)return;const cols=f.columns||[],m=cols.find(x=>x.id===id);if(!m||!refId||id===refId){drawBoard();return;}
