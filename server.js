@@ -254,6 +254,7 @@ const privIp = ip => /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[
 async function safeUrl(u) { const x = new URL(u); if (x.protocol !== 'https:' && !process.env.RES_TEST) throw new Error('solo https'); if (process.env.RES_TEST) return x; if (/^[\d.]+$|:/.test(x.hostname) || /(^|\.)(localhost|local|internal|lan)$/i.test(x.hostname)) throw new Error('host no permitido'); const a = await dns.lookup(x.hostname, { all: true }); if (!a.length || a.some(r => privIp(r.address))) throw new Error('host no permitido'); return x; }
 async function resThumb(r) {
   const base = path.join(RESDIR, r.id), key = 'v2|' + String(r.img || '') + '|' + r.url; let old = ''; try { old = fs.readFileSync(base + '.src', 'utf8'); } catch {}
+  if (fs.existsSync(base + '.up') && fs.existsSync(base + '.img')) return true;
   if (old === key && fs.existsSync(base + '.img')) return true;
   if (old === key && fs.existsSync(base + '.none') && Date.now() - fs.statSync(base + '.none').mtimeMs < 864e5) return false;
   if (resBusy.has(r.id)) return resBusy.get(r.id);
@@ -481,6 +482,16 @@ http.createServer(async (req, res) => {
         const from = String(b.from || '').trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(from)) return send(res, 400, { error: 'Escribe el correo remitente' });
         if (!b.key && !meta('mailKey')) return send(res, 400, { error: 'Falta la clave de Brevo' });
         setMeta('mailFrom', from); setMeta('mailName', String(b.name || 'Vértice · Creando Sueños').slice(0, 60)); if (b.key) setMeta('mailKey', String(b.key).trim()); version++;
+        return send(res, 200, { ok: true });
+      }
+      if (p === '/api/res/upload') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        const id = String(b.id || ''); if (!/^[\w-]{1,40}$/.test(id)) return send(res, 400, { error: 'Falta el recurso' });
+        const base = path.join(RESDIR, id);
+        if (b.remove) { for (const e of ['.up', '.img', '.type', '.src', '.none']) { try { fs.unlinkSync(base + e); } catch {} } return send(res, 200, { ok: true }); }
+        const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.data || '')); if (!m) return send(res, 400, { error: 'La imagen no es válida' });
+        const buf = Buffer.from(m[2], 'base64'); if (buf.length < 80 || buf.length > 1.5e6) return send(res, 400, { error: 'La imagen está vacía o pesa demasiado' });
+        fs.writeFileSync(base + '.img', buf); fs.writeFileSync(base + '.type', m[1]); fs.writeFileSync(base + '.up', ''); try { fs.unlinkSync(base + '.none'); } catch {}
         return send(res, 200, { ok: true });
       }
       if (p === '/api/week') {
