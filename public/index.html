@@ -77,7 +77,8 @@ button{cursor:pointer}
  #convDlg .msg{max-width:86%;font-size:15px;padding:7px 11px}
  #convDlg #c_bar{padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#0B1E33;gap:6px;border-top:1px solid var(--line)}
  #convDlg #c_bar .btn{min-width:42px!important;width:42px;height:42px;min-height:42px;padding:0!important;border-radius:50%;flex:0 0 auto}
- #convDlg #c_msg{min-height:42px;height:42px;max-height:120px;border-radius:21px;padding:10px 14px;font-size:16px;resize:none;flex:1 1 auto;min-width:0}
+ #convDlg #c_msg{min-height:42px;height:42px;max-height:120px;border-radius:21px;padding:10px 14px;font-size:16px;line-height:1.35;resize:none;flex:1 1 auto;min-width:0;scrollbar-width:none}
+ #convDlg #c_msg::-webkit-scrollbar{display:none}
  #convDlg #c_bar .lbl{display:none}#convDlg #c_bar .ico{display:inline;font-size:18px}
  #convDlg #c_bar:not(.hastext) #c_send{display:none}#convDlg #c_bar.hastext #c_mic{display:none}
  #convDlg #c_rec{padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#0B1E33;flex-wrap:wrap!important}
@@ -85,6 +86,16 @@ button{cursor:pointer}
  #convDlg #c_ficha{display:none!important}
  #convDlg #c_ficha.show{display:block!important;position:fixed;inset:0;z-index:40;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;background:#07121F!important;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
  #convDlg .inp,#convDlg select{font-size:16px}
+ #app{display:block}
+ #nav{position:sticky;top:0;z-index:20;flex-direction:row;align-items:center;gap:6px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);scrollbar-width:none;background:rgba(8,20,35,.97)}
+ #nav::-webkit-scrollbar{display:none}
+ #nav .brand{display:none!important}
+ #nav>div:nth-child(2){flex-direction:row!important;flex:0 0 auto;gap:4px}
+ #nav a{min-height:38px;white-space:nowrap;padding:0 12px;border-radius:19px}
+ #wa{flex:0 0 auto;border:0!important;padding:0!important;margin:0!important;background:none!important;box-shadow:none!important;display:flex}
+ #waState,#waNum,#who{display:none}
+ #out{margin-top:0!important;min-height:38px;white-space:nowrap;width:auto!important}
+ #main{padding:12px 10px}
  #convDlg .emop{width:min(340px,92vw)}#convDlg .slashp{left:8px!important;width:calc(100vw - 16px)!important;position:fixed;bottom:74px}
 }
 .colhead.grab{cursor:grab}.colhead.grab:active{cursor:grabbing}.col.dragging{opacity:.45}.col.insL{box-shadow:-5px 0 0 0 var(--acc)}.col.insR{box-shadow:5px 0 0 0 var(--acc)}
@@ -866,7 +877,7 @@ function drawLead(){
 
 /* ---------- chat ---------- */
 function chatPane(tall){
-  const text=h('textarea',{class:'inp',id:'c_msg',rows:2,placeholder:'Escribe un mensaje. Enter envía. Escribe / para ver las respuestas rápidas.',oninput:e=>{slashDraw();msgFit(e.target);},onblur:()=>setTimeout(()=>slashClose(),150),onkeydown:e=>{if(slashKey(e))return;if(e.key==='Enter'&&!e.shiftKey&&!isPhone()){e.preventDefault();sendChat();}}});
+  const text=h('textarea',{class:'inp',id:'c_msg',rows:2,placeholder:isPhone()?'Mensaje':'Escribe un mensaje. Enter envía. Escribe / para ver las respuestas rápidas.',oninput:e=>{slashDraw();msgFit(e.target);},onblur:()=>setTimeout(()=>slashClose(),150),onkeydown:e=>{if(slashKey(e))return;if(e.key==='Enter'&&!e.shiftKey&&!isPhone()){e.preventDefault();sendChat();}}});
   return h('div',{id:'c_pane',style:'display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;flex:999 1 520px;min-width:0'},
     h('div',{id:'c_main',style:'flex:999 1 380px;min-width:0;display:flex;flex-direction:column;gap:10px'},
       h('div',{id:'c_head',class:'row',style:'min-height:44px'}),
