@@ -6,6 +6,8 @@ const ENV_URL = (process.env.EVO_URL || '').replace(/\/$/, ''), ENV_KEY = proces
 const ADMIN = (process.env.ADMIN_EMAIL || '').toLowerCase(), SELF = process.env.SELF_URL || 'http://crm:' + PORT;
 fs.mkdirSync(DATA, { recursive: true });
 const MEDIA = path.join(DATA, 'media'); fs.mkdirSync(MEDIA, { recursive: true });
+const DOCS = path.join(DATA, 'docs'); fs.mkdirSync(DOCS, { recursive: true });
+const DOC_TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/msword': 'doc' }, DOC_MIME = Object.fromEntries(Object.entries(DOC_TYPES).map(([m, e]) => [e, m]));
 const EXT = { 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf', 'image/gif': 'gif', 'video/quicktime': 'mov', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'text/plain': 'txt', 'text/csv': 'csv', 'application/zip': 'zip', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx' };
 const MIME = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
 function saveMedia(b64, mime) { const buf = Buffer.from(String(b64).replace(/^data:[^,]*,/, ''), 'base64'); if (!buf.length || buf.length > 25e6) return ''; const base = String(mime || '').split(';')[0].trim(); const name = crypto.randomBytes(10).toString('hex') + '.' + (EXT[base] || 'bin'); fs.writeFileSync(path.join(MEDIA, name), buf); return name; }
@@ -395,6 +397,11 @@ http.createServer(async (req, res) => {
         let type = 'image/png'; try { type = fs.readFileSync(path.join(RESDIR, id + '.type'), 'utf8'); } catch {}
         res.writeHead(200, { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' }); return fs.createReadStream(path.join(RESDIR, id + '.img')).pipe(res);
       }
+      if (req.method === 'GET' && p.startsWith('/api/lead/doc/')) {
+        const [lid, fid] = p.slice('/api/lead/doc/'.length).split('/'), l = /^[\w-]{1,60}$/.test(lid || '') && getDoc('leads', lid), d = l && (l.docs || []).find(x => x.id === fid), f = d && path.join(DOCS, d.id + '.' + d.ext);
+        if (!d || !fOk(me, l.funnel) || !(me.role === 'admin' || ['embudos', 'chat'].some(x => me.perms.includes(x))) || !/^[a-f0-9]{20}$/.test(d.id) || !DOC_MIME[d.ext] || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'content-type': DOC_MIME[d.ext], 'content-length': fs.statSync(f).size, 'content-disposition': (/^(pdf|jpg|png|webp)$/.test(d.ext) ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(d.name), 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" }); return fs.createReadStream(f).pipe(res);
+      }
       if (req.method === 'GET' && p.startsWith('/api/pic/')) {
         const id = path.basename(p), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id), f = path.join(PICS, id + '.img');
         if (!l || !fOk(me, l.funnel) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -414,7 +421,7 @@ http.createServer(async (req, res) => {
         res.writeHead(302, { location: '/api/media/' + entry.media }); return res.end();
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
-      const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file') ? 35e6 : 2e6);
+      const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file' || p === '/api/lead/doc') ? 35e6 : 2e6);
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
         if (b.coll === 'boards' && !admin) { const cur = b.op === 'add' ? null : getDoc('boards', String(b.id || '')); if (b.op === 'delete' || (!cur && b.op !== 'add') || (cur && b.data && b.data.owner !== undefined && b.data.owner !== cur.owner) || (b.op === 'add' && (!b.data || !q('SELECT 1 FROM users WHERE email=?', String(b.data.owner || ''))[0] || all('boards').some(x => x.data.owner === b.data.owner)))) return send(res, 403, { error: 'No se puede hacer ese cambio en el tablero' }); }
@@ -447,6 +454,18 @@ http.createServer(async (req, res) => {
         version++; return send(res, 200, { ok: true, mailed, mailError });
       }
       if (p === '/api/debug/hooks') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { list: HOOKDBG, lids: Object.keys((() => { try { return JSON.parse(meta('lidMap') || '{}'); } catch { return {}; } })()).length }); }
+      if (p === '/api/lead/doc') {
+        if (!admin && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los leads' });
+        const lid = String(b.id || ''), l = getDoc('leads', lid); if (!l || !fOk(me, l.funnel)) return send(res, 404, { error: 'Ese lead ya no existe' });
+        if (b.op === 'del') { const d = (l.docs || []).find(x => x.id === String(b.fid || '')); if (!d) return send(res, 404, { error: 'Ese archivo ya no está' }); try { fs.unlinkSync(path.join(DOCS, d.id + '.' + d.ext)); } catch {} l.docs = l.docs.filter(x => x.id !== d.id); setDoc('leads', lid, l); return send(res, 200, { ok: true }); }
+        const m = /^data:([^;,]*)[^,]*,/.exec(String(b.data || '').slice(0, 200)), name = String(b.name || 'archivo').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'archivo', byExt = { pdf: 'pdf', jpg: 'jpg', jpeg: 'jpg', png: 'png', webp: 'webp', docx: 'docx', doc: 'doc' }[(name.split('.').pop() || '').toLowerCase()], ext = (m && DOC_TYPES[m[1]]) || byExt;
+        if (!m || !ext || (DOC_TYPES[m[1]] && byExt && DOC_TYPES[m[1]] !== byExt && !(ext === 'jpg' && byExt === 'jpg'))) return send(res, 400, { error: 'Solo se pueden subir PDF, Word o imágenes (JPG, PNG).' });
+        const buf = Buffer.from(String(b.data).slice(m[0].length), 'base64'); if (!buf.length) return send(res, 400, { error: 'El archivo llegó vacío' }); if (buf.length > 20e6) return send(res, 400, { error: 'El archivo pesa más de 20 MB' });
+        if (ext === 'pdf' && buf.subarray(0, 5).toString('latin1') !== '%PDF-') return send(res, 400, { error: 'Ese archivo no es un PDF válido' });
+        if ((l.docs || []).length >= 20) return send(res, 400, { error: 'Este lead ya tiene 20 archivos. Borra alguno antes de subir otro.' });
+        const fid = crypto.randomBytes(10).toString('hex'); fs.writeFileSync(path.join(DOCS, fid + '.' + ext), buf);
+        l.docs = [...(l.docs || []), { id: fid, name, ext, size: buf.length, at: Date.now(), by: me.email }]; setDoc('leads', lid, l); return send(res, 200, { ok: true, id: fid });
+      }
       if (p === '/api/lead/merge') {
         if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' });
         const a = getDoc('leads', String(b.from || '')), c = getDoc('leads', String(b.into || ''));
