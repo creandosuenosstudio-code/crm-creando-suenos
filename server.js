@@ -328,7 +328,7 @@ const MAIL_DAILY = () => Math.max(1, Math.min(5000, +meta('mailDaily') || 280));
 const mailDay = () => { let d = {}; try { d = JSON.parse(meta('mailDay') || '{}'); } catch {} const k = new Date().toISOString().slice(0, 10); return d.k === k ? d : { k, n: 0 }; };
 function mailAudience(me, a) {
   const fid = String((a && a.funnel) || ''), col = String((a && a.column) || ''), seen = new Set(), list = [], L = all('leads'), out = new Set(L.filter(l => l.data.noMail && l.data.email).map(l => String(l.data.email).trim().toLowerCase())); let sin = 0, baja = 0, total = 0;
-  for (const l of L) { const d = l.data; if (d.gid || !fOk(me, d.funnel) || (fid && d.funnel !== fid) || (fid && col && d.column !== col)) continue; total++;
+  for (const l of L) { const d = l.data; if ((d.gid && !String(d.email || '').trim()) || !fOk(me, d.funnel) || (fid && d.funnel !== fid) || (fid && col && d.column !== col)) continue; total++;
     const em = String(d.email || '').trim().toLowerCase(); if (!MAIL_RE.test(em)) { sin++; continue; } if (d.noMail || out.has(em)) { baja++; continue; } if (seen.has(em)) continue; seen.add(em); list.push({ id: l.id, email: em, name: String(d.name || '').slice(0, 80) }); }
   return { list, sin, baja, total };
 }
