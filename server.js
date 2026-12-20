@@ -649,6 +649,27 @@ http.createServer(async (req, res) => {
         { const r = await sendText(target(lead), text); const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; addLog(String(b.id), lead, { from: 'me', text, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }); }
         return send(res, 200, { ok: true });
       }
+      if (p === '/api/wa/forward') {
+        const from = String(b.from || ''), to = String(b.to || ''), src = getDoc('leads', from), dst = getDoc('leads', to);
+        if (!src || !dst || from === to) return send(res, 400, { error: 'Elige a quién reenviarle el mensaje' });
+        if (!fOk(me, src.funnel) || !fOk(me, dst.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' });
+        const e = (src.log || []).find(x => x.from !== 'note' && (b.wid ? x.wid === String(b.wid) : x.at === +b.at)); if (!e) return send(res, 400, { error: 'Ese mensaje ya no está en el chat' });
+        if (!target(dst)) return send(res, 400, { error: 'Ese lead no tiene número de WhatsApp' });
+        const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
+        const num = target(dst), ph = /^\[(Audio|Imagen|Video|Documento|Sticker)\]\s*$/.test(e.text || ''); let r, entry;
+        if (!e.kind) { const text = String(e.text || '').trim(); if (!text) return send(res, 400, { error: 'Ese mensaje no tiene texto' }); r = await sendText(num, text); entry = { from: 'me', text }; }
+        else {
+          if (!e.media && e.wid && e.wid !== 'x') { try { const g = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(inst), { message: { key: { id: e.wid } }, convertToMp4: false }); e.media = saveMedia(g.base64 || '', g.mimetype); if (e.media) setDoc('leads', from, src); } catch {} }
+          const f = e.media && /^[a-f0-9]{20}\.\w+$/.test(e.media) ? path.join(MEDIA, e.media) : ''; if (!f || !fs.existsSync(f)) return send(res, 400, { error: 'No se pudo recuperar ese archivo para reenviarlo' });
+          const ext = e.media.split('.').pop(), mime = MIME[ext] || 'application/octet-stream', b64 = fs.readFileSync(f).toString('base64'), caption = ph ? '' : String(e.text || '').replace(/^\[(Imagen|Video|Documento)\]\s*/, '').trim();
+          if (e.kind === 'audio') r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: num, audio: b64, encoding: true });
+          else r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: num, mediatype: e.kind === 'image' ? 'image' : e.kind === 'video' ? 'video' : 'document', mimetype: mime, caption, media: b64, fileName: e.file || ('archivo.' + ext) });
+          entry = { from: 'me', text: e.text || '[Archivo]', kind: e.kind, media: e.media }; if (e.file) entry.file = e.file;
+        }
+        const d2 = getDoc('leads', to); { const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !d2.gid && d2.lid !== rj) d2.lid = rj; }
+        addLog(to, d2, { ...entry, fwd: true, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 });
+        return send(res, 200, { ok: true });
+      }
       if (p === '/api/wa/audio') {
         const lead = getDoc('leads', String(b.id || '')); if (!lead || !b.data) return send(res, 400, { error: 'Falta el lead o el audio' });
         if (!target(lead)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
