@@ -50,6 +50,7 @@ button{cursor:pointer}
 .colhead{margin:-12px -12px 0;padding:4px 4px 4px 12px;border-radius:11px 11px 0 0;background:linear-gradient(180deg,#123E66,#0B2A47);border-bottom:2px solid var(--acc);justify-content:space-between;flex-wrap:nowrap}
 .card.tcard{display:flex;flex-direction:row;gap:8px;align-items:flex-start;flex-wrap:nowrap}
 .tcard .ck{flex:0 0 22px;width:22px;height:22px;min-height:22px;border-radius:50%;border:2px solid #6C8BAA;background:#fff;color:#fff;font-size:13px;line-height:1;padding:0}
+.tcard .del{flex:0 0 24px;width:24px;height:24px;min-height:24px;padding:0;border:0;border-radius:6px;background:none;font-size:14px;line-height:1;opacity:.55}.tcard .del:hover,.tcard .del:focus-visible{opacity:1;background:rgba(229,72,77,.18)}
 .tcard.done .ck{background:#1E9E5A;border-color:#1E9E5A}
 .tcard.done .tx{text-decoration:line-through;color:#4B627A}
 .tcard .tx{flex:1 1 auto;min-width:0;text-align:left;background:none;border:0;color:inherit;font-size:13.5px;white-space:normal;overflow-wrap:anywhere;padding:1px 0}
@@ -153,7 +154,7 @@ const VIEWS=['resumen','chat','embudos','tareas','calendario','whatsapp','equipo
 const main=document.getElementById('main');
 {const rc=Element.prototype.replaceChildren;Element.prototype.replaceChildren=function(...k){return rc.apply(this,k.flat(9).filter(c=>c!=null&&c!==false&&c!==''&&c!==0));};}
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
-function toast(t){const el=document.getElementById('toast');el.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>el.textContent='',3500);}
+function toast(t,act,fn){const el=document.getElementById('toast');el.textContent=t;if(act){const b=document.createElement('button');b.className='btn';b.style.cssText='min-height:30px;margin-left:12px;padding:0 10px';b.textContent=act;b.onclick=()=>{el.textContent='';fn();};el.appendChild(b);}clearTimeout(toast.t);toast.t=setTimeout(()=>el.textContent='',act?7000:3500);}
 function when(ts){if(!ts)return'';try{return new Date(ts).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});}catch(e){return'';}}
 function whenShort(ts){if(!ts)return'';try{const d=new Date(ts),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit'}):d.toLocaleDateString('es-CO',{day:'numeric',month:'short'});}catch(e){return'';}}
 async function save(p){try{await p;return true;}catch(e){toast((e&&e.message)||'No se pudo guardar. Revisa la conexión.');return false;}}
@@ -365,13 +366,14 @@ function viewTareas(){
       h('div',{class:'row colhead'},h('h3',{},li.name),h('span',{class:'row',style:'gap:2px;flex-wrap:nowrap'},h('span',{class:'chip'},(li.cards||[]).length),h('button',{class:'colbtn','aria-label':'Editar lista '+li.name,onclick:()=>editList(li)},'⋯'))),
       (li.cards||[]).map(c=>h('div',{class:'card slim tcard'+(c.done?' done':''),draggable:true,ondragstart:e=>e.dataTransfer.setData('text/plain',li.id+'|'+c.id)},
         h('button',{class:'ck','aria-label':(c.done?'Marcar pendiente: ':'Marcar hecha: ')+c.text,'aria-pressed':String(!!c.done),onclick:()=>saveB(lists.map(x=>x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?{...y,done:!y.done}:y)}:x))},c.done?'✓':''),
-        h('button',{class:'tx',onclick:()=>editCard(li,c)},c.text,c.note&&h('span',{class:'mute',style:'display:block;font-size:11px'},'Con descripción'),c.due&&h('span',{class:'chip '+(c.done?'':dueCls(c.due)),style:'display:inline-block;margin-top:3px'},dueTxt(c)),c.calId&&h('span',{class:'chip ok',style:'display:inline-block;margin:3px 0 0 4px'},'En calendario'+(c.calName?' · '+c.calName:''))))),
+        h('button',{class:'tx',onclick:()=>editCard(li,c)},c.text,c.note&&h('span',{class:'mute',style:'display:block;font-size:11px'},'Con descripción'),c.due&&h('span',{class:'chip '+(c.done?'':dueCls(c.due)),style:'display:inline-block;margin-top:3px'},dueTxt(c)),c.calId&&h('span',{class:'chip ok',style:'display:inline-block;margin:3px 0 0 4px'},'En calendario'+(c.calName?' · '+c.calName:''))),
+        h('button',{class:'del','aria-label':'Borrar tarea: '+c.text,title:'Borrar tarea',onclick:()=>{saveB(lists.map(x=>x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x));toast('Tarea borrada.','Deshacer',()=>saveB(lists));}},'🗑'))),
       inp);}));
   let target=null;const cols=()=>[...board.querySelectorAll('.col')],pick=x=>{let best=null,bd=1e9;for(const c of cols()){const r=c.getBoundingClientRect(),d=x<r.left?r.left-x:x>r.right?x-r.right:0;if(d<bd){bd=d;best=c;}}return best;},mark=c=>{if(target===c)return;target&&target.classList.remove('over');target=c;c&&c.classList.add('over');};
   board.addEventListener('dragover',e=>{e.preventDefault();mark(pick(e.clientX));const r=board.getBoundingClientRect();if(e.clientX>r.right-110)board.scrollLeft+=26;else if(e.clientX<r.left+110)board.scrollLeft-=26;});
   board.addEventListener('dragleave',e=>{if(!board.contains(e.relatedTarget))mark(null);});
   board.addEventListener('drop',e=>{e.preventDefault();const c=pick(e.clientX);mark(null);const[from,cid]=(e.dataTransfer.getData('text/plain')||'').split('|'),to=c&&c.dataset.list;const src=lists.find(x=>x.id===from),card=src&&(src.cards||[]).find(y=>y.id===cid);if(!card||!to||to===from)return;saveB(lists.map(x=>x.id===from?{...x,cards:x.cards.filter(y=>y.id!==cid)}:x.id===to?{...x,cards:[...(x.cards||[]),card]}:x));});
-  main.replaceChildren(head,h('p',{class:'mute small',style:'margin:0'},(own?'Tu tablero personal.':'Tablero de '+uname(who)+'.')+' Arrastra las tarjetas entre listas, marca el círculo cuando termines y toca el texto para editar o borrar.'),board);
+  main.replaceChildren(head,h('p',{class:'mute small',style:'margin:0'},(own?'Tu tablero personal.':'Tablero de '+uname(who)+'.')+' Arrastra las tarjetas entre listas, marca el círculo cuando termines y toca el texto para editar y el basurero para borrar.'),board);
   board.scrollLeft=sx;if(S.tFocus){const f=board.querySelector('[data-list="'+S.tFocus+'"] input');S.tFocus=null;f&&f.focus();}
 }
 function viewEmbudos(){
@@ -428,6 +430,14 @@ function ava(l,big){const nm=String(l.name||'').replace(/[^\p{L}\p{N} ]/gu,' ').
   if(l.pic){const im=document.createElement('img');im.alt='';im.onerror=()=>im.remove();im.src='/api/pic/'+encodeURIComponent(l.id)+'?v='+l.pic;box.appendChild(im);}
   return box;}
 function ubub(l){return l.unread>0?h('span',{class:'ub'+(l.um?' dot':''),title:l.um?'Marcado como no leído':l.unread+' sin leer','aria-label':l.um?'Marcado como no leído':l.unread+' mensajes sin leer'},l.um?'':(l.unread>99?'99+':l.unread)):null;}
+function callDlg(l){const n=String(l.phone||'').replace(/\D/g,'');const d=h('dialog',{'aria-label':'Llamar'},h('div',{class:'dbody'},
+    h('h2',{},'Llamar a '+(l.name||l.phone)),h('p',{class:'mute',style:'margin:0'},'+'+n),
+    h('a',{class:'btn primary',style:'display:flex;align-items:center;justify-content:center;text-decoration:none',href:'whatsapp://send?phone='+n,onclick:()=>d.close()},'Llamar por WhatsApp (abre la app en este chat)'),
+    h('a',{class:'btn',style:'display:flex;align-items:center;justify-content:center;text-decoration:none',href:'https://wa.me/'+n,target:'_blank',rel:'noopener',onclick:()=>d.close()},'Abrir en WhatsApp Web'),
+    h('a',{class:'btn',style:'display:flex;align-items:center;justify-content:center;text-decoration:none',href:'tel:+'+n,onclick:()=>d.close()},'Llamada telefónica normal'),
+    h('p',{class:'mute small',style:'margin:0'},'WhatsApp no deja hacer llamadas de voz desde otra plataforma. Vértice te abre el chat de esta persona en WhatsApp y ahí tocas el teléfono de arriba.'),
+    h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')));
+  d.addEventListener('close',()=>d.remove());document.body.appendChild(d);d.showModal();}
 function picView(l){const d=h('dialog',{'aria-label':'Foto de perfil',style:'width:fit-content;max-width:94vw;background:#000;overflow:hidden',onclick:()=>d.close()},
     h('img',{src:'/api/pic/'+encodeURIComponent(l.id)+'?v='+l.pic,alt:'Foto de perfil de '+(l.name||'contacto'),style:'display:block;width:min(560px,90vw,78vh);height:auto'}),
     h('div',{style:'padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff'},h('strong',{},l.name||l.phone||''),h('button',{class:'btn',style:'min-height:34px',onclick:()=>d.close()},'Cerrar')));
@@ -565,6 +575,7 @@ function drawChat(){
   if(hs!==S.headSig){S.headSig=hs;
     const sel=(id,label,opts,val,fn)=>h('label',{for:id,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:1 1 150px;max-width:230px'},label,h('select',{class:'inp',id,style:'min-height:38px;padding:6px 10px',onchange:e=>fn(e.target.value)},opts.map(o=>h('option',{value:o[0],selected:o[0]===val},o[1]))));
     head.replaceChildren(l.pic?h('button',{class:'avabtn','aria-label':'Ver foto de perfil de '+(l.name||'este contacto'),title:'Ver foto',onclick:()=>picView(l)},ava(l,true)):ava(l,true),h('div',{style:'flex:1 1 180px;min-width:0'},h('strong',{style:'font-size:16px'},stEmoji(l)+(l.name||'Sin nombre')),h('div',{class:'mute small'},l.gid?'Grupo de WhatsApp':l.phone||'Sin número')),
+      !l.gid&&String(l.phone||'').replace(/\D/g,'').length>=8&&h('button',{class:'btn',style:'min-height:38px;padding:0 12px;font-size:13px;align-self:flex-end;white-space:nowrap',onclick:()=>callDlg(l)},'📞 Llamar'),
       h('button',{class:'btn',style:'min-height:38px;padding:0 12px;font-size:13px;align-self:flex-end;white-space:nowrap',onclick:()=>save(S.db.doc('leads/'+l.id).update(l.unread>0?{unread:0,um:false}:{unread:1,um:true}))},l.unread>0?'✓ Marcar como leído':'● Marcar como no leído'),
       sel('c_fun','Embudo',fs.map(x=>[x.id,x.name]),l.funnel,async v=>{const nf=S.funnels.find(x=>x.id===v),c=nf&&(nf.columns||[])[0];if(!c){toast('Ese embudo no tiene columnas.');S.headSig='';drawChat();return;}if(await moveLead(l,nf.id,c.id))toast('Movido a '+nf.name+' → '+c.name);}),
       sel('c_col','Etapa',((f&&f.columns)||[]).map(c=>[c.id,c.name]),l.column,async v=>{if(f&&await moveLead(l,f.id,v))toast('Etapa cambiada.');}),
