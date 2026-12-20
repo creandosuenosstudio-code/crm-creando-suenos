@@ -323,19 +323,33 @@ async function copAsk(qs, hist) {
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
+/* un contacto que WhatsApp entrega sin número (solo "lid") se une solo al lead que ya existe cuando su foto de perfil es exactamente la misma */
+const picHash = buf => buf.length > 2500 ? require('node:crypto').createHash('sha256').update(buf).digest('hex').slice(0, 24) : '';
+const lidOnly = d => !!(d && d.lid && !d.gid && !digits(d.phone));
+function picMatch(id) {
+  const me = getDoc('leads', id); if (!me || !me.ph || me.gid) return false;
+  const same = all('leads').filter(l => l.id !== id && l.data.ph === me.ph && !l.data.gid);
+  let orphan, keep;
+  if (lidOnly(me)) { const c = same.filter(l => digits(l.data.phone)); if (c.length !== 1) return false; orphan = id; keep = c[0]; }
+  else if (digits(me.phone)) { if (same.some(l => digits(l.data.phone))) return false; const c = same.filter(l => lidOnly(l.data)); if (c.length !== 1) return false; orphan = c[0].id; keep = { id, data: me }; }
+  else return false;
+  if (keep.data.lid && keep.data.lid !== (getDoc('leads', orphan) || {}).lid) return false;
+  return mergeLead(orphan, keep.id);
+}
 async function fetchPic(id) {
-  if (picBusy.has(id)) return; picBusy.add(id); let ok = false, asked = false;
+  if (picBusy.has(id)) return; picBusy.add(id); let ok = false, asked = false, hash = '';
   try {
     const inst = settings().instance, l0 = getDoc('leads', id), num = target(l0); if (!inst || !num) return;
     const r = await evo('POST', '/chat/fetchProfilePictureUrl/' + encodeURIComponent(inst), { number: num }); asked = true;
     const u = String((r && (r.profilePictureUrl || r.profilePicUrl)) || '');
     if (u) { const url = new URL(u); if ((url.protocol === 'https:' || process.env.PIC_HOST) && (url.hostname === PIC_HOST || url.hostname.endsWith('.' + PIC_HOST))) {
       const im = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
-      if (im.ok && /^image\/(jpeg|png|webp)/.test(im.headers.get('content-type') || '')) { const buf = Buffer.from(await im.arrayBuffer()); if (buf.length > 100 && buf.length < 3e6) { fs.writeFileSync(path.join(PICS, id + '.img'), buf); fs.writeFileSync(path.join(PICS, id + '.type'), (im.headers.get('content-type') || 'image/jpeg').split(';')[0]); ok = true; } }
+      if (im.ok && /^image\/(jpeg|png|webp)/.test(im.headers.get('content-type') || '')) { const buf = Buffer.from(await im.arrayBuffer()); if (buf.length > 100 && buf.length < 3e6) { fs.writeFileSync(path.join(PICS, id + '.img'), buf); fs.writeFileSync(path.join(PICS, id + '.type'), (im.headers.get('content-type') || 'image/jpeg').split(';')[0]); ok = true; hash = picHash(buf); } }
     } }
   } catch {} finally {
     picBusy.delete(id); const l = getDoc('leads', id);
-    if (l && asked) { const had = l.pic; l.picAt = Date.now(); if (ok) l.pic = l.picAt; if (ok || !had) setDoc('leads', id, l); else { l.pic = had; setDoc('leads', id, l); } }
+    if (l && asked) { const had = l.pic; l.picAt = Date.now(); if (ok) { l.pic = l.picAt; l.ph = hash; } if (ok || !had) setDoc('leads', id, l); else { l.pic = had; setDoc('leads', id, l); } }
+    if (ok && hash) { try { picMatch(id); } catch {} }
   }
 }
 const picDue = l => !l.picAt || Date.now() - l.picAt > 24 * 3600e3;
@@ -351,6 +365,7 @@ async function picSweep() {
     for (const l of list) { if (settings().instance !== inst) break; const before = (getDoc('leads', l.id) || {}).picAt; await fetchPic(l.id); const d = getDoc('leads', l.id); if (d && d.picAt === before) { if (++fails >= 5) break; } else fails = 0; await new Promise(r => setTimeout(r, 4000 + Math.random() * 3000)); }
   } catch {} finally { picRun = false; }
 }
+setTimeout(() => { try { for (const l of all('leads')) { if (!l.data.pic || l.data.ph != null) continue; let hsh = ''; try { hsh = picHash(fs.readFileSync(path.join(PICS, l.id + '.img'))); } catch {} const d = getDoc('leads', l.id); if (d) { d.ph = hsh; setDoc('leads', l.id, d); } } for (const l of all('leads')) if (lidOnly(l.data) && l.data.ph) { try { picMatch(l.id); } catch {} } } catch {} }, 4000);
 setTimeout(picSweep, 8000); setInterval(picSweep, 30 * 60e3);
 /* mensajes programados */
 let busy = false;
