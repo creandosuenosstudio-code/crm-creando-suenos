@@ -152,7 +152,6 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
     <div style="display:flex;flex-direction:column;gap:4px">
       <a href="#resumen">Resumen</a>
       <a href="#embudos">Embudos</a>
-      <a href="#chat">Chat</a>
       <a href="#tareas">Tareas</a>
       <a href="#calendario">Calendario</a>
       <a href="#finanzas">Finanzas</a>
@@ -166,7 +165,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['resumen','chat','embudos','tareas','calendario','finanzas','whatsapp','equipo'];
+const VIEWS=['resumen','embudos','tareas','calendario','finanzas','whatsapp','equipo'];
 const main=document.getElementById('main');
 {const rc=Element.prototype.replaceChildren;Element.prototype.replaceChildren=function(...k){return rc.apply(this,k.flat(9).filter(c=>c!=null&&c!==false&&c!==''&&c!==0));};}
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
@@ -847,7 +846,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas']];
+const SECS=[['resumen','Resumen'],['embudos','Embudos'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
@@ -885,7 +884,7 @@ function render(){
   ({finanzas:viewFinanzas,resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
 function can(v){return !S.me||(S.me.perms||[]).includes(v);}
-function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','tareas','calendario','resumen','finanzas'].find(can)||'embudos');}
+function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','tareas','calendario','resumen','finanzas'].find(can)||'embudos');}
 function paintNav(){const n=S.me?S.leads.filter(mine).length:0;document.querySelectorAll('#nav a').forEach(a=>{const v=a.getAttribute('href').slice(1);a.style.display=can(v)?'':'none';
     if(v==='embudos'||v==='chat'){let b=a.querySelector('.nb');if(n&&!b){b=document.createElement('span');b.className='nb';a.appendChild(b);}if(b){if(!n)b.remove();else{b.textContent=n>99?'99+':n;b.title=n+(n===1?' lead que te enviaron':' leads que te enviaron');}}}});checkAsg();}
 function checkAsg(){if(!S.me||!S.ready||!S.ready.leads)return;const cur=S.leads.filter(mine),key=l=>'a'+l.id+(l.assignedAt||'');if(!S.asgSeen){S.asgSeen=new Set(cur.map(key));return;}
