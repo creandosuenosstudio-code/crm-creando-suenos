@@ -280,13 +280,14 @@ const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.
 function calNew(at){
   const cals=cfg().calendars||[];if(!cals.length){toast('Primero configura los calendarios.');return;}
   let t=at||Date.now();if(!at){const d=new Date(t);d.setMinutes(0,0,0);d.setHours(d.getHours()+1);t=d.getTime();}
-  openForm('Nuevo evento',[{key:'title',label:'Título',required:true},{key:'cal',label:'Calendario de',type:'select',value:S.calLast||myCal(),options:cals.map(c=>({value:c.id,label:c.name}))},
+  openForm('Nuevo evento',[{key:'title',label:'Título',required:true},...cals.map((c,i)=>({key:'cal_'+i,label:'Poner en el calendario de '+c.name,type:'check',value:(S.calSel||[S.calLast||myCal()]).includes(c.id)})),
     {key:'date',label:'Fecha',type:'date',required:true,value:dLocal(t)},{key:'from',label:'Hora de inicio',type:'time',value:tLocal(t)},{key:'to',label:'Hora de fin',type:'time',value:tLocal(t+36e5)},
     {key:'allDay',label:'Todo el día (ignora las horas)',type:'check'},{key:'repeat',label:'Repetir',type:'select',value:'',options:[{value:'',label:'No se repite'},{value:'daily',label:'Todos los días'},{value:'weekdays',label:'De lunes a viernes'},{value:'weekly',label:'Cada semana, el mismo día'},{value:'biweekly',label:'Cada 2 semanas'},{value:'monthly',label:'Cada mes, el mismo día'}]},{key:'until',label:'Repetir hasta (opcional; vacío = sin fecha de fin)',type:'date'},{key:'where',label:'Lugar o enlace (opcional)'},{key:'desc',label:'Descripción (opcional)',type:'area'}],
-    async o=>{const body={cal:o.cal,title:o.title,where:o.where,desc:o.desc};if(o.repeat){body.repeat=o.repeat;body.until=o.until||'';try{body.tz=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){}if(o.until&&o.until<o.date){toast('La fecha de fin de la repetición debe ser después del evento.');return false;}}
+    async o=>{const pick=cals.filter((c,i)=>o['cal_'+i]);if(!pick.length){toast('Marca al menos un calendario.');return false;}const body={title:o.title,where:o.where,desc:o.desc};if(o.repeat){body.repeat=o.repeat;body.until=o.until||'';try{body.tz=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){}if(o.until&&o.until<o.date){toast('La fecha de fin de la repetición debe ser después del evento.');return false;}}
       if(o.allDay){body.allDay=true;body.date=o.date;}else{if(!o.from||!o.to){toast('Pon la hora de inicio y de fin.');return false;}const a=new Date(o.date+'T'+o.from).getTime();let z=new Date(o.date+'T'+o.to).getTime();if(z<=a)z+=864e5;body.start=a;body.end=z;}
-      try{await api('/api/cal/create',body);}catch(e){toast(e.message);return false;}
-      S.calLast=o.cal;S.myEvAt=0;toast((o.repeat?'Evento repetitivo creado':'Evento creado')+' en el calendario de '+((cals.find(c=>c.id===o.cal)||{}).name||'')+'.');S.calAt=new Date(o.date+'T12:00').getTime();S.calData=null;setTimeout(()=>{if(S.view==='calendario')viewCalendario();},50);});
+      const okN=[],bad=[];for(const c of pick){try{await api('/api/cal/create',{...body,cal:c.id});okN.push(c.name);}catch(e){bad.push(c.name+': '+e.message);}}
+      if(!okN.length){toast(bad[0]);return false;}
+      S.calLast=pick[0].id;S.calSel=pick.map(c=>c.id);S.myEvAt=0;toast((o.repeat?'Evento repetitivo creado':'Evento creado')+' en '+(okN.length>1?'los calendarios de ':'el calendario de ')+okN.join(', ')+'.'+(bad.length?' No se pudo en '+bad.join('; '):''));S.calAt=new Date(o.date+'T12:00').getTime();S.calData=null;setTimeout(()=>{if(S.view==='calendario')viewCalendario();},50);});
 }
 function calSetup(){
   const d=h('dialog',{'aria-label':'Configurar calendario',style:'width:min(640px,96vw)'});const cals=()=>cfg().calendars||[];
