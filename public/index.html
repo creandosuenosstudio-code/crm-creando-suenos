@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CRM Creando Sueños</title>
+<title>Vértice · Creando Sueños</title>
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
@@ -109,7 +109,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 </style>
 <div id="app">
   <nav id="nav" aria-label="Principal">
-    <div class="brand">Creando Sueños <span style="color:var(--acc)">CRM</span></div>
+    <div class="brand"><span style="color:var(--acc)">Vértice</span><span style="display:block;font-size:11px;font-weight:500;letter-spacing:.4px;color:var(--mute);font-family:Inter,sans-serif">Creando Sueños</span></div>
     <div style="display:flex;flex-direction:column;gap:4px">
       <a href="#resumen">Resumen</a>
       <a href="#embudos">Embudos</a>
@@ -120,7 +120,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
     </div>
     <div id="wa"><div id="waState" style="font-weight:600;color:var(--warn)">WhatsApp sin elegir</div><div id="waNum" class="mute small"></div><div id="who" class="mute small" style="margin-top:8px"></div><button id="out" class="btn" style="margin-top:8px;min-height:36px;width:100%">Cerrar sesión</button></div>
   </nav>
-  <main id="main"><p class="mute">Cargando el CRM…</p></main>
+  <main id="main"><p class="mute">Cargando Vértice…</p></main>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -165,7 +165,7 @@ function viewResumen(){
   const tile=(n,label,fn)=>h(fn?'button':'div',{class:'tile',onclick:fn},h('b',{},n),h('span',{},label));
   const fs=[...S.funnels].sort(byOrder);
   main.replaceChildren(h('h1',{style:'font-size:26px'},'Resumen'),
-    h('p',{class:'mute',style:'margin:0'},'Lo que está pasando ahora en tu CRM. Los números de "hoy" cuentan desde la medianoche.'),
+    h('p',{class:'mute',style:'margin:0'},'Lo que está pasando ahora en Vértice. Los números de "hoy" cuentan desde la medianoche.'),
     h('div',{class:'tiles'},
       tile(L.length,'Leads en total'),
       tile(L.filter(mine).length,'Leads enviados a mí',go(()=>{S.fRead='mine';S.fStatus='all';S.fTag='';})),
@@ -550,10 +550,10 @@ function viewWa(){
     S.waErr&&h('p',{class:'note',style:'margin:0;color:var(--warn)'},'No se pudo consultar WhatsApp: '+S.waErr),
     ...(S.wa.length?S.wa.map(i=>h('div',{class:'item'},h('div',{style:'flex:1 1 240px;display:flex;flex-direction:column;gap:4px'},h('strong',{},i.name),h('span',{class:'mute small'},i.state==='open'?'+'+i.number+(i.profile?' · '+i.profile:''):'Sin número vinculado')),
       h('span',{class:'chip '+(i.state==='open'?'ok':'warn')},i.state==='open'?'Conectado':i.state==='connecting'?'Esperando QR':'Desconectado'),
-      c.instance===i.name?h('span',{class:'chip ok'},'En uso por el CRM'):admin&&h('button',{class:'btn',onclick:()=>setCfg({instance:i.name})},'Usar en el CRM'),
+      c.instance===i.name?h('span',{class:'chip ok'},'En uso por Vértice'):admin&&h('button',{class:'btn',onclick:()=>setCfg({instance:i.name})},'Usar en el CRM'),
       admin&&i.state!=='open'&&h('button',{class:'btn pri',onclick:()=>showQr(i.name)},'Mostrar QR'))):[h('p',{class:'note'},'No hay conexiones todavía.')]),
     h('h2',{style:'font-size:18px;margin-top:8px'},'Comportamiento'),
-    sw('Crear un lead con cada chat nuevo','autoLead','Cada persona que escriba y no esté en el CRM entra sola a la columna elegida abajo. Déjalo apagado si el número conectado es personal.'),
+    sw('Crear un lead con cada chat nuevo','autoLead','Cada persona que escriba y no esté en Vértice entra sola a la columna elegida abajo. Déjalo apagado si el número conectado es personal.'),
     admin&&h('label',{for:'autoCol'},'Columna para los leads nuevos',h('select',{class:'inp',id:'autoCol',onchange:e=>{const[f,x]=e.target.value.split('|');setCfg({autoFunnel:f,autoColumn:x});}},colOpts.map(o=>h('option',{value:o.value,selected:o.value===c.autoFunnel+'|'+c.autoColumn},o.label)))),
     sw('Envíos automáticos','autoSend','Los mensajes programados en la ficha de cada lead salen solos a su hora, con una pausa de 30 a 60 segundos entre uno y otro.'));
 }
@@ -573,10 +573,10 @@ function showQr(name){
 function viewTeam(){
   const admin=S.me&&S.me.role==='admin';
   main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Equipo'),admin&&h('button',{class:'btn pri',onclick:()=>openForm('Agregar persona',[{key:'name',label:'Nombre',required:true},{key:'email',label:'Correo',type:'email',required:true}],async o=>{try{const r=await api('/api/users',o);toast(r.mailed?'Le enviamos la invitación a '+o.email+'.':r.mailError?'Persona agregada, pero el correo no salió: '+r.mailError:'Persona agregada. Pásale el enlace y su código de ingreso.');S.db.refresh();}catch(e){toast(e.message);return false;}})},'Agregar persona')),
-    admin&&h('div',{class:'item'},h('div',{style:'flex:1 1 260px;display:flex;flex-direction:column;gap:4px'},h('strong',{},'Correos del CRM (Brevo)'),h('span',{class:'mute small'},(S.mail||{}).ready?'Conectado. Salen desde '+S.mail.from+'. Las invitaciones y los códigos de "Olvidé mi contraseña" llegan por correo.':'Sin conectar. Mientras tanto, tú le pasas a cada persona su código de ingreso.')),
+    admin&&h('div',{class:'item'},h('div',{style:'flex:1 1 260px;display:flex;flex-direction:column;gap:4px'},h('strong',{},'Correos de Vértice (Brevo)'),h('span',{class:'mute small'},(S.mail||{}).ready?'Conectado. Salen desde '+S.mail.from+'. Las invitaciones y los códigos de "Olvidé mi contraseña" llegan por correo.':'Sin conectar. Mientras tanto, tú le pasas a cada persona su código de ingreso.')),
       h('span',{class:'chip '+((S.mail||{}).ready?'ok':'warn')},(S.mail||{}).ready?'Conectado':'Sin conectar'),
       (S.mail||{}).ready&&h('button',{class:'btn',onclick:()=>save(api('/api/mail/test',{})).then(ok=>ok&&toast('Correo de prueba enviado a '+S.me.email+'.'))},'Enviar correo de prueba'),
-      h('button',{class:'btn'+((S.mail||{}).ready?'':' pri'),onclick:()=>openForm('Conectar correo (Brevo)',[{key:'key',label:(S.mail||{}).ready?'Clave API de Brevo (déjala vacía para no cambiarla)':'Clave API de Brevo',type:'password',placeholder:'xkeysib-…'},{key:'from',label:'Correo remitente (el que verificaste en Brevo)',type:'email',required:true,value:(S.mail||{}).from||S.me.email},{key:'name',label:'Nombre que verá quien recibe',value:(S.mail||{}).name||'Creando Sueños CRM'}],o=>save(api('/api/mail/config',o)).then(ok=>{if(ok){toast('Correo conectado. Envía uno de prueba.');S.db.refresh();}return ok;}))},(S.mail||{}).ready?'Cambiar':'Conectar correo')),
+      h('button',{class:'btn'+((S.mail||{}).ready?'':' pri'),onclick:()=>openForm('Conectar correo (Brevo)',[{key:'key',label:(S.mail||{}).ready?'Clave API de Brevo (déjala vacía para no cambiarla)':'Clave API de Brevo',type:'password',placeholder:'xkeysib-…'},{key:'from',label:'Correo remitente (el que verificaste en Brevo)',type:'email',required:true,value:(S.mail||{}).from||S.me.email},{key:'name',label:'Nombre que verá quien recibe',value:(S.mail||{}).name||'Vértice · Creando Sueños'}],o=>save(api('/api/mail/config',o)).then(ok=>{if(ok){toast('Correo conectado. Envía uno de prueba.');S.db.refresh();}return ok;}))},(S.mail||{}).ready?'Cambiar':'Conectar correo')),
     h('p',{class:'note',style:'margin:0'},'Cada persona entra con su correo y el código de ingreso que aparece aquí junto a su nombre; con eso crea su propia contraseña. Si alguien la olvida, pulsa "Olvidé mi contraseña" al entrar y tú le das "Reiniciar contraseña".'),
     admin&&h('p',{class:'note',style:'margin:0'},'Marca a qué secciones entra cada persona. El cambio se aplica de inmediato. "WhatsApp por QR" y "Equipo" son solo para administradores.'),
     ...S.users.map(u=>{const isAdm=u.role==='admin',main_=u.email===S.me.email,perms=u.perms||[];
@@ -601,7 +601,7 @@ function showLogin(){
   const form=h('form',{style:'display:flex;flex-direction:column;gap:14px',onsubmit:async ev=>{ev.preventDefault();try{const r=await fetch('/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:email.value,password:pw.value,create,code:code.value})});const j=await r.json();
       if(j.needPassword){create=true;pw.autocomplete='new-password';if(j.needCode)codeL.style.display='';forgot.style.display='none';msg.textContent=(j.needCode?'Escribe el código de ingreso que te dio el administrador y la':'Es tu primera vez. Escribe abajo la')+' contraseña que quieres usar (mínimo 8 caracteres).';pw.placeholder='Crea aquí tu contraseña';btn.textContent='Crear contraseña y entrar';pw.focus();return;}
       if(!r.ok){msg.textContent=j.error||'No se pudo entrar.';return;}location.reload();}catch(e){msg.textContent='Sin conexión con el servidor.';}}},
-    h('h1',{style:'font-size:22px'},'Creando Sueños ',h('span',{style:'color:var(--acc)'},'CRM')),msg,h('label',{for:'lg_email'},'Correo',email),codeL,h('label',{for:'lg_pw'},'Contraseña',pw),btn,forgot);
+    h('h1',{style:'font-size:22px'},h('span',{style:'color:var(--acc)'},'Vértice'),h('span',{style:'display:block;font-size:13px;font-weight:500;color:var(--mute)'},'Creando Sueños')),msg,h('label',{for:'lg_email'},'Correo',email),codeL,h('label',{for:'lg_pw'},'Contraseña',pw),btn,forgot);
   document.body.append(h('div',{id:'login',style:'position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;z-index:10'},h('div',{style:'width:min(380px,100%);padding:24px;border-radius:14px;background:var(--side);border:1px solid var(--line)'},form)));
 }
 function makeDb(){
