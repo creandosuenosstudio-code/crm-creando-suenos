@@ -309,10 +309,10 @@ async function copAsk(qs, hist) {
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
 async function fetchPic(id) {
-  if (picBusy.has(id)) return; picBusy.add(id); let ok = false;
+  if (picBusy.has(id)) return; picBusy.add(id); let ok = false, asked = false;
   try {
     const inst = settings().instance, l0 = getDoc('leads', id), num = target(l0); if (!inst || !num) return;
-    const r = await evo('POST', '/chat/fetchProfilePictureUrl/' + encodeURIComponent(inst), { number: num });
+    const r = await evo('POST', '/chat/fetchProfilePictureUrl/' + encodeURIComponent(inst), { number: num }); asked = true;
     const u = String((r && (r.profilePictureUrl || r.profilePicUrl)) || '');
     if (u) { const url = new URL(u); if ((url.protocol === 'https:' || process.env.PIC_HOST) && (url.hostname === PIC_HOST || url.hostname.endsWith('.' + PIC_HOST))) {
       const im = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
@@ -320,11 +320,23 @@ async function fetchPic(id) {
     } }
   } catch {} finally {
     picBusy.delete(id); const l = getDoc('leads', id);
-    if (l) { const had = l.pic; l.picAt = Date.now(); if (ok) l.pic = l.picAt; if (ok || !had) setDoc('leads', id, l); else { l.pic = had; setDoc('leads', id, l); } }
+    if (l && asked) { const had = l.pic; l.picAt = Date.now(); if (ok) l.pic = l.picAt; if (ok || !had) setDoc('leads', id, l); else { l.pic = had; setDoc('leads', id, l); } }
   }
 }
 const picDue = l => !l.picAt || Date.now() - l.picAt > 24 * 3600e3;
-setTimeout(async () => { try { for (const l of all('leads')) { if (!picDue(l.data) || !target(l.data)) continue; if (!(l.data.log || []).some(m => m.from !== 'note')) continue; await fetchPic(l.id); await new Promise(r => setTimeout(r, 1500)); } } catch {} }, 8000);
+/* trae las fotos que faltan de todos los leads, despacio (una cada 4 a 7 s) y primero los más recientes; solo con WhatsApp conectado */
+let picRun = false;
+async function picSweep() {
+  if (picRun) return; picRun = true;
+  try {
+    const inst = settings().instance; if (!inst) return;
+    const me = (await instances().catch(() => [])).find(i => i.name === inst); if (!me || me.state !== 'open') return;
+    const list = all('leads').filter(l => picDue(l.data) && target(l.data) && (!l.data.pic || (l.data.log || []).some(m => m.from !== 'note'))).sort((a, b) => (b.data.updatedAt || 0) - (a.data.updatedAt || 0));
+    let fails = 0;
+    for (const l of list) { if (settings().instance !== inst) break; const before = (getDoc('leads', l.id) || {}).picAt; await fetchPic(l.id); const d = getDoc('leads', l.id); if (d && d.picAt === before) { if (++fails >= 5) break; } else fails = 0; await new Promise(r => setTimeout(r, 4000 + Math.random() * 3000)); }
+  } catch {} finally { picRun = false; }
+}
+setTimeout(picSweep, 8000); setInterval(picSweep, 30 * 60e3);
 /* mensajes programados */
 let busy = false;
 setInterval(async () => {
