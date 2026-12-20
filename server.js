@@ -343,7 +343,7 @@ let brevoCache = { at: 0, list: [] };
 async function brevoList() {
   if (Date.now() - brevoCache.at < 5 * 60e3) return brevoCache.list;
   const base = MAIL_API.replace(/\/smtp\/email$/, ''), id = +meta('brevoList') || 5, out = []; if (base === MAIL_API || !mailReady()) return [];
-  for (let off = 0; off < 20000; off += 500) { const r = await fetch(base + '/contacts/lists/' + id + '/contacts?limit=500&offset=' + off + '&sort=desc', { headers: { 'api-key': meta('mailKey'), accept: 'application/json' }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('Brevo respondió ' + r.status + ' al leer la lista de contactos'); const j = await r.json(); const c = j.contacts || [];
+  for (let off = 0; off < 20000; off += 500) { const r = await fetch(base + '/contacts/lists/' + id + '/contacts?limit=500&offset=' + off + '&sort=desc', { headers: { 'api-key': meta('mailKey'), accept: 'application/json' }, signal: AbortSignal.timeout(20000) }); if (!r.ok) { let m = ''; try { m = String((await r.json()).message || ''); } catch {} throw new Error('Brevo respondió ' + r.status + ' al leer la lista de contactos' + (m ? ': ' + m.slice(0, 160) : '')); } const j = await r.json(); const c = j.contacts || [];
     for (const x of c) { const em = String(x.email || '').trim().toLowerCase(); if (!MAIL_RE.test(em) || x.emailBlacklisted) continue; out.push({ id: 'e:' + em, email: em, name: String((x.attributes && (x.attributes.NOMBRE || x.attributes.FIRSTNAME)) || '').slice(0, 80) }); } if (c.length < 500) break; }
   brevoCache = { at: Date.now(), list: out }; return out;
 }
