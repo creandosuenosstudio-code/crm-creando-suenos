@@ -798,8 +798,8 @@ function chatPane(tall){
           h('button',{role:'menuitem',onclick:()=>{togglePlus(false);pickReply();}},'Respuestas rápidas'),
           h('button',{role:'menuitem',onclick:()=>{togglePlus(false);schedMsg();}},'Programar mensaje')),
         h('input',{type:'file',id:'c_img',accept:'image/*,video/*','aria-label':'Imagen o video para enviar',style:'display:none',onchange:sendFile}),h('input',{type:'file',id:'c_file','aria-label':'Archivo para enviar',style:'display:none',onchange:sendFile})),
-      h('label',{for:'c_msg',style:'position:absolute;left:-9999px'},'Mensaje'),text,h('button',{class:'btn',id:'c_mic','aria-label':'Grabar nota de voz',onclick:toggleRec},'Grabar audio'),h('button',{class:'btn pri',onclick:sendChat},'Enviar')),
-      h('div',{id:'c_rec',class:'row',style:'display:none;flex-wrap:nowrap;gap:8px;align-items:center'},h('span',{id:'c_recT',class:'chip warn',style:'flex:0 0 auto;white-space:nowrap','aria-live':'off'},'● 0:00'),h('canvas',{id:'c_recW',width:600,height:44,'aria-hidden':'true',style:'flex:1 1 120px;min-width:60px;height:44px;border-radius:10px;background:rgba(16,38,60,.8)'}),h('button',{class:'btn',id:'c_recP',style:'flex:0 0 auto',onclick:pauseRec},'Pausar'),h('button',{class:'btn dan',style:'flex:0 0 auto','aria-label':'Cancelar y borrar la grabación',onclick:()=>stopRec(false)},'Cancelar'),h('button',{class:'btn pri',style:'flex:0 0 auto',onclick:()=>stopRec(true)},'Enviar'))),
+      h('label',{for:'c_msg',style:'position:absolute;left:-9999px'},'Mensaje'),text,h('button',{class:'btn',id:'c_mic','aria-label':'Grabar nota de voz',onclick:toggleRec},'Grabar audio'),h('button',{class:'btn pri',id:'c_send',onclick:sendChat},'Enviar')),
+      h('div',{id:'c_rec',class:'row',style:'display:none;flex-wrap:nowrap;gap:8px;align-items:center'},h('span',{id:'c_recT',class:'chip warn',style:'flex:0 0 auto;white-space:nowrap','aria-live':'off'},'● 0:00'),h('canvas',{id:'c_recW',width:600,height:44,'aria-hidden':'true',style:'flex:1 1 120px;min-width:60px;height:44px;border-radius:10px;background:rgba(16,38,60,.8)'}),h('button',{class:'btn',id:'c_recP',style:'flex:0 0 auto',onclick:pauseRec},'Pausar'),h('button',{class:'btn',id:'c_recL',style:'flex:0 0 auto;display:none',onclick:listenRec},'▶ Escuchar'),h('button',{class:'btn dan',style:'flex:0 0 auto','aria-label':'Cancelar y borrar la grabación',onclick:()=>stopRec(false)},'Cancelar'),h('button',{class:'btn pri',style:'flex:0 0 auto',onclick:()=>stopRec(true)},'Enviar audio'))),
     h('aside',{id:'c_ficha','aria-label':'Ficha del lead',style:'flex:1 1 270px;max-width:360px;display:none;border:1px solid var(--line);border-radius:16px;background:rgba(12,28,46,.7);max-height:calc('+tall+' + 190px);overflow:auto'},
       h('div',{style:'padding:14px 16px;border-bottom:1px solid var(--line);font-weight:600;color:var(--acctx)'},'Ficha del lead'),
       h('div',{id:'c_fbody',style:'padding:16px;display:flex;flex-direction:column;gap:14px'})));
@@ -941,23 +941,27 @@ async function toggleRec(){
   const type=['audio/ogg;codecs=opus','audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
   const mr=new MediaRecorder(stream,type?{mimeType:type}:{}),chunks=[],lead=S.chatId;
   let ac=null,an=null,buf=null;try{ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=512;ac.createMediaStreamSource(stream).connect(an);buf=new Uint8Array(an.fftSize);}catch(e){ac=null;an=null;}
-  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearTimeout(rec.timer);try{ac&&ac.close();}catch(e){}const sendIt=rec.send;rec=null;paintRec();if(!sendIt||!chunks.length)return;
+  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);if(rec&&rec.onData){const f=rec.onData;rec.onData=null;f();}};
+  mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearTimeout(rec.timer);stopListen();try{ac&&ac.close();}catch(e){}const sendIt=rec.send;rec=null;paintRec();if(!sendIt||!chunks.length)return;
     const blob=new Blob(chunks,{type:mr.mimeType||type||'audio/webm'});if(blob.size<800){toast('El audio quedó muy corto.');return;}
     toast('Enviando nota de voz…');const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(blob);});
     if(await save(api('/api/wa/audio',{id:lead,data}))){toast('Nota de voz enviada.');S.db.refresh();}};
-  rec={mr,send:false,paused:false,ms:0,last:Date.now(),levels:[],timer:0};
+  rec={mr,chunks,type:type||'audio/webm',send:false,paused:false,ms:0,last:Date.now(),levels:[],timer:0,au:null,url:''};
   const tick=()=>{if(!rec||rec.mr!==mr)return;const now=Date.now();
-    if(!rec.paused){rec.ms+=now-rec.last;let lv=0;if(an){an.getByteTimeDomainData(buf);let s=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;s+=v*v;}lv=Math.min(1,Math.sqrt(s/buf.length)*4);}rec.levels.push(lv);if(rec.levels.length>400)rec.levels.shift();}
+    if(!rec.paused){rec.ms+=now-rec.last;let lv=0;if(an){an.getByteTimeDomainData(buf);let s=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;s+=v*v;}lv=Math.min(1,Math.pow(Math.sqrt(s/buf.length)*9,.7));}rec.levels.push(lv);if(rec.levels.length>400)rec.levels.shift();}
     rec.last=now;drawRec();if(rec.ms>=300000){stopRec(true);return;}rec.timer=setTimeout(tick,70);};
   mr.start();paintRec();tick();
 }
 function drawRec(){if(!rec)return;paintRec();const s=Math.floor(rec.ms/1000),el=document.getElementById('c_recT');if(el){el.textContent=(rec.paused?'❚❚ En pausa ':'● Grabando ')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');el.className='chip '+(rec.paused?'':'warn');}
   const cv=document.getElementById('c_recW');if(!cv||!cv.getContext)return;const g=cv.getContext('2d');if(!g)return;const W=cv.width,H=cv.height,bw=4,gap=3,n=Math.floor(W/(bw+gap)),L=rec.levels.slice(-n);g.clearRect(0,0,W,H);g.fillStyle=rec.paused?'#5E7C99':'#22D3FF';
   L.forEach((v,i)=>{const hh=Math.max(3,v*(H-6)),x=W-(L.length-i)*(bw+gap);g.fillRect(x,(H-hh)/2,bw,hh);});}
-function pauseRec(){if(!rec)return;try{if(rec.paused){rec.mr.resume();rec.paused=false;rec.last=Date.now();}else{rec.mr.pause();rec.paused=true;}}catch(e){}paintRec();drawRec();}
+function stopListen(){if(!rec)return;if(rec.au){try{rec.au.pause();}catch(e){}rec.au=null;}if(rec.url){URL.revokeObjectURL(rec.url);rec.url='';}}
+async function listenRec(){if(!rec||!rec.paused)return;if(rec.au){stopListen();paintRec();return;}const r=rec;
+  await new Promise(ok=>{r.onData=ok;try{r.mr.requestData();}catch(e){ok();}setTimeout(ok,700);});if(rec!==r||!r.paused||!r.chunks.length){if(rec===r)toast('Todavía no hay nada grabado para escuchar.');return;}
+  r.url=URL.createObjectURL(new Blob(r.chunks,{type:r.mr.mimeType||r.type}));const au=new Audio(r.url);r.au=au;au.onended=()=>{if(rec===r&&r.au===au){stopListen();paintRec();}};paintRec();try{await au.play();}catch(e){if(rec===r){stopListen();paintRec();toast('No se pudo reproducir la grabación.');}}}
+function pauseRec(){if(!rec)return;stopListen();try{if(rec.paused){rec.mr.resume();rec.paused=false;rec.last=Date.now();}else{rec.mr.pause();rec.paused=true;}}catch(e){}paintRec();drawRec();}
 function stopRec(sendIt){if(!rec)return;rec.send=sendIt;try{rec.mr.stop();}catch(e){rec=null;paintRec();}}
-function paintRec(){const b=document.getElementById('c_mic'),r=document.getElementById('c_rec');if(!b||!r)return;b.style.display=rec?'none':'';r.style.display=rec?'flex':'none';const p=document.getElementById('c_recP');if(p&&rec){p.textContent=rec.paused?'Reanudar':'Pausar';p.setAttribute('aria-pressed',String(!!rec.paused));}}
+function paintRec(){const b=document.getElementById('c_mic'),r=document.getElementById('c_rec');if(!b||!r)return;b.style.display=rec?'none':'';r.style.display=rec?'flex':'none';const p=document.getElementById('c_recP');if(p&&rec){p.textContent=rec.paused?'Reanudar':'Pausar';p.setAttribute('aria-pressed',String(!!rec.paused));}const sb=document.getElementById('c_send');if(sb)sb.style.display=rec?'none':'';const l=document.getElementById('c_recL');if(l){l.style.display=rec&&rec.paused?'':'none';l.textContent=rec&&rec.au?'■ Detener':'▶ Escuchar';}}
 
 /* ---------- recordatorios ---------- */
 function viewRules(){
