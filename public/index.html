@@ -1196,10 +1196,10 @@ function emPaintList(){const el=document.getElementById('em_list');if(!el)return
     c.status==='pausada'&&h('div',{class:'row',style:'justify-content:flex-end'},h('button',{class:'btn',style:'min-height:32px',onclick:async()=>{try{await api('/api/mail/resume',{id:c.id});}catch(e){toast(e.message);}emList();}},'Continuar')))):[h('span',{class:'mute small'},'Todavía no has enviado campañas.')]));
   clearTimeout(EM.timer);if(S.view==='email'&&L.some(c=>c.status==='enviando'))EM.timer=setTimeout(()=>{if(S.view==='email'){emList();emAud();}},5000);}
 function viewEmail(){
-  if(document.getElementById('em_subject')){const s0=document.getElementById('em_f');if(s0&&s0.options.length!==S.funnels.length+1&&EM.fillF)EM.fillF();return;}
+  if(document.getElementById('em_subject')){const s0=document.getElementById('em_f');if(s0&&s0.options.length!==S.funnels.length+2&&EM.fillF)EM.fillF();return;}
   const fs=[...S.funnels].sort(byOrder),fx=()=>S.funnels.find(x=>x.id===EM.f);
   const fsel=h('select',{class:'inp',id:'em_f',onchange:e=>{EM.f=e.target.value;EM.c='';fillC();EM.aud=null;emPaintAud();emAud();}});
-  EM.fillF=()=>{const L=[...S.funnels].sort(byOrder);fsel.replaceChildren(h('option',{value:''},'Todos los leads con correo'),...L.map(x=>h('option',{value:x.id,selected:x.id===EM.f},x.name)));};EM.fillF();
+  EM.fillF=()=>{const L=[...S.funnels].sort(byOrder);fsel.replaceChildren(h('option',{value:''},'Todos los leads con correo'),h('option',{value:'__landing',selected:EM.f==='__landing'},'Quienes reservaron en la landing'),...L.map(x=>h('option',{value:x.id,selected:x.id===EM.f},x.name)));};EM.fillF();
   const csel=h('select',{class:'inp',id:'em_c',onchange:e=>{EM.c=e.target.value;EM.aud=null;emPaintAud();emAud();}});
   const fillC=()=>{const f=fx();csel.disabled=!f;csel.replaceChildren(h('option',{value:''},f?'Todas las columnas':'—'),...((f&&f.columns)||[]).map(x=>h('option',{value:x.id,selected:x.id===EM.c},(x.group?x.group+' › ':'')+x.name)));};fillC();
   const fld=(id,label,el)=>h('label',{for:id,class:'small mute',style:'display:flex;flex-direction:column;gap:4px;flex:1 1 220px'},label,el);

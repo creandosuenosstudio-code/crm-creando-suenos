@@ -347,9 +347,11 @@ async function brevoList() {
     for (const x of c) { const em = String(x.email || '').trim().toLowerCase(); if (!MAIL_RE.test(em) || x.emailBlacklisted) continue; out.push({ id: 'e:' + em, email: em, name: String((x.attributes && (x.attributes.NOMBRE || x.attributes.FIRSTNAME)) || '').slice(0, 80) }); } if (c.length < 500) break; }
   brevoCache = { at: Date.now(), list: out }; return out;
 }
+const cKey = em => crypto.createHash('sha1').update(em).digest('hex').slice(0, 20);
+function contactUp(em, name, at) { em = String(em || '').trim().toLowerCase(); if (!MAIL_RE.test(em)) return false; const id = cKey(em), cur = getDoc('contacts', id); setQuiet('contacts', id, { email: em, name: String(name || (cur && cur.name) || '').slice(0, 80), at: (cur && cur.at) || +at || Date.now(), src: 'landing' }); return !cur; }
 async function mailAudienceAny(me, a) {
-  if (String((a && a.funnel) || '') !== '__brevo') return mailAudience(me, a);
-  const out = mailOut(), bajaLead = new Set(all('leads').filter(l => l.data.noMail && l.data.email).map(l => String(l.data.email).trim().toLowerCase())), L = await brevoList(), seen = new Set(), list = []; let baja = 0;
+  if (String((a && a.funnel) || '') !== '__landing') return mailAudience(me, a);
+  const out = mailOut(), bajaLead = new Set(all('leads').filter(l => l.data.noMail && l.data.email).map(l => String(l.data.email).trim().toLowerCase())), L = all('contacts').map(x => ({ id: 'e:' + x.data.email, email: x.data.email, name: x.data.name || '' })), seen = new Set(), list = []; let baja = 0;
   for (const x of L) { if (out.has(x.email) || bajaLead.has(x.email)) { baja++; continue; } if (seen.has(x.email)) continue; seen.add(x.email); list.push(x); }
   return { list, sin: 0, baja, total: L.length };
 }
@@ -391,6 +393,7 @@ const reservas = () => { try { const a = JSON.parse(meta('reservas') || '[]'); r
 const RES_RE = /hola,?\s+soy\s+(.{2,80}?)\s+y quiero conocer la comunidad ruta 500/i;
 function reservaNueva(o) {
   const n = String(o.nombre || '').trim().slice(0, 80), e = String(o.correo || '').trim().toLowerCase().slice(0, 120); if (!n || !MAIL_RE.test(e)) return false;
+  try { contactUp(e, n.split(/\s+/)[0], Date.now()); } catch {}
   const L = reservas().filter(x => !(x.e === e && rNorm(x.n) === rNorm(n))); const r = { n, e, i: String(o.inicio || '').slice(0, 40), at: Date.now() }; L.push(r);
   const k = rNorm(n), since = Date.now() - 3 * 3600e3;
   const hit = all('leads').filter(l => !l.data.gid && !l.data.email && (l.data.log || []).some(m => m.from === 'lead' && m.at > since && (RES_RE.exec(m.text || '') || [])[1] && rNorm(RES_RE.exec(m.text)[1]) === k));
@@ -686,12 +689,13 @@ http.createServer(async (req, res) => {
         const clean = () => ({ subject: String(b.subject || '').trim().slice(0, 160), body: String(b.body || '').trim().slice(0, 8000), btnText: String(b.btnText || '').trim().slice(0, 60), btnUrl: String(b.btnUrl || '').trim().slice(0, 500) });
         const check = c => !c.subject ? 'Escribe el asunto' : !c.body ? 'Escribe el mensaje' : (c.btnText || c.btnUrl) && !(c.btnText && /^https:\/\/[^\s"<>]+$/.test(c.btnUrl)) ? 'El botón necesita texto y un enlace que empiece por https://' : '';
         if (p === '/api/mail/aud') { const a = await mailAudienceAny(me, b), day = mailDay(); return send(res, 200, { n: a.list.length, sin: a.sin, baja: a.baja, total: a.total, muestra: a.list.slice(0, 6).map(x => x.name || x.email), ready: mailReady(), hoy: day.n, tope: MAIL_DAILY() }); }
+        if (p === '/api/mail/import') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); let n = 0, t = 0; for (const c of (Array.isArray(b.contacts) ? b.contacts : []).slice(0, 5000)) { t++; if (contactUp(c[0], c[1], Date.parse(c[2]) || 0)) n++; } return send(res, 200, { nuevos: n, recibidos: t, total: all('contacts').length }); }
         if (p === '/api/mail/list') return send(res, 200, { list: all('campaigns').map(x => ({ id: x.id, subject: x.data.subject, at: x.data.at, by: x.data.by, aud: x.data.aud, total: x.data.list.length, sent: x.data.sent || 0, fail: x.data.fail || 0, skip: x.data.skip || 0, status: x.data.status, note: x.data.note || '' })).sort((x, y) => y.at - x.at).slice(0, 40) });
         if (!mailReady()) return send(res, 400, { error: 'El correo (Brevo) no está conectado en Vértice' });
         if (p === '/api/mail/test') { const c = clean(), er = check(c); if (er) return send(res, 400, { error: er }); const m = mailHtml(c, { id: 'prueba', name: me.name || '' }); await sendMail(me.email, '[Prueba] ' + m.subject, m.html, { brand: true, from: 'Creando Sueños Studio' }); return send(res, 200, { ok: true, to: me.email }); }
         if (p === '/api/mail/send') { const c = clean(), er = check(c); if (er) return send(res, 400, { error: er }); const a = await mailAudienceAny(me, b); if (!a.list.length) return send(res, 400, { error: 'Nadie de ese grupo tiene correo' }); if (+b.sure !== a.list.length) return send(res, 400, { error: 'La lista cambió (ahora son ' + a.list.length + '). Revisa y vuelve a enviar.' });
-          const f = b.funnel && b.funnel !== '__brevo' && getDoc('funnels', String(b.funnel)), col = f && (f.columns || []).find(x => x.id === String(b.column || '')); const id = newId();
-          setQuiet('campaigns', id, { ...c, at: Date.now(), by: me.email, aud: b.funnel === '__brevo' ? 'Reservas de la landing' : f ? f.name + (col ? ' › ' + col.name : '') : 'Todos los leads', list: a.list.map(x => ({ ...x, st: '' })), sent: 0, fail: 0, status: 'enviando' }); setTimeout(mailWorker, 200); return send(res, 200, { ok: true, id, n: a.list.length }); }
+          const f = b.funnel && b.funnel !== '__landing' && getDoc('funnels', String(b.funnel)), col = f && (f.columns || []).find(x => x.id === String(b.column || '')); const id = newId();
+          setQuiet('campaigns', id, { ...c, at: Date.now(), by: me.email, aud: b.funnel === '__landing' ? 'Reservas de la landing' : f ? f.name + (col ? ' › ' + col.name : '') : 'Todos los leads', list: a.list.map(x => ({ ...x, st: '' })), sent: 0, fail: 0, status: 'enviando' }); setTimeout(mailWorker, 200); return send(res, 200, { ok: true, id, n: a.list.length }); }
         if (p === '/api/mail/stop' || p === '/api/mail/resume') { const c = getDoc('campaigns', String(b.id || '')); if (!c) return send(res, 404, { error: 'No existe' }); if (p === '/api/mail/stop' && c.status === 'enviando') { c.status = 'pausada'; c.note = 'Pausada por ' + (me.name || me.email) + '.'; setQuiet('campaigns', String(b.id), c); } else if (p === '/api/mail/resume' && c.status === 'pausada') { c.status = 'enviando'; c.note = ''; setQuiet('campaigns', String(b.id), c); setTimeout(mailWorker, 200); } return send(res, 200, { ok: true }); }
         return send(res, 404, { error: 'No existe' });
       }
