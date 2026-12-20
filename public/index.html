@@ -370,7 +370,7 @@ function viewEmbudos(){
   const head=h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 180px'},'Embudos'),
     h('label',{for:'q',style:'position:absolute;left:-9999px'},'Buscar lead'),
     h('input',{class:'inp',id:'q',type:'search',placeholder:'Buscar lead',style:'flex:0 1 240px',value:S.q,oninput:e=>{S.q=e.target.value;drawBoard();}}),
-    f&&h('button',{class:'btn pri',onclick:()=>newLead(f)},'Agregar lead'));
+    f&&h('button',{class:'btn',onclick:()=>pickGroup(f)},'Agregar grupo'),f&&h('button',{class:'btn pri',onclick:()=>newLead(f)},'Agregar lead'));
   const tabs=h('div',{class:'row tabs',role:'group','aria-label':'Embudo'},
     fs.map(x=>h('button',{'aria-pressed':String(f&&x.id===f.id),onclick:()=>{S.funnel=x.id;render();}},x.name)),
     h('button',{class:'btn',onclick:()=>editFunnel(null)},'Nuevo embudo'),
@@ -414,7 +414,7 @@ function drawBoard(){
     return col;}));
 }
 const STATUS=[['','Neutral',''],['urgente','Urgente','🔥'],['importante','Importante','⭐'],['pendiente','Pendiente','⏳'],['atorado','Atorado','🧊']];
-function stEmoji(l){const s=STATUS.find(x=>x[0]===(l.status||''));return s&&s[2]?s[2]+' ':'';}
+function stEmoji(l){const s=STATUS.find(x=>x[0]===(l.status||''));return (l.gid?'👥 ':'')+(s&&s[2]?s[2]+' ':'');}
 function uname(e){const u=S.users.find(x=>x.email===e);return (u&&u.name)||e||'';}
 function mine(l){return !!(S.me&&l.assigned&&l.assigned===S.me.email);}
 function asgChip(l){return l.assigned?h('span',{class:'chip'+(mine(l)?' red':'')},mine(l)?'Te lo envió '+uname(l.assignedBy):'Para '+uname(l.assigned)):null;}
@@ -424,6 +424,18 @@ function newLead(f){
   openForm('Agregar lead',[{key:'name',label:'Nombre',required:true},{key:'phone',label:'WhatsApp (con indicativo)',placeholder:'+57 300 000 0000'},{key:'place',label:'Ciudad y país'},
     {key:'column',label:'Columna',type:'select',value:(f.columns[0]||{}).id,options:f.columns.map(c=>({value:c.id,label:c.name}))}],
     o=>save(S.db.collection('leads').add({name:o.name,phone:o.phone,place:o.place,funnel:f.id,column:o.column,tags:[],note:'',last:'',log:[],sched:[],updatedAt:Date.now()})));
+}
+async function pickGroup(f){
+  const d=h('dialog',{'aria-label':'Agregar grupo de WhatsApp',style:'width:min(560px,96vw)'});const body=h('div',{class:'dbody'},h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Agregar grupo de WhatsApp'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),h('p',{class:'mute'},'Buscando tus grupos…'));
+  d.append(body);d.addEventListener('click',e=>{if(e.target===d)d.close();});d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
+  let groups=[];try{groups=(await api('/api/wa/groups',{})).groups||[];}catch(e){body.replaceChildren(h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Agregar grupo de WhatsApp'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),h('p',{class:'note',style:'color:var(--warn)'},'No se pudieron traer los grupos: '+e.message));return;}
+  const q=h('input',{class:'inp',id:'g_q',type:'search',placeholder:'Buscar grupo',oninput:()=>draw()}),col=h('select',{class:'inp',id:'g_col'},(f.columns||[]).map(c=>h('option',{value:c.id},c.name))),list=h('div',{style:'display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto'});
+  function draw(){const t=q.value.trim().toLowerCase(),have=new Set(S.leads.map(l=>l.gid).filter(Boolean));const gs=groups.filter(g=>!t||g.name.toLowerCase().includes(t));
+    list.replaceChildren(...(gs.length?gs.map(g=>h('div',{class:'item',style:'padding:8px 12px;flex-wrap:nowrap'},h('div',{style:'flex:1 1 auto;min-width:0'},h('strong',{style:'overflow-wrap:anywhere'},g.name),g.size?h('div',{class:'mute small'},g.size+' participantes'):null),
+      have.has(g.id)?h('span',{class:'chip ok',style:'flex:0 0 auto'},'Ya está en Vértice'):h('button',{class:'btn pri',style:'flex:0 0 auto;min-height:36px',onclick:async()=>{if(await save(S.db.collection('leads').add({name:g.name,gid:g.id,phone:'',place:'',funnel:f.id,column:col.value,tags:['Grupo'],note:'',last:'',log:[],sched:[],updatedAt:Date.now()}))){toast('Grupo agregado. Desde ahora sus mensajes llegan aquí.');draw();}}},'Agregar'))):[h('span',{class:'mute'},groups.length?'Ningún grupo con ese nombre.':'Este WhatsApp no tiene grupos.')]));}
+  body.replaceChildren(h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Agregar grupo de WhatsApp'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
+    h('p',{class:'note small',style:'margin:0'},'Solo entran a Vértice los grupos que agregues aquí. Los demás grupos del WhatsApp conectado se ignoran. Llegan los mensajes desde que lo agregas, no el historial anterior.'),
+    h('div',{class:'two'},h('label',{for:'g_q'},'Buscar',q),h('label',{for:'g_col'},'Ponerlo en la columna',col)),list);draw();
 }
 function editFunnel(f){
   openForm(f?'Editar embudo':'Nuevo embudo',[{key:'name',label:'Nombre del embudo',required:true,value:f&&f.name}],
@@ -524,7 +536,7 @@ async function sendChat(){const t=document.getElementById('c_msg'),v=t.value.tri
 function drawChat(){
   const list=document.getElementById('c_list');if(!document.getElementById('c_thread'))return;
   const q=(S.cq||'').trim().toLowerCase();
-  const items=S.leads.filter(l=>(l.log||[]).length||l.phone).filter(l=>!q||((l.name||'')+' '+(l.phone||'')).toLowerCase().includes(q)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  const items=S.leads.filter(l=>(l.log||[]).length||l.phone||l.gid).filter(l=>!q||((l.name||'')+' '+(l.phone||'')).toLowerCase().includes(q)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
   if(list)list.replaceChildren(...(items.length?items.map(l=>h('button',{class:'card'+(mine(l)?' mine':''),style:l.id===S.chatId?'border-color:var(--acc)':'','aria-pressed':String(l.id===S.chatId),onclick:()=>{S.chatId=l.id;resetPane();drawChat();}},
     h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('strong',{},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'mute small',style:'white-space:nowrap'},when(l.updatedAt))),
     h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('span',{style:'color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},l.last||'Sin mensajes'),l.unread>0&&h('span',{class:'chip ok'},l.unread)),asgChip(l))):[h('p',{class:'note'},S.ready.leads?'Aún no hay chats. Cuando alguien escriba al WhatsApp conectado, aparece aquí y en Primer Contacto.':'Cargando…')]));
@@ -535,7 +547,7 @@ function drawChat(){
   const fs=[...S.funnels].sort(byOrder),hs=[l.id,l.name,l.phone,l.funnel,l.column,l.status||'',l.assigned||'',l.assignedBy||'',S.users.map(u=>u.email+u.name).join(','),fs.map(x=>x.id+x.name+(x.columns||[]).map(c=>c.id+c.name).join(',')).join(';')].join('|');
   if(hs!==S.headSig){S.headSig=hs;
     const sel=(id,label,opts,val,fn)=>h('label',{for:id,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:1 1 150px;max-width:230px'},label,h('select',{class:'inp',id,style:'min-height:38px;padding:6px 10px',onchange:e=>fn(e.target.value)},opts.map(o=>h('option',{value:o[0],selected:o[0]===val},o[1]))));
-    head.replaceChildren(h('div',{style:'flex:1 1 180px;min-width:0'},h('strong',{style:'font-size:16px'},stEmoji(l)+(l.name||'Sin nombre')),h('div',{class:'mute small'},l.phone||'Sin número')),
+    head.replaceChildren(h('div',{style:'flex:1 1 180px;min-width:0'},h('strong',{style:'font-size:16px'},stEmoji(l)+(l.name||'Sin nombre')),h('div',{class:'mute small'},l.gid?'Grupo de WhatsApp':l.phone||'Sin número')),
       sel('c_fun','Embudo',fs.map(x=>[x.id,x.name]),l.funnel,async v=>{const nf=S.funnels.find(x=>x.id===v),c=nf&&(nf.columns||[])[0];if(!c){toast('Ese embudo no tiene columnas.');S.headSig='';drawChat();return;}if(await moveLead(l,nf.id,c.id))toast('Movido a '+nf.name+' → '+c.name);}),
       sel('c_col','Etapa',((f&&f.columns)||[]).map(c=>[c.id,c.name]),l.column,async v=>{if(f&&await moveLead(l,f.id,v))toast('Etapa cambiada.');}),
       sel('c_st','Estatus',STATUS.map(x=>[x[0],(x[2]?x[2]+' ':'')+x[1]]),l.status||'',v=>save(S.db.doc('leads/'+l.id).update({status:v}))),
@@ -545,7 +557,7 @@ function drawChat(){
   if(S.fichaFor!==l.id){S.fichaFor=l.id;buildFicha(l);}
   drawSched(l);
   const sig=l.id+':'+(l.log||[]).length;
-  if(sig!==S.chatSig){S.chatSig=sig;th.replaceChildren(...((l.log||[]).length?l.log.map(m=>h('div',{class:'msg'+(m.from==='me'?' me':m.from==='note'?' note':''),style:'white-space:pre-line;overflow-wrap:anywhere'},m.from==='note'&&h('div',{class:'small',style:'font-weight:600'},'Nota interna (no se envía)'),mediaNode(m,l.id),(!m.kind||!/^\[(Audio|Imagen|Video|Documento|Sticker)\]\s*$/.test(m.text||''))&&m.text,h('div',{class:'mute small'},(m.from==='me'&&m.auto?'Automático · ':'')+(m.from==='note'&&m.by?m.by+' · ':'')+when(m.at)))):[h('span',{class:'mute small'},'Sin mensajes todavía.')]));th.scrollTop=th.scrollHeight;}
+  if(sig!==S.chatSig){S.chatSig=sig;th.replaceChildren(...((l.log||[]).length?l.log.map(m=>h('div',{class:'msg'+(m.from==='me'?' me':m.from==='note'?' note':''),style:'white-space:pre-line;overflow-wrap:anywhere'},m.from==='note'&&h('div',{class:'small',style:'font-weight:600'},'Nota interna (no se envía)'),m.who&&m.from==='lead'&&h('div',{class:'small',style:'font-weight:600;color:var(--acctx)'},m.who),mediaNode(m,l.id),(!m.kind||!/^\[(Audio|Imagen|Video|Documento|Sticker)\]\s*$/.test(m.text||''))&&m.text,h('div',{class:'mute small'},(m.from==='me'&&m.auto?'Automático · ':'')+(m.from==='note'&&m.by?m.by+' · ':'')+when(m.at)))):[h('span',{class:'mute small'},'Sin mensajes todavía.')]));th.scrollTop=th.scrollHeight;}
   const qs=[...S.replies].sort(byOrder).filter(r=>r.text).map(r=>r.id+r.name).join('|');
   if(qs!==S.quickSig){S.quickSig=qs;qk.replaceChildren(...[...S.replies].sort(byOrder).filter(r=>r.text).map(r=>h('button',{class:'btn',style:'border-radius:22px;font-weight:500;color:var(--soft);min-height:36px',onclick:()=>{const t=document.getElementById('c_msg');t.value=r.text;t.focus();}},r.name)));}
 }
@@ -728,6 +740,7 @@ function viewTeam(){
           !isAdm&&perms.includes('embudos')&&h('fieldset',{style:'border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px;flex:2 1 300px'},h('legend',{class:'small mute',style:'padding:0 0 4px'},'Embudos que puede ver'),
             allF.map(f=>{const on=!u.funnels||u.funnels.includes(f.id);return h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:400'},h('input',{type:'checkbox',checked:on,style:'width:18px;height:18px',onchange:e=>{const cur=u.funnels?[...u.funnels]:allF.map(x=>x.id),nx=e.target.checked?[...new Set([...cur,f.id])]:cur.filter(x=>x!==f.id);save(api('/api/users',{op:'funnels',email:u.email,funnels:allF.every(x=>nx.includes(x.id))?null:nx})).then(()=>S.db.refresh());}}),f.name);})),
           (cfg().calendars||[]).length>0&&h('label',{for:'cal_'+u.email,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 220px'},'Su calendario (para avisos y resumen)',h('select',{class:'inp',id:'cal_'+u.email,style:'min-height:38px;padding:6px 10px',onchange:e=>save(api('/api/users',{op:'cal',email:u.email,cal:e.target.value})).then(()=>S.db.refresh())},[h('option',{value:'none',selected:!u.cal},'Ninguno'),...(cfg().calendars||[]).map(c=>h('option',{value:c.id,selected:u.cal===c.id},c.name))]))),
+        admin&&h('button',{class:'btn',onclick:()=>openForm('Cambiar nombre',[{key:'name',label:'Nombre',required:true,value:u.name||''}],o=>save(api('/api/users',{op:'name',email:u.email,name:o.name})).then(ok=>{if(ok)S.db.refresh();return ok;}))},'Cambiar nombre'),
         admin&&!main_&&h('button',{class:'btn',onclick:()=>setP(perms.filter(x=>SECS.some(y=>y[0]===x)),!isAdm)},isAdm?'Quitar administrador':'Hacer administrador'),
         admin&&u.code&&(S.mail||{}).ready&&h('button',{class:'btn',onclick:async()=>{try{const r=await api('/api/users',{op:'invite',email:u.email});toast(r.mailed?'Invitación enviada a '+u.email+'.':'No salió el correo: '+(r.mailError||'revisa la conexión'));}catch(e){toast(e.message);}}},'Reenviar invitación'),
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),

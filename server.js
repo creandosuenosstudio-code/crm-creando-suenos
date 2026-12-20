@@ -105,6 +105,7 @@ async function evo(method, p, body) {
   return j;
 }
 const digits = s => String(s || '').replace(/\D/g, '');
+const target = l => !l ? '' : /@g\.us$/.test(String(l.gid || '')) ? l.gid : (digits(l.phone) || (/@lid$/.test(String(l.lid || '')) ? l.lid : ''));
 const samePhone = (a, b) => { a = digits(a); b = digits(b); return a.length >= 8 && b.length >= 8 && a.slice(-10) === b.slice(-10); };
 async function instances() {
   const list = await evo('GET', '/instance/fetchInstances');
@@ -117,28 +118,44 @@ async function setHook(name) {
 }
 async function sendText(phone, text) {
   const inst = settings().instance; if (!inst) throw new Error('Elige primero el número de WhatsApp en la pantalla WhatsApp por QR');
-  await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: digits(phone), text });
+  return await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: /@(g\.us|lid)$/.test(String(phone)) ? String(phone) : digits(phone), text });
 }
 function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') lead.unread = (lead.unread || 0) + 1; lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
+const HOOKDBG = [];
+const dbg = (why, d) => { const k = (d && d.key) || {}, t = x => { x = String(x || ''); return x ? x.replace(/^[^@]*/, n => n.length + 'c') : ''; }; HOOKDBG.push({ at: Date.now(), why, fromMe: !!k.fromMe, rj: t(k.remoteJid), alt: t(k.remoteJidAlt), spn: t(k.senderPn), part: t(k.participant), keyKeys: Object.keys(k).join(','), dKeys: Object.keys(d || {}).join(','), msgKeys: Object.keys((d && d.message) || {}).join(','), type: (d && d.messageType) || '' }); if (HOOKDBG.length > 40) HOOKDBG.shift(); };
+function unwrap(m) { for (let i = 0; i < 4 && m; i++) { const w = m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension || m.documentWithCaptionMessage || m.editedMessage; if (w && w.message) m = w.message; else break; } return m || {}; }
 function onHook(body) {
   const st = settings(); if (!st.instance || body.instance !== st.instance) return;
   if (!/messages[._]upsert/i.test(body.event || '')) return;
   const list = Array.isArray(body.data) ? body.data : [body.data];
+  const PN = /@s\.whatsapp\.net$/, LID = /@lid$/;
   for (const d of list) {
-    const k = (d && d.key) || {}; const jid = [k.remoteJidAlt, k.senderPn, k.remoteJid].find(x => /@s\.whatsapp\.net$/.test(x || '')); if (!jid) continue;
-    const m = d.message || {}; const mm = m.audioMessage || m.imageMessage || m.videoMessage || m.documentMessage || m.stickerMessage;
+    const k = (d && d.key) || {}; const isGroup = /@g\.us$/.test(k.remoteJid || '');
+    const cands = [k.remoteJidAlt, k.senderPn, k.remoteJid, k.participantPn, k.participantAlt, d && d.remoteJidAlt, d && d.senderPn];
+    let jid = isGroup ? k.remoteJid : cands.find(x => PN.test(x || ''));
+    const lid = !isGroup && cands.find(x => LID.test(x || ''));
+    if (!isGroup && jid && lid) { try { const mp = JSON.parse(meta('lidMap') || '{}'); if (mp[lid] !== jid) { mp[lid] = jid; setMeta('lidMap', JSON.stringify(mp)); } } catch {} }
+    if (!jid && lid) { try { jid = JSON.parse(meta('lidMap') || '{}')[lid]; } catch {} }
+    const m = unwrap(d && d.message); const mm = m.audioMessage || m.imageMessage || m.videoMessage || m.documentMessage || m.stickerMessage;
     const kind = m.audioMessage ? 'audio' : m.imageMessage || m.stickerMessage ? 'image' : m.videoMessage ? 'video' : m.documentMessage ? 'doc' : '';
-    const text = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video]' : m.documentMessage ? '[Documento]' : m.stickerMessage ? '[Sticker]' : '');
-    if (!text) continue;
-    const phone = jid.split('@')[0]; let hit = all('leads').find(l => samePhone(l.data.phone, phone));
-    if (!hit) {
-      if (!st.autoLead) continue;
-      hit = { id: newId(), data: { name: (!k.fromMe && d.pushName) || '+' + phone, phone: '+' + phone, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } };
+    const text = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video] ' + (m.videoMessage.caption || '') : m.documentMessage ? '[Documento] ' + (m.documentMessage.caption || '') : m.stickerMessage ? '[Sticker]' : m.locationMessage || m.liveLocationMessage ? '[Ubicación]' : m.contactMessage || m.contactsArrayMessage ? '[Contacto] ' + ((m.contactMessage && m.contactMessage.displayName) || '') : m.pollCreationMessage || m.pollCreationMessageV3 ? '[Encuesta] ' + ((m.pollCreationMessage || m.pollCreationMessageV3).name || '') : (m.buttonsResponseMessage && m.buttonsResponseMessage.selectedDisplayText) || (m.listResponseMessage && m.listResponseMessage.title) || (m.templateButtonReplyMessage && m.templateButtonReplyMessage.selectedDisplayText) || '');
+    if (!text) { if (!m.reactionMessage && !m.protocolMessage) dbg('sin-texto', d); continue; }
+    let hit;
+    if (isGroup) { hit = all('leads').find(l => l.data.gid === jid); if (!hit) continue; }
+    else {
+      if (!jid && lid) { hit = all('leads').find(l => l.data.lid === lid); if (!hit) { dbg('lid-sin-numero', d); if (!st.autoLead || k.fromMe) continue; hit = { id: newId(), data: { name: String(d.pushName || 'Contacto sin número').slice(0, 60), phone: '', lid, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: 'WhatsApp no entregó el número de este contacto.', log: [], sched: [] } }; } }
+      else if (!jid) { dbg('sin-jid', d); continue; }
+      else {
+        const phone = jid.split('@')[0]; hit = all('leads').find(l => !l.data.gid && samePhone(l.data.phone, phone));
+        if (!hit) { if (!st.autoLead) continue; hit = { id: newId(), data: { name: (!k.fromMe && d.pushName) || '+' + phone, phone: '+' + phone, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } }; }
+        if (lid && hit.data.lid !== lid) hit.data.lid = lid;
+      }
     }
     const log = hit.data.log || []; if (log.some(e => e.wid && e.wid === k.id)) continue;
     if (k.fromMe) { const twin = log.slice(-6).find(e => e.from === 'me' && !e.wid && Date.now() - e.at < 60000 && (kind ? e.kind === kind : e.text === text)); if (twin) { twin.wid = k.id || 'x'; setDoc('leads', hit.id, hit.data); continue; } }
-    const entry = { from: k.fromMe ? 'me' : 'lead', text, at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' };
-    if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
+    const entry = { from: k.fromMe ? 'me' : 'lead', text: text.trim(), at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' };
+    if (isGroup && !k.fromMe) entry.who = String(d.pushName || '').slice(0, 40) || ('+' + digits(String(k.participantPn || k.participantAlt || k.participant || '').split('@')[0]).slice(-10));
+    if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
     addLog(hit.id, hit.data, entry);
   }
 }
@@ -148,12 +165,12 @@ setInterval(async () => {
   if (busy) return; const st = settings(); if (!st.autoSend || !st.instance) return; busy = true;
   try {
     for (const l of all('leads')) for (const s of l.data.sched || []) {
-      if (s.done || s.at > Date.now() || !digits(l.data.phone)) continue;
+      if (s.done || s.at > Date.now() || !target(l.data)) continue;
       const r = all('replies').find(x => x.data.name === s.reply); const text = (s.text && String(s.text).trim()) || (r && r.data.text);
       const lead = getDoc('leads', l.id); const item = (lead.sched || []).find(x => x.id === s.id); if (!item || item.done) continue;
       item.done = true;
       if (!text) { item.error = 'El mensaje no tiene texto'; setDoc('leads', l.id, lead); continue; }
-      try { await sendText(lead.phone, text); addLog(l.id, lead, { from: 'me', text, at: Date.now(), auto: true }); } catch (e) { item.error = e.message; setDoc('leads', l.id, lead); }
+      try { await sendText(target(lead), text); addLog(l.id, lead, { from: 'me', text, at: Date.now(), auto: true }); } catch (e) { item.error = e.message; setDoc('leads', l.id, lead); }
       await new Promise(r => setTimeout(r, 30000 + Math.random() * 30000));
     }
   } finally { busy = false; }
@@ -236,7 +253,8 @@ http.createServer(async (req, res) => {
       if (p === '/api/users') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
         const email = String(b.email || '').trim().toLowerCase();
-        if (b.op === 'funnels') { if (email === ADMIN) return send(res, 400, { error: 'El usuario principal ve todos los embudos' }); run('UPDATE users SET funnels=? WHERE email=?', Array.isArray(b.funnels) ? JSON.stringify(b.funnels.map(String).slice(0, 50)) : null, email); }
+        if (b.op === 'name') { const nm = String(b.name || '').trim().slice(0, 60); if (!nm) return send(res, 400, { error: 'Escribe el nombre' }); run('UPDATE users SET name=? WHERE email=?', nm, email); }
+        else if (b.op === 'funnels') { if (email === ADMIN) return send(res, 400, { error: 'El usuario principal ve todos los embudos' }); run('UPDATE users SET funnels=? WHERE email=?', Array.isArray(b.funnels) ? JSON.stringify(b.funnels.map(String).slice(0, 50)) : null, email); }
         else if (b.op === 'cal') { run('UPDATE users SET cal=? WHERE email=?', String(b.cal || '').slice(0, 200) || null, email); }
         else if (b.op === 'perms') { if (email === me.email || email === ADMIN) return send(res, 400, { error: 'El acceso del usuario principal no se puede cambiar' }); if (!q('SELECT 1 FROM users WHERE email=?', email)[0]) return send(res, 404, { error: 'No existe' }); run('UPDATE users SET perms=?,role=? WHERE email=?', JSON.stringify((Array.isArray(b.perms) ? b.perms : []).filter(x => SECTIONS.includes(x))), b.admin ? 'admin' : 'seller', email); }
         else if (b.op === 'delete') { if (email === me.email) return send(res, 400, { error: 'No puedes quitarte a ti mismo' }); run('DELETE FROM users WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
@@ -245,6 +263,14 @@ http.createServer(async (req, res) => {
         let mailed = false, mailError = '';
         if (b.op === 'invite' || b.op === 'reset') { const u = q('SELECT email,name,code FROM users WHERE email=?', email)[0]; if (u && u.code && mailReady()) { try { await inviteMail(u, u.code); mailed = true; } catch (e) { mailError = e.message; } } }
         version++; return send(res, 200, { ok: true, mailed, mailError });
+      }
+      if (p === '/api/debug/hooks') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { list: HOOKDBG, lids: Object.keys((() => { try { return JSON.parse(meta('lidMap') || '{}'); } catch { return {}; } })()).length }); }
+      if (p === '/api/wa/groups') {
+        if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' });
+        const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
+        const r = await evo('GET', '/group/fetchAllGroups/' + encodeURIComponent(inst) + '?getParticipants=false');
+        const arr = Array.isArray(r) ? r : (r && r.groups) || [];
+        return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
       }
       if (p === '/api/cal/config') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
@@ -305,16 +331,16 @@ http.createServer(async (req, res) => {
       if (p === '/api/wa/send') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
-        if (!digits(lead.phone)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
-        await sendText(lead.phone, text); addLog(String(b.id), lead, { from: 'me', text, at: Date.now(), by: me.email });
+        if (!target(lead)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
+        { const r = await sendText(target(lead), text); const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; } addLog(String(b.id), lead, { from: 'me', text, at: Date.now(), by: me.email });
         return send(res, 200, { ok: true });
       }
       if (p === '/api/wa/audio') {
         const lead = getDoc('leads', String(b.id || '')); if (!lead || !b.data) return send(res, 400, { error: 'Falta el lead o el audio' });
-        if (!digits(lead.phone)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
+        if (!target(lead)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
         const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
         const mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'audio/webm', media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El audio está vacío o es demasiado largo' });
-        const r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: digits(lead.phone), audio: String(b.data).replace(/^data:[^,]*,/, ''), encoding: true });
+        const r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: target(lead), audio: String(b.data).replace(/^data:[^,]*,/, ''), encoding: true });
         addLog(String(b.id), lead, { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '' });
         return send(res, 200, { ok: true });
       }
@@ -326,12 +352,12 @@ http.createServer(async (req, res) => {
       }
       if (p === '/api/wa/file') {
         const lead = getDoc('leads', String(b.id || '')); if (!lead || !b.data) return send(res, 400, { error: 'Falta el lead o el archivo' });
-        if (!digits(lead.phone)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
+        if (!target(lead)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
         const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
         const mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'application/octet-stream', name = String(b.name || 'archivo').replace(/[\\/\r\n]/g, ' ').slice(0, 120), caption = String(b.caption || '').trim().slice(0, 3000);
         const kind = mime.startsWith('image/') && mime !== 'image/svg+xml' ? 'image' : mime.startsWith('video/') ? 'video' : 'document';
         const media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El archivo está vacío o pesa demasiado' });
-        const r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: digits(lead.phone), mediatype: kind, mimetype: mime, caption, media: String(b.data).replace(/^data:[^,]*,/, ''), fileName: name });
+        const r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: target(lead), mediatype: kind, mimetype: mime, caption, media: String(b.data).replace(/^data:[^,]*,/, ''), fileName: name });
         addLog(String(b.id), lead, { from: 'me', text: caption || (kind === 'image' ? '[Imagen]' : kind === 'video' ? '[Video]' : '[Documento]'), kind, media, file: name, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '' });
         return send(res, 200, { ok: true });
       }
