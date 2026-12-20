@@ -1133,7 +1133,7 @@ function reciboDlg(id){
     if(!w||typeof w.showSection!=='function'||!sel)return;
     if(n===1||!w.document.querySelector('#registro.active')){try{w.showSection('registro');if(w.selectType)w.selectType('income');}catch(e){}}
     const opts=[...sel.options].filter(o=>o.value&&o.value!=='__nuevo');if(!opts.length&&n<24)return;
-    const g=gnorm(nm),ex=opts.filter(o=>gnorm(o.textContent)===g),near=ex.length?ex:(g.length>=4?opts.filter(o=>{const t=gnorm(o.textContent);return t.length>=4&&(t.includes(g)||g.includes(t));}):[]);
+    const g=gnorm(nm),gt=g.split(' ').filter(x=>x.length>=3),parts=o=>o.textContent.replace(/\([^)]*\)\s*$/,'').split('·').map(gnorm).filter(Boolean),ex=opts.filter(o=>parts(o).includes(g)),near=ex.length?ex:(gt.length?opts.filter(o=>parts(o).some(t=>{const tt=t.split(' ');return (gt.length>=2&&gt.every(x=>tt.includes(x)))||(tt.length>=2&&tt.every(x=>x.length<3||gt.includes(x)));})):[]);
     try{if(near.length===1){sel.value=near[0].value;w.onArtistaSelect&&w.onArtistaSelect();info.textContent='Artista: '+near[0].textContent.trim()+'. Revisa que sea el correcto, pon el valor y guarda.';}
       else{sel.value='__nuevo';w.onArtistaSelect&&w.onArtistaSelect();const inp=w.document.getElementById('fDesc');if(inp)inp.value=nm;info.textContent=near.length>1?'Hay varios artistas parecidos a "'+nm+'": elige el correcto en la lista.':'No encontré a "'+nm+'" en Artistas: elígelo en la lista o déjalo como artista sin contrato.';}}catch(e){}
     placed=true;clearInterval(tick);},500);}
