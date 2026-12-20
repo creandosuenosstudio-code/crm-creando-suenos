@@ -932,8 +932,8 @@ function goChat(id){if(S.view==='chat'){S.chatId=id;resetPane();drawChat();}else
 function mediaNode(m,lid){
   if(!m.kind)return null;const src=m.media?'/api/media/'+m.media:(m.wid&&m.wid!=='x'?'/api/mediaw/'+lid+'/'+encodeURIComponent(m.wid):'');
   if(!src)return h('em',{},m.kind==='audio'?'Nota de voz (no disponible)':'Archivo no disponible');
-  if(m.kind==='audio'){const au=h('audio',{controls:true,preload:'none',src,style:'display:block;flex:1 1 auto;min-width:0;width:min(250px,56vw);height:40px'}),lab=()=>String(S.aRate||1).replace('.',',')+'x',set=()=>{try{au.playbackRate=S.aRate||1;}catch(e){}};
-    const b=h('button',{type:'button',class:'arate','aria-label':'Velocidad del audio',title:'Cambiar la velocidad',onclick:e=>{e.stopPropagation();S.aRate=({1:1.5,1.5:2,2:1})[S.aRate||1]||1;set();document.querySelectorAll('.arate').forEach(x=>x.textContent=lab());}},lab());
+  if(m.kind==='audio'){const R=S.aRates=S.aRates||{},au=h('audio',{controls:true,preload:'none',src,style:'display:block;flex:1 1 auto;min-width:0;width:min(250px,56vw);height:40px'}),lab=()=>String(R[src]||1).replace('.',',')+'x',set=()=>{try{au.playbackRate=R[src]||1;}catch(e){}};
+    const b=h('button',{type:'button',class:'arate','aria-label':'Velocidad de este audio',title:'Cambiar la velocidad de este audio',onclick:e=>{e.stopPropagation();R[src]=({1:1.5,1.5:2,2:1})[R[src]||1]||1;set();b.textContent=lab();}},lab());
     au.addEventListener('play',set);au.addEventListener('loadedmetadata',set);return h('span',{style:'display:flex;align-items:center;gap:6px;margin-bottom:4px'},au,b);}
   if(m.kind==='image')return h('a',{href:src,target:'_blank',rel:'noopener'},h('img',{src,alt:'Imagen del chat',loading:'lazy',style:'display:block;max-width:min(280px,62vw);border-radius:12px;margin-bottom:4px'}));
   if(m.kind==='video')return h('video',{controls:true,preload:'none',src,style:'display:block;max-width:min(300px,62vw);border-radius:12px;margin-bottom:4px'});
