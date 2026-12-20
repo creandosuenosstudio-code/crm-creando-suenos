@@ -891,7 +891,7 @@ function drawChat(){
       l.assigned?h('div',{class:'row',style:'flex:1 1 100%;padding:8px 12px;border-radius:12px;border:1px solid #E5484D;background:rgba(229,72,77,.14)'},h('span',{style:'flex:1 1 200px'},mine(l)?uname(l.assignedBy)+' te envió este lead para que lo atiendas.':uname(l.assignedBy)+' se lo envió a '+uname(l.assigned)+'.'),h('button',{class:'btn',style:'min-height:36px',onclick:()=>save(S.db.doc('leads/'+l.id).update({assigned:'',assignedBy:'',assignedAt:0}))},'Marcar como atendido')):'');}
   const fd=document.getElementById('c_ficha');fd.style.display='';
   if(S.fichaFor!==l.id){S.fichaFor=l.id;buildFicha(l);}
-  drawSched(l);
+  drawSched(l);drawNotes(l);
   const sig=l.id+':'+(l.log||[]).length;
   if(sig!==S.chatSig){S.chatSig=sig;th.replaceChildren(...((l.log||[]).length?l.log.map(m=>h('div',{class:'msg'+(m.from==='me'?' me':m.from==='note'?' note':''),style:'white-space:pre-line;overflow-wrap:anywhere'},m.from==='note'&&h('div',{class:'small',style:'font-weight:600'},'Nota interna (no se envía)'),m.who&&m.from==='lead'&&h('div',{class:'small',style:'font-weight:600;color:var(--acctx)'},m.who),mediaNode(m,l.id),(!m.kind||!/^\[(Audio|Imagen|Video|Documento|Sticker)\]\s*$/.test(m.text||''))&&m.text,h('div',{class:'mute small'},(m.from==='me'&&m.auto?'Automático · ':'')+(m.from==='note'&&m.by?m.by+' · ':'')+when(m.at)))):[h('span',{class:'mute small'},'Sin mensajes todavía.')]));th.scrollTop=th.scrollHeight;}
   const qs=[...S.replies].sort(byOrder).filter(r=>r.text).map(r=>r.id+r.name).join('|');
@@ -914,20 +914,26 @@ function buildFicha(l){
   function addTag(){const v=tagIn.value.replace(/,/g,' ').trim().slice(0,30);if(!v)return;tagIn.value='';const t=cur().tags||[];if(t.some(x=>x.toLowerCase()===v.toLowerCase()))return;setTags([...t,v]);}
   function drawTags(t){tagList.replaceChildren(...(t.length?t.map(x=>h('span',{class:'tag'},x,h('button',{'aria-label':'Quitar etiqueta '+x,onclick:()=>setTags((cur().tags||[]).filter(y=>y!==x))},'×'))):[h('span',{class:'mute small'},'Sin tags todavía.')]));}
   drawTags(l.tags||[]);
-  const tags=h('div',{style:'display:flex;flex-direction:column;gap:8px'},tagList,h('div',{class:'row',style:'flex-wrap:nowrap'},tagIn,h('button',{class:'btn',style:'min-height:38px',onclick:addTag},'Agregar')),h('datalist',{id:'k_taglist'},[...new Set(S.leads.flatMap(x=>x.tags||[]))].sort().map(x=>h('option',{value:x})))),note=h('textarea',{class:'inp',id:'k_note',rows:3,value:l.note||''});
-  const rsel=h('select',{class:'inp',id:'k_rs'},[...S.replies].sort(byOrder).map(r=>h('option',{value:r.name},r.name))),at=h('input',{class:'inp',id:'k_at',type:'datetime-local'});
+  const tags=h('div',{style:'display:flex;flex-direction:column;gap:8px'},tagList,h('div',{class:'row',style:'flex-wrap:nowrap'},tagIn,h('button',{class:'btn',style:'min-height:38px',onclick:addTag},'Agregar')),h('datalist',{id:'k_taglist'},[...new Set(S.leads.flatMap(x=>x.tags||[]))].sort().map(x=>h('option',{value:x}))));
+  const noteIn=h('textarea',{class:'inp',id:'k_note',rows:2,placeholder:'Escribe una nota y pulsa Agregar nota',onkeydown:e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();addN();}}});
+  async function addN(){const v=noteIn.value.trim();if(!v)return;noteIn.value='';if(await save(api('/api/note',{id,text:v})))S.db.refresh();else noteIn.value=v;}
   let sure=false;
   body.replaceChildren(
-    h('div',{class:'two'},h('label',{for:'k_name'},'Nombre',name),h('label',{for:'k_phone'},'WhatsApp',phone),geo.nodes),
-    h('label',{for:'k_tags'},'Tags',tags),h('label',{for:'k_note'},'Nota interna',note),
-    h('div',{class:'row',style:'justify-content:flex-end'},
-      h('button',{class:'btn dan',style:'margin-right:auto',onclick:async()=>{if(sure){if(await save(S.db.doc('leads/'+id).delete())){S.chatId=null;const cd=document.getElementById('convDlg');if(cd)cd.close();else drawChat();}}else{sure=true;toast('Pulsa Eliminar otra vez para confirmar.');}}},'Eliminar lead'),
-      h('button',{class:'btn pri',onclick:async()=>{const g=geo.val();if(!g){toast('Elige el país de la lista.');return;}if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:g.place,country:g.country,city:g.city,note:note.value})))toast('Ficha guardada.');}},'Guardar ficha')),
-    h('strong',{},'Mensajes programados'),h('div',{id:'k_sched',style:'display:flex;flex-direction:column;gap:8px'}),
-    h('div',{class:'two'},h('label',{for:'k_rs'},'Respuesta rápida',rsel),h('label',{for:'k_at'},'Fecha y hora',at)),
-    h('div',{class:'row'},h('button',{class:'btn',onclick:async()=>{const t=new Date(at.value).getTime();if(!rsel.value||!t){toast('Elige la respuesta y la fecha.');return;}const s=[...(cur().sched||[]),{id:uid(),reply:rsel.value,at:t,done:false}];if(await save(S.db.doc('leads/'+id).update({sched:s})))at.value='';}},'Programar mensaje')));
-  S.schedSig='';
+    h('strong',{},'Notas'),h('div',{id:'k_notes',style:'display:flex;flex-direction:column;gap:8px'}),
+    h('label',{for:'k_note',style:'position:absolute;left:-9999px'},'Nota nueva'),noteIn,h('button',{class:'btn pri',style:'align-self:flex-end;min-height:36px',onclick:addN},'Agregar nota'),
+    h('div',{class:'row',style:'justify-content:space-between;margin-top:6px'},h('strong',{},'Mensajes programados'),h('button',{class:'btn',style:'min-height:34px;font-size:13px',onclick:schedMsg},'Programar')),h('div',{id:'k_sched',style:'display:flex;flex-direction:column;gap:8px'}),
+    h('details',{class:'checks',id:'k_datos',open:!!S.fichaOpen,ontoggle:e=>{S.fichaOpen=e.target.open;}},h('summary',{},'Datos del lead',h('span',{class:'mute',style:'font-weight:500'},' · nombre, país, ciudad y tags')),
+      h('div',{style:'display:flex;flex-direction:column;gap:12px;padding:4px 12px 14px'},
+        h('label',{for:'k_name'},'Nombre',name),h('label',{for:'k_phone'},'WhatsApp',phone),geo.nodes,h('label',{for:'k_tags'},'Tags',tags),
+        h('div',{class:'row',style:'justify-content:flex-end'},
+          h('button',{class:'btn dan',style:'margin-right:auto',onclick:async()=>{if(sure){if(await save(S.db.doc('leads/'+id).delete())){S.chatId=null;const cd=document.getElementById('convDlg');if(cd)cd.close();else drawChat();}}else{sure=true;toast('Pulsa Eliminar otra vez para confirmar.');}}},'Eliminar lead'),
+          h('button',{class:'btn pri',onclick:async()=>{const g=geo.val();if(!g){toast('Elige el país de la lista.');return;}if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:g.place,country:g.country,city:g.city})))toast('Datos guardados.');}},'Guardar datos')))));
+  S.schedSig='';S.notesSig='';
 }
+function leadNotes(l){const N=(l.notes||[]).map(n=>({...n})),ats=new Set(N.map(n=>n.at)),gone=new Set(l.noteDel||[]);for(const m of (l.log||[]))if(m.from==='note'&&!ats.has(m.at)&&!gone.has(m.at))N.push({text:m.text,at:m.at,by:m.by,old:1});if(String(l.note||'').trim())N.push({text:l.note,at:0,legacy:1});return N.sort((a,b)=>(b.at||0)-(a.at||0));}
+function drawNotes(l){const box=document.getElementById('k_notes');if(!box)return;const N=leadNotes(l),sig=l.id+JSON.stringify(N);if(sig===S.notesSig)return;S.notesSig=sig;
+  box.replaceChildren(...(N.length?N.map(n=>h('div',{class:'item',style:'display:block;padding:8px 12px;background:rgba(255,196,0,.08);border-color:rgba(255,196,0,.35)'},h('div',{style:'white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px'},n.text),
+    h('div',{class:'row',style:'justify-content:space-between;margin-top:4px;flex-wrap:nowrap'},h('span',{class:'mute',style:'font-size:11px'},(n.at?when(n.at):'Nota anterior')+(n.by?' · '+uname(n.by):'')),h('button',{class:'colbtn','aria-label':'Borrar esta nota',title:'Borrar esta nota',style:'font-size:13px',onclick:async e=>{const b=e.currentTarget;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='¿Borrar?';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='🗑';}},3500);return;}if(await save(api('/api/note',{id:l.id,op:'del',nid:n.id||'',at:n.at||0,legacy:!!n.legacy})))S.db.refresh();}},'🗑')))):[h('span',{class:'mute small'},'Sin notas todavía.')]));}
 function drawSched(l){
   const sc=document.getElementById('k_sched');if(!sc)return;const list=(l.sched||[]).slice().sort((a,b)=>a.at-b.at),sig=l.id+JSON.stringify(list);
   if(sig===S.schedSig)return;S.schedSig=sig;

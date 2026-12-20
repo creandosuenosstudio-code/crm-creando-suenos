@@ -591,8 +591,10 @@ http.createServer(async (req, res) => {
       }
       if (p === '/api/note') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim().slice(0, 4000);
+        if (lead && b.op === 'del') { const nid = String(b.nid || ''), at = Number(b.at) || 0; lead.notes = (lead.notes || []).filter(n => n.id !== nid); if (at) { lead.log = (lead.log || []).filter(m => !(m.from === 'note' && m.at === at)); lead.noteDel = [...(lead.noteDel || []), at].slice(-200); } if (b.legacy) lead.note = ''; setDoc('leads', String(b.id), lead); return send(res, 200, { ok: true }); }
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o la nota' });
-        lead.log = [...(lead.log || []), { from: 'note', text, at: Date.now(), by: me.email }].slice(-200); setDoc('leads', String(b.id), lead);
+        const at = Date.now(); lead.notes = [...(lead.notes || []), { id: newId(), text, at, by: me.email }].slice(-150);
+        lead.log = [...(lead.log || []), { from: 'note', text, at, by: me.email }].slice(-200); setDoc('leads', String(b.id), lead);
         return send(res, 200, { ok: true });
       }
       if (p === '/api/wa/file') {
