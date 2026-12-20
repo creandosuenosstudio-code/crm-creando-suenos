@@ -122,6 +122,7 @@ async function sendText(phone, text) {
 }
 function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') lead.unread = (lead.unread || 0) + 1; lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
 const HOOKDBG = [];
+try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
 const mergeLogs = (a, b) => { const seen = new Set(), out = []; for (const e of [...(a || []), ...(b || [])].sort((x, y) => (x.at || 0) - (y.at || 0))) { const key = e.wid ? 'w' + e.wid : 'x' + e.at + e.from + e.text; if (seen.has(key)) continue; seen.add(key); out.push(e); } return out.slice(-200); };
 function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); setDoc('leads', intoId, b); delDoc('leads', fromId); return true; }
 async function nameGroup(id, gid) { try { const inst = settings().instance; const r = await evo('GET', '/group/findGroupInfos/' + encodeURIComponent(inst) + '?groupJid=' + encodeURIComponent(gid)); const nm = String((r && r.subject) || '').trim().slice(0, 80); const l = getDoc('leads', id); if (nm && l && (l.name === 'Grupo de WhatsApp' || !l.name)) { l.name = nm; setDoc('leads', id, l); } } catch {} }
@@ -146,7 +147,7 @@ function onHook(body) {
     let hit, newGroup = false;
     if (isGroup) {
       hit = all('leads').find(l => l.data.gid === jid);
-      if (!hit) { if (!st.autoGroups) continue; if (!getDoc('funnels', 'grupos')) setDoc('funnels', 'grupos', { name: 'Grupos de WhatsApp', order: 9e12, columns: [{ id: 'grupos', name: 'Grupos' }] }); const gf = getDoc('funnels', 'grupos'); hit = { id: newId(), data: { name: 'Grupo de WhatsApp', gid: jid, phone: '', place: '', funnel: 'grupos', column: ((gf.columns || [])[0] || { id: 'grupos' }).id, tags: ['Grupo'], note: '', log: [], sched: [] } }; newGroup = true; }
+      if (!hit) { if (!st.autoGroups) continue; hit = { id: newId(), data: { name: 'Grupo de WhatsApp', gid: jid, phone: '', place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: ['Grupo'], note: '', log: [], sched: [] } }; newGroup = true; }
     }
     else {
       if (!jid && lid) { hit = all('leads').find(l => l.data.lid === lid); if (!hit) { dbg('lid-sin-numero', d); if (!st.autoLead || k.fromMe) continue; hit = { id: newId(), data: { name: String(d.pushName || 'Contacto sin número').slice(0, 60), phone: '', lid, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: 'WhatsApp no entregó el número de este contacto.', log: [], sched: [] } }; } }
