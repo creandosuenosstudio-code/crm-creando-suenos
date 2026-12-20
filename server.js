@@ -480,6 +480,14 @@ http.createServer(async (req, res) => {
         if (b.op === 'invite' || b.op === 'reset') { const u = q('SELECT email,name,code FROM users WHERE email=?', email)[0]; if (u && u.code && mailReady()) { try { await inviteMail(u, u.code); mailed = true; } catch (e) { mailError = e.message; } } }
         version++; return send(res, 200, { ok: true, mailed, mailError });
       }
+      if (p === '/api/debug/lid') { if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        const inst = encodeURIComponent(settings().instance || ''), ph = digits(u.searchParams.get('phone') || ''), lid = String(u.searchParams.get('lid') || ''), out = {};
+        const shape = v => { try { return JSON.stringify(v, (k, x) => typeof x === 'string' ? (x.length > 60 ? x.slice(0, 20) + '…' : x) : x).slice(0, 700); } catch { return String(v); } };
+        const t = async (name, fn) => { try { out[name] = shape(await fn()); } catch (e) { out[name] = 'ERR ' + String(e.message).slice(0, 200); } };
+        if (ph) await t('numbers', () => evo('POST', '/chat/whatsappNumbers/' + inst, { numbers: [ph] }));
+        if (lid) { await t('contactLid', () => evo('POST', '/chat/findContacts/' + inst, { where: { remoteJid: lid } })); await t('numbersLid', () => evo('POST', '/chat/whatsappNumbers/' + inst, { numbers: [lid] })); }
+        if (ph) await t('contactPn', () => evo('POST', '/chat/findContacts/' + inst, { where: { remoteJid: ph + '@s.whatsapp.net' } }));
+        return send(res, 200, out); }
       if (p === '/api/debug/hooks') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { list: HOOKDBG, lids: Object.keys((() => { try { return JSON.parse(meta('lidMap') || '{}'); } catch { return {}; } })()).length }); }
       if (p === '/api/lead/doc') {
         if (!admin && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los leads' });
