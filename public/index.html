@@ -232,14 +232,16 @@ function calSetup(){
   const d=h('dialog',{'aria-label':'Configurar calendario',style:'width:min(640px,96vw)'});const cals=()=>cfg().calendars||[];
   const setCals=async list=>{if(await save(S.db.doc('settings/main').update({calendars:list}))){S.calData=null;draw();}};
   const keyIn=h('textarea',{class:'inp',id:'cal_key',rows:4,placeholder:'Pega aquí TODO el contenido del archivo .json que descargaste de Google',style:'font-family:monospace;font-size:12px'});
+  const fileIn=h('input',{type:'file',accept:'.json,application/json','aria-label':'Archivo de clave .json',style:'display:none',onchange:async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;if(f.size>20000){toast('Ese archivo no parece la clave de Google.');return;}try{const t=await f.text();await api('/api/cal/config',{key:t});toast('Google Calendar conectado.');await S.db.refresh();draw();}catch(x){toast(x.message||'No se pudo leer el archivo.');}}});
   const nameIn=h('input',{class:'inp',id:'cal_name',placeholder:'Ej. Valen'}),idIn=h('input',{class:'inp',id:'cal_id',placeholder:'ID del calendario (termina en @group.calendar.google.com o es un correo)'});
   const body=h('div',{class:'dbody'});d.append(body);
   function draw(){const ready=(S.cal||{}).ready;
     body.replaceChildren(h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Configurar calendario'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
       h('h3',{},'1. Clave de Google'),
       ready?h('p',{class:'note small',style:'margin:0'},'Conectado. Comparte cada calendario con este correo (permiso "Ver todos los detalles de los eventos"): ',h('strong',{style:'user-select:all;overflow-wrap:anywhere'},S.cal.email||'')):h('p',{class:'note small',style:'margin:0'},'Aún sin conectar. Pega la clave de la cuenta de servicio de Google.'),
-      h('label',{for:'cal_key'},ready?'Cambiar la clave (opcional)':'Clave (archivo .json)',keyIn),
-      h('button',{class:'btn'+(ready?'':' pri'),style:'align-self:flex-start',onclick:async()=>{if(!keyIn.value.trim()){toast('Pega primero el contenido del archivo.');return;}try{await api('/api/cal/config',{key:keyIn.value});keyIn.value='';toast('Google Calendar conectado.');await S.db.refresh();draw();}catch(e){toast(e.message);}}},'Guardar clave'),
+      h('div',{class:'row'},h('button',{class:'btn'+(ready?'':' pri'),onclick:()=>fileIn.click()},ready?'Cambiar clave: elegir archivo .json':'Elegir el archivo .json descargado'),h('span',{class:'mute small'},'Está en tu carpeta Descargas y empieza por "vertice-".')),fileIn,
+      h('details',{},h('summary',{class:'mute small',style:'cursor:pointer;min-height:32px'},'O pegar el contenido a mano'),h('label',{for:'cal_key',style:'margin-top:8px'},'Contenido del archivo .json',keyIn),
+      h('button',{class:'btn',style:'margin-top:8px',onclick:async()=>{if(!keyIn.value.trim()){toast('Pega primero el contenido del archivo.');return;}try{await api('/api/cal/config',{key:keyIn.value});keyIn.value='';toast('Google Calendar conectado.');await S.db.refresh();draw();}catch(e){toast(e.message);}}},'Guardar clave')),
       h('h3',{},'2. Calendarios que se muestran'),
       cals().length?cals().map(c=>h('div',{class:'item',style:'padding:8px 12px'},h('span',{class:'dot',style:'background:'+c.color}),h('div',{style:'flex:1 1 200px;min-width:0'},h('strong',{},c.name),h('div',{class:'mute small',style:'overflow-wrap:anywhere'},c.id)),
         ready&&h('button',{class:'btn',onclick:async()=>{try{await api('/api/cal/test',{id:c.id});toast('Vértice ya puede leer el calendario de '+c.name+'.');}catch(e){toast(c.name+': '+e.message);}}},'Probar'),
