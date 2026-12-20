@@ -432,7 +432,7 @@ function ava(l,big){const nm=String(l.name||'').replace(/[^\p{L}\p{N} ]/gu,' ').
 function ubub(l){return l.unread>0?h('span',{class:'ub'+(l.um?' dot':''),title:l.um?'Marcado como no leído':l.unread+' sin leer','aria-label':l.um?'Marcado como no leído':l.unread+' mensajes sin leer'},l.um?'':(l.unread>99?'99+':l.unread)):null;}
 function callDlg(l){const n=String(l.phone||'').replace(/\D/g,'');const d=h('dialog',{'aria-label':'Llamar'},h('div',{class:'dbody'},
     h('h2',{},'Llamar a '+(l.name||l.phone)),h('p',{class:'mute',style:'margin:0'},'+'+n),
-    h('a',{class:'btn primary',style:'display:flex;align-items:center;justify-content:center;text-decoration:none',href:'whatsapp://send?phone='+n,onclick:()=>d.close()},'Llamar por WhatsApp (abre la app en este chat)'),
+    h('a',{class:'btn pri',style:'display:flex;align-items:center;justify-content:center;text-decoration:none',href:'whatsapp://send?phone='+n,onclick:()=>d.close()},'Llamar por WhatsApp (abre la app en este chat)'),
     h('a',{class:'btn',style:'display:flex;align-items:center;justify-content:center;text-decoration:none',href:'https://wa.me/'+n,target:'_blank',rel:'noopener',onclick:()=>d.close()},'Abrir en WhatsApp Web'),
     h('a',{class:'btn',style:'display:flex;align-items:center;justify-content:center;text-decoration:none',href:'tel:+'+n,onclick:()=>d.close()},'Llamada telefónica normal'),
     h('p',{class:'mute small',style:'margin:0'},'WhatsApp no deja hacer llamadas de voz desde otra plataforma. Vértice te abre el chat de esta persona en WhatsApp y ahí tocas el teléfono de arriba.'),
