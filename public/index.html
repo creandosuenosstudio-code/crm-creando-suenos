@@ -81,6 +81,7 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .lvl{padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;background:#10263C;color:#C3D8EA;white-space:nowrap}
 .lvl.low{background:rgba(229,72,77,.2);color:#FF9C9F}.lvl.mid{background:rgba(245,197,107,.18);color:#F5C56B}.lvl.good{background:rgba(76,141,255,.2);color:#A9C8FF}.lvl.top{background:rgba(43,217,142,.2);color:#6FF0B7}
 .wrow{display:grid;grid-template-columns:minmax(70px,1fr) minmax(60px,1.4fr) 44px auto;gap:4px 10px;align-items:center;font-size:13.5px;padding:6px 0;border-top:1px solid var(--line)}.wrow>.small{grid-column:1/-1;grid-row:2}.wrow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.resgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}.panel.res{flex:initial;min-height:150px}
 .calmonth{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 .calcell{min-height:104px;padding:4px;border-left:1px solid var(--line);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px;cursor:cell;min-width:0}
 .calcell:nth-child(7n+1){border-left:0}.calcell.out{background:rgba(0,0,0,.22)}.calcell.out .calnum{color:var(--mute)}.calcell.today{background:rgba(34,211,255,.08)}
@@ -170,6 +171,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#tareas">Tareas</a>
       <a href="#calendario">Calendario</a>
       <a href="#finanzas">Finanzas</a>
+      <a href="#recursos">Recursos</a>
       <a href="#equipo">Equipo</a>
       <a href="#whatsapp">WhatsApp por QR</a>
     </div>
@@ -180,7 +182,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['resumen','embudos','tareas','calendario','finanzas','whatsapp','equipo'];
+const VIEWS=['resumen','embudos','tareas','calendario','finanzas','recursos','whatsapp','equipo'];
 const main=document.getElementById('main');
 {const rc=Element.prototype.replaceChildren;Element.prototype.replaceChildren=function(...k){return rc.apply(this,k.flat(9).filter(c=>c!=null&&c!==false&&c!==''&&c!==0));};}
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
@@ -272,18 +274,12 @@ function viewResumen(){
   const canNotif=!!window.Notification,np=canNotif?Notification.permission:'';
   main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Resumen de '+(S.me.name||S.me.email)),
       canNotif&&np==='default'&&h('button',{class:'btn',onclick:()=>Notification.requestPermission().then(()=>viewResumen())},'Activar avisos del navegador')),
-    h('p',{class:'mute',style:'margin:0'},'Tu tablero personal: tus citas, tus tareas y los leads de los embudos a los que tienes acceso. Los números de "hoy" cuentan desde la medianoche.'+(np==='denied'?' Los avisos del navegador están bloqueados; igual te avisamos dentro de Vértice.':'')),
+    h('p',{class:'mute',style:'margin:0'},'Lo tuyo: tu semana, tu agenda de hoy, tus tareas y los leads que te enviaron y están por atender.'+(np==='denied'?' Los avisos del navegador están bloqueados; igual te avisamos dentro de Vértice.':'')),
     weekPanel(),
     h('div',{class:'tiles'},
-      tile(L.length,'Leads en total'),
       S.me.cal&&tile(evHoy.length,'Citas hoy en mi calendario',can('calendario')?()=>{S.calMode='day';S.calAt=Date.now();location.hash='#calendario';}:null),
-      tile(L.filter(mine).length,'Leads enviados a mí',go(()=>{S.fRead='mine';S.fStatus='all';S.fTag='';})),
-      tile(unread.length,'Chats sin leer',go(()=>{S.fRead='unread';S.fStatus='all';S.fTag='';})),
-      tile(nuevos,'Leads nuevos hoy'),
-      tile(msgs.filter(m=>m.from==='lead').length,'Mensajes recibidos hoy'),
-      tile(msgs.filter(m=>m.from==='me').length,'Mensajes enviados hoy'),
-      tile(pend.length,'Mensajes programados pendientes'),
-      can('tareas')&&tile(dueNow.length,'Tareas vencidas o para hoy',()=>{location.hash='#tareas';})),
+      can('tareas')&&tile(dueNow.length,'Tareas vencidas o para hoy',()=>{location.hash='#tareas';}),
+      tile(L.filter(mine).length,'Leads enviados a mí por atender',go(()=>{S.fRead='mine';S.fStatus='all';S.fTag='';}))),
     h('div',{class:'row',style:'align-items:stretch'},
       h('section',{class:'panel','aria-label':'Mi agenda de hoy'},h('h3',{},'Mi agenda de hoy'+(myCalName?' · '+myCalName:'')),
         !S.me.cal?h('span',{class:'mute small'},'Tu usuario no tiene un calendario asignado. El administrador lo elige en Equipo.'):evHoy.length?evHoy.slice(0,8).map(e=>{const st=e.allDay?0:new Date(e.start).getTime(),en=e.allDay?0:new Date(e.end).getTime(),past=!e.allDay&&en<nowT,live=!e.allDay&&st<=nowT&&en>nowT;return h('div',{class:'item',style:'justify-content:space-between;padding:8px 12px;flex-wrap:nowrap;'+(past?'opacity:.55':'')},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},e.title),h('span',{class:'chip '+(live?'ok':''),style:'flex:0 0 auto'},e.allDay?'Todo el día':live?'Ahora · hasta '+hm(en):hm(st)));}):h('span',{class:'mute small'},S.myEv?'No tienes citas hoy.':'Cargando tu agenda…'),
@@ -291,20 +287,7 @@ function viewResumen(){
       can('tareas')&&h('section',{class:'panel','aria-label':'Mis recordatorios'},h('h3',{},'Mis tareas con fecha'),
         due.length?due.slice(0,6).map(x=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:()=>{S.tWho='';location.hash='#tareas';}},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},x.c.text),h('span',{class:'chip '+dueCls(x.c.due),style:'flex:0 0 auto'},dueTxt(x.c)))):h('span',{class:'mute small'},'Ninguna tarea con fecha. Ponle fecha tocando una tarjeta en Tareas.')),
       h('section',{class:'panel','aria-label':'Leads enviados a mí'},h('h3',{},'Leads que me enviaron'),
-        L.filter(mine).length?L.filter(mine).slice(0,6).map(l=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap;border-color:#E5484D',onclick:()=>goChat(l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'chip red',style:'flex:0 0 auto'},'De '+uname(l.assignedBy)))):h('span',{class:'mute small'},'Nadie te ha enviado leads.'))),
-    h('div',{class:'row',style:'align-items:stretch'},
-      h('section',{class:'panel','aria-label':'Leads por estatus'},h('h3',{},'Por estatus'),
-        STATUS.map(x=>{const n=L.filter(l=>(l.status||'')===x[0]).length;return h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%',onclick:go(()=>{S.fStatus=x[0];S.fRead='';S.fTag='';})},h('span',{},(x[2]?x[2]+' ':'')+x[1]),h('strong',{},n));})),
-      h('section',{class:'panel','aria-label':'Chats sin leer'},h('h3',{},'Esperando respuesta'),
-        unread.length?unread.slice(0,8).map(l=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:()=>goChat(l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'chip ok',style:'flex:0 0 auto'},l.unread+' sin leer · '+whenShort(l.updatedAt)))):h('span',{class:'mute small'},'Nadie esperando. Todo leído.'),
-        unread.length>8&&h('span',{class:'mute small'},'Y '+(unread.length-8)+' más.')),
-      h('section',{class:'panel','aria-label':'Mensajes programados'},h('h3',{},'Próximos mensajes programados'),
-        pend.length?pend.slice(0,6).map(x=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:()=>goChat(x.l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},(x.l.name||'Sin nombre')+': '+x.s.reply),h('span',{class:'chip warn',style:'flex:0 0 auto'},when(x.s.at)))):h('span',{class:'mute small'},'Nada programado.'),
-        !cfg().autoSend&&h('span',{class:'note small'},'Los envíos automáticos están apagados.'))),
-    h('div',{class:'row',style:'align-items:stretch'},fs.map(f=>{const cols=(f.columns||[]).map(c=>({c,n:L.filter(l=>l.funnel===f.id&&l.column===c.id).length})),max=Math.max(1,...cols.map(x=>x.n)),tot=cols.reduce((a,x)=>a+x.n,0);
-      return h('section',{class:'panel','aria-label':'Embudo '+f.name},h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('h3',{},f.name),h('span',{class:'chip'},tot+(tot===1?' lead':' leads'))),
-        cols.map(x=>h('div',{class:'barrow',title:x.c.name+': '+x.n},h('span',{class:'mute',style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},x.c.name),h('span',{},x.n>0&&h('i',{style:'width:'+Math.round(x.n/max*100)+'%'})),h('em',{},x.n))),
-        h('button',{class:'btn',style:'align-self:flex-start',onclick:()=>{S.funnel=f.id;location.hash='#embudos';}},'Abrir embudo'));})));
+        L.filter(mine).length?L.filter(mine).slice(0,6).map(l=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap;border-color:#E5484D',onclick:()=>goChat(l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'chip red',style:'flex:0 0 auto'},'De '+uname(l.assignedBy)))):h('span',{class:'mute small'},'Nadie te ha enviado leads.'))));
   loadMine();
 }
 function dueCls(d){const t=new Date(d).getTime(),e=new Date();e.setHours(23,59,59,999);return t<Date.now()?'red':t<=e.getTime()?'warn':'';}
@@ -336,6 +319,21 @@ const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.
 (()=>{let down=null;const out=(d,e)=>{const r=d.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
   document.addEventListener('mousedown',e=>{down=e.target instanceof HTMLDialogElement&&out(e.target,e)?e.target:null;},true);
   document.addEventListener('click',e=>{const d=e.target;if(d instanceof HTMLDialogElement&&d===down&&d.open&&out(d,e))d.close();down=null;},true);})();
+const RES_DEF=[{id:'r1',name:'Song Mission',url:'https://songmission.com',desc:'Nuestra app para artistas cristianos.'},{id:'r2',name:'Agenda de ventas',url:'https://creandosuenosstudio.com/',desc:'Agenda de las llamadas grupales.'},{id:'r3',name:'Agenda Juanpa',url:'https://creandosuenosstudio.com/index-juanpa.html',desc:'Sesiones 1 a 1 con Juanpa.'},{id:'r4',name:'Agenda Catalina',url:'https://creandosuenosstudio.com/onboarding-catalina.html',desc:'Onboarding con Catalina.'}];
+function resList(){const r=cfg().resources;return Array.isArray(r)?r:RES_DEF;}
+function resEdit(x){const list=resList();
+  openForm(x?'Editar recurso':'Nuevo recurso',[{key:'name',label:'Nombre',required:true,value:x&&x.name},{key:'url',label:'Link (empieza por https://)',required:true,value:x&&x.url,placeholder:'https://'},{key:'desc',label:'Descripción corta (opcional)',value:x&&x.desc}],
+    o=>{if(!/^https?:\/\/\S+$/i.test(o.url)){toast('El link debe empezar por https://');return false;}const it={id:x?x.id:uid(),name:o.name.slice(0,60),url:o.url.slice(0,500),desc:(o.desc||'').slice(0,160)};return save(S.db.doc('settings/main').update({resources:x?list.map(y=>y.id===x.id?it:y):[...list,it]}));},
+    x?(()=>save(S.db.doc('settings/main').update({resources:list.filter(y=>y.id!==x.id)}))):null);}
+function viewRecursos(){
+  if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
+  const admin=S.me.role==='admin',list=resList();
+  main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 200px'},'Recursos'),admin&&h('button',{class:'btn pri',onclick:()=>resEdit(null)},'Agregar recurso')),
+    h('p',{class:'mute',style:'margin:0'},'Los links y herramientas del equipo. Ábrelos o copia el link para enviarlo.'),
+    list.length?h('div',{class:'resgrid'},list.map(x=>{let host='';try{host=new URL(x.url).host.replace(/^www\./,'');}catch(e){}const safe=/^https?:\/\//i.test(x.url);
+      return h('section',{class:'panel res','aria-label':x.name},h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('h3',{style:'font-size:17px'},x.name),admin&&h('button',{class:'colbtn','aria-label':'Editar '+x.name,onclick:()=>resEdit(x)},'⋯')),
+        x.desc&&h('span',{style:'color:var(--soft);font-size:13.5px'},x.desc),h('span',{class:'mute small',style:'overflow-wrap:anywhere'},host),
+        h('div',{class:'row',style:'margin-top:auto'},safe&&h('a',{class:'btn pri',href:x.url,target:'_blank',rel:'noopener',style:'display:inline-flex;align-items:center;text-decoration:none'},'Abrir'),h('button',{class:'btn',onclick:async()=>{try{await navigator.clipboard.writeText(x.url);toast('Link copiado.');}catch(e){toast(x.url);}}},'Copiar link')));})):h('p',{class:'note'},admin?'Todavía no hay recursos. Agrega el primero.':'Todavía no hay recursos.'));}
 function viewFinanzas(){
   const sig=((S.me&&S.me.fin)||[]).join(','),old=document.getElementById('finFrame');if(old&&old.dataset.sig===sig)return;
   if(!sig){main.replaceChildren(h('h1',{style:'font-size:26px'},'Finanzas'),h('p',{class:'note'},'Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.'));return;}
@@ -941,9 +939,9 @@ function render(){
   if((act==='q'||/^fl_/.test(act||''))&&S.view==='embudos'){drawBoard();return;}
   {const ae=document.activeElement;if(S.view==='tareas'&&ae&&ae.tagName==='INPUT'&&ae.closest('#tboard')&&document.getElementById('tboard'))return;}
   if(act==='autoCol'||/^cal_/.test(act||''))return;
-  ({finanzas:viewFinanzas,resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
+  ({finanzas:viewFinanzas,recursos:viewRecursos,resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
-function can(v){return !S.me||(S.me.perms||[]).includes(v);}
+function can(v){return !S.me||v==='recursos'||(S.me.perms||[]).includes(v);}
 function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','tareas','calendario','resumen','finanzas'].find(can)||'embudos');}
 function paintNav(){const n=S.me?S.leads.filter(mine).length:0;document.querySelectorAll('#nav a').forEach(a=>{const v=a.getAttribute('href').slice(1);a.style.display=can(v)?'':'none';
     if(v==='embudos'||v==='chat'){let b=a.querySelector('.nb');if(n&&!b){b=document.createElement('span');b.className='nb';a.appendChild(b);}if(b){if(!n)b.remove();else{b.textContent=n>99?'99+':n;b.title=n+(n===1?' lead que te enviaron':' leads que te enviaron');}}}});checkAsg();}
