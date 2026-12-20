@@ -52,6 +52,16 @@ button{cursor:pointer}
 .tcard.done .ck{background:#1E9E5A;border-color:#1E9E5A}
 .tcard.done .tx{text-decoration:line-through;color:#4B627A}
 .tcard .tx{flex:1 1 auto;min-width:0;text-align:left;background:none;border:0;color:inherit;font-size:13.5px;white-space:normal;overflow-wrap:anywhere;padding:1px 0}
+.calgrid{display:grid;min-width:0}
+.calhead{padding:6px 4px;text-align:center;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line)}
+.calhead b{display:block;font-size:15px;color:var(--text);font-family:inherit}
+.calhead.today b{color:var(--acc)}
+.calday{position:relative;border-left:1px solid var(--line)}
+.calday.today{background:rgba(34,211,255,.05)}
+.calev{position:absolute;overflow:hidden;text-align:left;padding:2px 5px;border-radius:6px;border:0;border-left:3px solid;color:var(--text);font-size:11.5px;line-height:1.25;box-shadow:0 0 0 1px var(--bg)}
+.calev:hover,.calev:focus-visible{filter:brightness(1.25);z-index:2}
+.calev small{display:block;color:var(--soft);font-size:10.5px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:3px;flex:0 0 12px}
 .card.mine{background:linear-gradient(180deg,#FFDADA,#FFC4C4);border-color:#E5484D;box-shadow:0 0 0 2px #E5484D,0 2px 10px rgba(229,72,77,.35)}
 .chip.red,.card .chip.red{background:#C62828;color:#fff}
 .card.slim{padding:7px 10px;gap:2px;border-radius:10px;min-width:0;overflow:hidden}
@@ -115,6 +125,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#embudos">Embudos</a>
       <a href="#chat">Chat</a>
       <a href="#tareas">Tareas</a>
+      <a href="#calendario">Calendario</a>
       <a href="#whatsapp">WhatsApp por QR</a>
       <a href="#equipo">Equipo</a>
     </div>
@@ -125,7 +136,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['resumen','chat','embudos','tareas','whatsapp','equipo'];
+const VIEWS=['resumen','chat','embudos','tareas','calendario','whatsapp','equipo'];
 const main=document.getElementById('main');
 {const rc=Element.prototype.replaceChildren;Element.prototype.replaceChildren=function(...k){return rc.apply(this,k.flat(9).filter(c=>c!=null&&c!==false&&c!==''&&c!==0));};}
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
@@ -194,6 +205,77 @@ function viewResumen(){
 }
 function dueCls(d){const t=new Date(d).getTime(),e=new Date();e.setHours(23,59,59,999);return t<Date.now()?'red':t<=e.getTime()?'warn':'';}
 function dueTxt(c){const t=new Date(c.due).getTime();return (c.done?'':t<Date.now()?'Vencida · ':'')+when(t);}
+/* ---------- calendario ---------- */
+const CAL_PAL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
+function calRange(){const a=new Date(S.calAt||Date.now());a.setHours(0,0,0,0);if(S.calMode!=='day')a.setDate(a.getDate()-((a.getDay()+6)%7));const n=S.calMode==='day'?1:7,b=new Date(a);b.setDate(b.getDate()+n);return{from:a.getTime(),to:b.getTime(),days:n};}
+function calOff(){if(!S.calOffSet){let a=[];try{a=JSON.parse(localStorage.getItem('calOff')||'[]');}catch(e){}S.calOffSet=new Set(Array.isArray(a)?a:[]);}return S.calOffSet;}
+async function loadCal(force){
+  const r=calRange(),key=r.from+'|'+r.to;if(!(S.cal||{}).ready||!((cfg().calendars||[]).length))return;
+  if(!force&&S.calData&&S.calData.key===key&&(S.calData.loading||Date.now()-S.calData.at<120000))return;
+  S.calData={key,at:Date.now(),events:(S.calData&&S.calData.key===key)?S.calData.events:[],errors:(S.calData&&S.calData.key===key)?S.calData.errors:{},loading:true};
+  let d;try{const j=await api('/api/cal/events',{from:r.from,to:r.to});d={key,at:Date.now(),events:j.events||[],errors:j.errors||{},loading:false};}catch(e){d={key,at:Date.now(),events:[],errors:{},err:e.message,loading:false};}
+  const n=calRange();if(n.from+'|'+n.to!==key)return;S.calData=d;if(S.view==='calendario'&&!document.querySelector('dialog[open]'))viewCalendario();
+}
+const hm=t=>new Date(t).toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit'});
+function calEventDlg(e,c){
+  const d=h('dialog',{'aria-label':'Evento'});
+  const dayTxt=t=>new Date(t).toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'});
+  d.append(h('div',{class:'dbody'},h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('h2',{style:'min-width:0;overflow-wrap:anywhere'},e.title),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
+    h('div',{class:'row',style:'gap:8px'},h('span',{class:'dot',style:'background:'+c.color}),h('span',{},'Calendario de '+c.name)),
+    h('div',{},e.allDay?'Todo el día · '+dayTxt(e.start+'T00:00'):dayTxt(e.start)+' · '+hm(e.start)+' a '+hm(e.end)),
+    e.where&&h('div',{class:'mute',style:'overflow-wrap:anywhere'},'Lugar: '+e.where),
+    h('div',{class:'row'},e.meet&&/^https:\/\//.test(e.meet)&&h('a',{class:'btn pri',href:e.meet,target:'_blank',rel:'noopener',style:'display:inline-flex;align-items:center;text-decoration:none'},'Entrar a Meet'),e.link&&/^https:\/\//.test(e.link)&&h('a',{class:'btn',href:e.link,target:'_blank',rel:'noopener',style:'display:inline-flex;align-items:center;text-decoration:none'},'Abrir en Google Calendar'))));
+  d.addEventListener('click',x=>{if(x.target===d)d.close();});d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
+}
+function calSetup(){
+  const d=h('dialog',{'aria-label':'Configurar calendario',style:'width:min(640px,96vw)'});const cals=()=>cfg().calendars||[];
+  const setCals=async list=>{if(await save(S.db.doc('settings/main').update({calendars:list}))){S.calData=null;draw();}};
+  const keyIn=h('textarea',{class:'inp',id:'cal_key',rows:4,placeholder:'Pega aquí TODO el contenido del archivo .json que descargaste de Google',style:'font-family:monospace;font-size:12px'});
+  const nameIn=h('input',{class:'inp',id:'cal_name',placeholder:'Ej. Valen'}),idIn=h('input',{class:'inp',id:'cal_id',placeholder:'ID del calendario (termina en @group.calendar.google.com o es un correo)'});
+  const body=h('div',{class:'dbody'});d.append(body);
+  function draw(){const ready=(S.cal||{}).ready;
+    body.replaceChildren(h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Configurar calendario'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
+      h('h3',{},'1. Clave de Google'),
+      ready?h('p',{class:'note small',style:'margin:0'},'Conectado. Comparte cada calendario con este correo (permiso "Ver todos los detalles de los eventos"): ',h('strong',{style:'user-select:all;overflow-wrap:anywhere'},S.cal.email||'')):h('p',{class:'note small',style:'margin:0'},'Aún sin conectar. Pega la clave de la cuenta de servicio de Google.'),
+      h('label',{for:'cal_key'},ready?'Cambiar la clave (opcional)':'Clave (archivo .json)',keyIn),
+      h('button',{class:'btn'+(ready?'':' pri'),style:'align-self:flex-start',onclick:async()=>{if(!keyIn.value.trim()){toast('Pega primero el contenido del archivo.');return;}try{await api('/api/cal/config',{key:keyIn.value});keyIn.value='';toast('Google Calendar conectado.');await S.db.refresh();draw();}catch(e){toast(e.message);}}},'Guardar clave'),
+      h('h3',{},'2. Calendarios que se muestran'),
+      cals().length?cals().map(c=>h('div',{class:'item',style:'padding:8px 12px'},h('span',{class:'dot',style:'background:'+c.color}),h('div',{style:'flex:1 1 200px;min-width:0'},h('strong',{},c.name),h('div',{class:'mute small',style:'overflow-wrap:anywhere'},c.id)),
+        ready&&h('button',{class:'btn',onclick:async()=>{try{await api('/api/cal/test',{id:c.id});toast('Vértice ya puede leer el calendario de '+c.name+'.');}catch(e){toast(c.name+': '+e.message);}}},'Probar'),
+        h('button',{class:'btn dan','aria-label':'Quitar calendario de '+c.name,onclick:()=>setCals(cals().filter(x=>x.id!==c.id))},'Quitar'))):h('span',{class:'mute small'},'Todavía no hay calendarios.'),
+      h('div',{class:'two'},h('label',{for:'cal_name'},'Nombre',nameIn),h('label',{for:'cal_id'},'ID del calendario',idIn)),
+      h('button',{class:'btn',style:'align-self:flex-start',onclick:()=>{const n=nameIn.value.trim(),i=idIn.value.trim();if(!n||!i){toast('Escribe el nombre y el ID.');return;}if(cals().some(x=>x.id===i)){toast('Ese calendario ya está.');return;}const used=cals().map(x=>x.color),color=CAL_PAL.find(x=>!used.includes(x))||CAL_PAL[cals().length%CAL_PAL.length];nameIn.value='';idIn.value='';setCals([...cals(),{id:i,name:n.slice(0,40),color}]);}},'Agregar calendario'));}
+  d.addEventListener('close',()=>{d.remove();render();loadCal(true);});document.body.append(d);d.showModal();draw();
+}
+function viewCalendario(){
+  if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
+  const admin=S.me.role==='admin',cals=cfg().calendars||[],ready=(S.cal||{}).ready,r=calRange(),off=calOff(),D=S.calData&&S.calData.key===r.from+'|'+r.to?S.calData:{events:[],errors:{},loading:true};
+  const move=n=>{const a=new Date(S.calAt||Date.now());a.setDate(a.getDate()+n*(S.calMode==='day'?1:7));S.calAt=a.getTime();viewCalendario();};
+  const f=new Date(r.from),l=new Date(r.to-1),label=S.calMode==='day'?f.toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):f.toLocaleDateString('es-CO',{day:'numeric',month:'short'})+' – '+l.toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'numeric'});
+  const head=h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 160px'},'Calendario'),
+    h('button',{class:'btn',onclick:()=>{S.calAt=Date.now();viewCalendario();}},'Hoy'),h('button',{class:'btn','aria-label':'Anterior',onclick:()=>move(-1)},'‹'),h('button',{class:'btn','aria-label':'Siguiente',onclick:()=>move(1)},'›'),
+    h('div',{class:'row tabs',role:'group','aria-label':'Vista',style:'gap:4px'},h('button',{'aria-pressed':String(S.calMode!=='day'),style:'min-height:38px',onclick:()=>{S.calMode='week';viewCalendario();}},'Semana'),h('button',{'aria-pressed':String(S.calMode==='day'),style:'min-height:38px',onclick:()=>{S.calMode='day';viewCalendario();}},'Día')),
+    ready&&h('button',{class:'btn',onclick:()=>loadCal(true)},D.loading?'Cargando…':'Actualizar'),admin&&h('button',{class:'btn',onclick:calSetup},'Configurar'));
+  if(!ready||!cals.length){main.replaceChildren(head,h('p',{class:'note'},admin?(ready?'Google ya está conectado. Falta agregar los calendarios en "Configurar".':'Falta conectar Google Calendar. Pulsa "Configurar" y sigue los dos pasos.'):'El calendario todavía no está conectado. Pídele al administrador que lo configure.'));return;}
+  const legend=h('div',{class:'row',role:'group','aria-label':'Calendarios',style:'gap:6px 16px'},cals.map(c=>h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:500'},h('input',{type:'checkbox',checked:!off.has(c.id),style:'width:18px;height:18px',onchange:e=>{e.target.checked?off.delete(c.id):off.add(c.id);try{localStorage.setItem('calOff',JSON.stringify([...off]));}catch(x){}viewCalendario();}}),h('span',{class:'dot',style:'background:'+c.color}),c.name,D.errors[c.id]&&h('span',{class:'chip warn',title:D.errors[c.id]},'Sin acceso'))));
+  const H=40,H0=6,H1=22,byId=Object.fromEntries(cals.map(c=>[c.id,c])),evs=D.events.filter(e=>byId[e.cal]&&!off.has(e.cal)),today=new Date();today.setHours(0,0,0,0);
+  const days=Array.from({length:r.days},(_,i)=>{const a=new Date(r.from);a.setDate(a.getDate()+i);return a;});
+  const cols='52px repeat('+r.days+',minmax('+(r.days>1?104:200)+'px,1fr))';
+  const allday=days.map(dy=>{const k=dy.getFullYear()+'-'+String(dy.getMonth()+1).padStart(2,'0')+'-'+String(dy.getDate()).padStart(2,'0');return evs.filter(e=>e.allDay&&e.start<=k&&k<e.end);});
+  const top=h('div',{class:'calgrid',style:'grid-template-columns:'+cols},h('div',{class:'calhead'}),days.map((dy,i)=>h('div',{class:'calhead'+(dy.getTime()===today.getTime()?' today':'')},dy.toLocaleDateString('es-CO',{weekday:'short'}),h('b',{},dy.getDate()),
+    allday[i].map(e=>h('button',{class:'calev',style:'position:static;display:block;width:100%;margin-top:3px;border-color:'+byId[e.cal].color+';background:'+byId[e.cal].color+'33',title:e.title+' · '+byId[e.cal].name,onclick:()=>calEventDlg(e,byId[e.cal])},e.title)))));
+  const body=h('div',{class:'calgrid',style:'grid-template-columns:'+cols},
+    h('div',{style:'position:relative;height:'+(H1-H0)*H+'px'},Array.from({length:H1-H0},(_,i)=>h('span',{class:'mute',style:'position:absolute;right:6px;font-size:11px;top:'+(i*H-7)+'px'},i?new Date(2000,0,1,H0+i).toLocaleTimeString('es-CO',{hour:'numeric'}):''))),
+    days.map(dy=>{const d0=dy.getTime()+H0*36e5,d1=dy.getTime()+H1*36e5;
+      const list=evs.filter(e=>!e.allDay).map(e=>({e,s:Math.max(new Date(e.start).getTime(),d0),t:Math.min(new Date(e.end).getTime(),d1)})).filter(x=>x.t>x.s).sort((a,b)=>a.s-b.s||b.t-a.t);
+      const lanes=[];for(const x of list){let i=lanes.findIndex(t=>t<=x.s);if(i<0){i=lanes.length;lanes.push(0);}lanes[i]=x.t;x.lane=i;}const w=100/Math.max(1,lanes.length);
+      return h('div',{class:'calday'+(dy.getTime()===today.getTime()?' today':''),style:'height:'+(H1-H0)*H+'px;background-image:repeating-linear-gradient(180deg,transparent 0,transparent '+(H-1)+'px,rgba(24,54,90,.7) '+(H-1)+'px,rgba(24,54,90,.7) '+H+'px)'},
+        list.map(x=>{const c=byId[x.e.cal];return h('button',{class:'calev',style:'top:'+((x.s-d0)/36e5*H)+'px;height:'+Math.max(18,(x.t-x.s)/36e5*H-2)+'px;left:calc('+(x.lane*w)+'% + 1px);width:calc('+w+'% - 3px);border-color:'+c.color+';background:'+c.color+'33',title:x.e.title+' · '+c.name+' · '+hm(x.e.start)+' a '+hm(x.e.end),onclick:()=>calEventDlg(x.e,c)},x.e.title,h('small',{},hm(x.e.start)+' · '+c.name));}));}));
+  const old=document.getElementById('calScroll'),sy=old?old.scrollTop:(8-H0)*H,sx=old?old.scrollLeft:0;
+  const wrap=h('div',{id:'calScroll',style:'overflow:auto;max-height:calc(100vh - 230px);border:1px solid var(--line);border-radius:14px;background:var(--side)'},h('div',{style:'min-width:'+(52+r.days*(r.days>1?104:200))+'px'},h('div',{style:'position:sticky;top:0;z-index:3;background:var(--side)'},top),body));
+  main.replaceChildren(head,h('div',{class:'row',style:'justify-content:space-between'},h('strong',{style:'text-transform:capitalize'},label),D.err&&h('span',{class:'chip warn'},D.err),!D.loading&&!D.err&&h('span',{class:'mute small'},evs.length+(evs.length===1?' evento':' eventos'))),legend,wrap);
+  wrap.scrollTop=sy;wrap.scrollLeft=sx;loadCal();
+}
 const T_DEF=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Tareas próxima semana','Tareas sin fecha','Ideas'];
 function viewTareas(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
@@ -592,7 +674,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas']];
+const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['calendario','Calendario']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
@@ -608,7 +690,7 @@ function showLogin(){
 function makeDb(){
   const subs={};let v=-1,cache={},pend=0,gen=0;
   const snap=c=>({docs:(cache[c]||[]).map(d=>({id:d.id,data:()=>d.data})),metadata:{fromCache:false}});
-  async function refresh(){try{const g=gen;const r=await fetch('/api/state?v='+v);if(r.status===401){showLogin();return;}const j=await r.json();if(g!==gen||j.same)return;v=j.v;cache=j.data;S.me=j.me;S.mail=j.mail||{};S.users=j.users||[];S.waCfg=j.wa||{};document.getElementById('who').textContent=j.me.email;for(const c in subs)subs[c].forEach(f=>f(snap(c)));paintWa();}catch(e){}}
+  async function refresh(){try{const g=gen;const r=await fetch('/api/state?v='+v);if(r.status===401){showLogin();return;}const j=await r.json();if(g!==gen||j.same)return;v=j.v;cache=j.data;S.me=j.me;S.mail=j.mail||{};S.cal=j.cal||{};S.users=j.users||[];S.waCfg=j.wa||{};document.getElementById('who').textContent=j.me.email;for(const c in subs)subs[c].forEach(f=>f(snap(c)));paintWa();}catch(e){}}
   const w=async b=>{pend++;gen++;try{await api('/api/write',b);}finally{pend--;gen++;}await refresh();};
   setInterval(()=>{if(!pend)refresh();},3000);
   return{refresh,collection:c=>({onSnapshot:f=>{(subs[c]=subs[c]||[]).push(f);},add:d=>w({op:'add',coll:c,data:d})}),doc:p=>{const[c,id]=p.split('/');return{update:d=>w({op:'update',coll:c,id,data:d}),set:d=>w({op:'set',coll:c,id,data:d}),delete:()=>w({op:'delete',coll:c,id})};}};
@@ -617,7 +699,7 @@ function makeDb(){
 /* ---------- arranque ---------- */
 function render(){
   paintNav();if(S.me&&!can(S.view)){route();}
-  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
+  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas','calendario'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
   document.querySelectorAll('#nav a').forEach(a=>a.getAttribute('href')==='#'+S.view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   if(document.getElementById('convDlg')){drawBoard();drawChat();return;}
   if(document.querySelector('dialog[open]:not(#leadDlg)'))return;
@@ -627,10 +709,10 @@ function render(){
   if((act==='q'||/^fl_/.test(act||''))&&S.view==='embudos'){drawBoard();return;}
   {const ae=document.activeElement;if(S.view==='tareas'&&ae&&ae.tagName==='INPUT'&&ae.closest('#tboard')&&document.getElementById('tboard'))return;}
   if(act==='autoCol')return;
-  ({resumen:viewResumen,tareas:viewTareas,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
+  ({resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
 function can(v){return !S.me||(S.me.perms||[]).includes(v);}
-function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','tareas','resumen'].find(can)||'embudos');}
+function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','tareas','calendario','resumen'].find(can)||'embudos');}
 function paintNav(){document.querySelectorAll('#nav a').forEach(a=>{a.style.display=can(a.getAttribute('href').slice(1))?'':'none';});}
 addEventListener('hashchange',()=>{route();render();if(S.view==='whatsapp')loadWa();});
 document.getElementById('out').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});location.reload();});

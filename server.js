@@ -37,6 +37,33 @@ async function sendMail(to, subject, html) {
 }
 const codeBox = c => '<p style="font-size:28px;letter-spacing:6px;font-weight:bold;margin:16px 0">' + esc(c) + '</p>';
 const inviteMail = (u, code) => sendMail(u.email, 'Tu acceso a Vértice, la plataforma de Creando Sueños', '<p>Hola ' + esc(u.name || '') + ',</p><p>Te dieron acceso a Vértice, la plataforma de Creando Sueños. Para entrar la primera vez:</p><ol><li>Abre <a href="' + esc(SELF) + '">' + esc(SELF) + '</a></li><li>Escribe este correo (' + esc(u.email) + ') y pulsa Entrar.</li><li>Escribe este código de ingreso y crea tu contraseña:</li></ol>' + codeBox(code) + '<p>Si no esperabas este correo, puedes ignorarlo.</p>');
+/* Google Calendar (solo lectura, con cuenta de servicio) */
+const G_TOKEN = process.env.G_TOKEN_URL || 'https://oauth2.googleapis.com/token', G_API = process.env.G_CAL_API || 'https://www.googleapis.com/calendar/v3';
+const calKey = () => { try { const k = JSON.parse(meta('gcalKey') || ''); return k && k.client_email && k.private_key ? k : null; } catch { return null; } };
+let gTok = { t: '', exp: 0, who: '' };
+async function gToken() {
+  const k = calKey(); if (!k) throw new Error('Google Calendar no está conectado');
+  if (gTok.t && gTok.exp > Date.now() + 60000 && gTok.who === k.client_email) return gTok.t;
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url'), now = Math.floor(Date.now() / 1000);
+  const input = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ iss: k.client_email, scope: 'https://www.googleapis.com/auth/calendar.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+  let sig; try { sig = crypto.createSign('RSA-SHA256').update(input).sign(k.private_key, 'base64url'); } catch { throw new Error('La clave de Google no es válida'); }
+  const r = await fetch(G_TOKEN, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + input + '.' + sig, signal: AbortSignal.timeout(15000) });
+  const j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error('Google rechazó la clave' + (j.error_description ? ': ' + String(j.error_description).slice(0, 120) : ''));
+  gTok = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, who: k.client_email }; return gTok.t;
+}
+const calCache = new Map();
+async function calEvents(id, from, to) {
+  const key = id + '|' + from + '|' + to, hit = calCache.get(key); if (hit && hit.at > Date.now() - 60000) return hit.ev;
+  const t = await gToken(), out = []; let page = '';
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(G_API + '/calendars/' + encodeURIComponent(id) + '/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=' + encodeURIComponent(new Date(from).toISOString()) + '&timeMax=' + encodeURIComponent(new Date(to).toISOString()) + (page ? '&pageToken=' + encodeURIComponent(page) : ''), { headers: { authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(15000) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 404 ? 'Este calendario todavía no está compartido con Vértice' : r.status === 403 ? 'Google no dio permiso para leer este calendario' : 'Google respondió ' + r.status);
+    for (const e of j.items || []) { if (e.status === 'cancelled') continue; out.push({ id: e.id, title: String(e.summary || '(Sin título)').slice(0, 200), start: (e.start && (e.start.dateTime || e.start.date)) || '', end: (e.end && (e.end.dateTime || e.end.date)) || '', allDay: !!(e.start && e.start.date), where: String(e.location || '').slice(0, 200), meet: e.hangoutLink || '', link: e.htmlLink || '' }); }
+    page = j.nextPageToken || ''; if (!page) break;
+  }
+  if (calCache.size > 200) calCache.clear(); calCache.set(key, { at: Date.now(), ev: out }); return out;
+}
 const evoUrl = () => (meta('evoUrl') || ENV_URL).replace(/\/$/, ''), evoKey = () => meta('evoKey') || ENV_KEY;
 if (!meta('seeded')) {
   const s = JSON.parse(fs.readFileSync(path.join(__dirname, 'seed.json'), 'utf8'));
@@ -51,7 +78,7 @@ try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
-const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'recordatorios', 'respuestas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas'];
+const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const settings = () => getDoc('settings', 'main') || {};
@@ -171,7 +198,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin) data.boards = data.boards.filter(x => x.data.owner === me.email);
-        return send(res, 200, { v: version, me, data, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
+        return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
       }
       if (req.method === 'GET' && p.startsWith('/api/media/')) {
         const name = path.basename(p); const f = path.join(MEDIA, name); if (!/^[a-f0-9]{20}\.\w+$/.test(name) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -209,6 +236,22 @@ http.createServer(async (req, res) => {
         let mailed = false, mailError = '';
         if (b.op === 'invite' || b.op === 'reset') { const u = q('SELECT email,name,code FROM users WHERE email=?', email)[0]; if (u && u.code && mailReady()) { try { await inviteMail(u, u.code); mailed = true; } catch (e) { mailError = e.message; } } }
         version++; return send(res, 200, { ok: true, mailed, mailError });
+      }
+      if (p === '/api/cal/config') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        let k; try { k = JSON.parse(String(b.key || '')); } catch { return send(res, 400, { error: 'Eso no es el archivo de clave completo. Pega todo el contenido, desde { hasta }.' }); }
+        if (!k || k.type !== 'service_account' || !k.client_email || !k.private_key) return send(res, 400, { error: 'El archivo no es una clave de cuenta de servicio de Google.' });
+        setMeta('gcalKey', JSON.stringify({ client_email: k.client_email, private_key: k.private_key })); gTok = { t: '', exp: 0, who: '' }; calCache.clear();
+        try { await gToken(); } catch (e) { setMeta('gcalKey', ''); return send(res, 400, { error: e.message }); }
+        version++; return send(res, 200, { ok: true, email: k.client_email });
+      }
+      if (p === '/api/cal/events' || p === '/api/cal/test') {
+        if (!me.perms.includes('calendario')) return send(res, 403, { error: 'No tienes acceso al calendario' });
+        if (p === '/api/cal/test') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); calCache.clear(); await calEvents(String(b.id || ''), Date.now(), Date.now() + 864e5); return send(res, 200, { ok: true }); }
+        const from = +b.from, to = +b.to; if (!(from > 0 && to > from && to - from < 45 * 864e5)) return send(res, 400, { error: 'Rango inválido' });
+        const cals = (settings().calendars || []).filter(c => c && c.id), events = [], errors = {};
+        await Promise.all(cals.map(async c => { try { for (const e of await calEvents(c.id, from, to)) events.push({ ...e, cal: c.id }); } catch (e) { errors[c.id] = e.message; } }));
+        return send(res, 200, { events, errors });
       }
       if (p === '/api/mail/config') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
