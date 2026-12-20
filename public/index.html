@@ -1110,12 +1110,14 @@ async function sendFile(e){
 /* recibo de Finanzas sin salir del chat */
 const canRecibo=()=>!!(S.me&&(S.me.perms||[]).includes('finanzas')&&(S.me.fin||[]).includes('registro'));
 function reciboDlg(id){
-  const l=S.leads.find(x=>x.id===id);if(!l)return;const nm=l.name||'';
+  const l=S.leads.find(x=>x.id===id);if(!l)return;const nm=l.name||'';const t0=Date.now();let lastTx=0;
   const info=h('span',{class:'mute small',id:'rc_info',style:'flex:1 1 200px;min-width:0'},'Abriendo Finanzas…');
   const fr=h('iframe',{id:'rc_frame',title:'Registrar pago y recibo',src:'/api/fin/app',style:'display:block;width:100%;flex:1 1 auto;min-height:0;border:0;border-radius:12px;background:transparent;color-scheme:dark'});
   const sendB=h('button',{class:'btn pri',style:'min-height:38px;white-space:nowrap',onclick:async()=>{
     let w,rf;try{w=fr.contentWindow;rf=w.document.getElementById('reciboFrame');}catch(e){}
-    if(!rf||!rf.contentDocument||!rf.contentDocument.body||!rf.contentDocument.body.children.length){toast('Primero guarda el pago: cuando aparezca el recibo, toca este botón.');return;}
+    const ready=()=>{try{rf=w.document.getElementById('reciboFrame');return !!(rf&&rf.contentDocument&&rf.contentDocument.body&&rf.contentDocument.body.children.length);}catch(e){return false;}};
+    if(!ready()&&lastTx){try{w.generarReciboMovimiento(String(lastTx));}catch(e){}for(let i=0;i<20&&!ready();i++)await new Promise(r=>setTimeout(r,150));}
+    if(!ready()){toast('Primero guarda el pago: cuando aparezca el recibo, toca este botón.');return;}
     sendB.disabled=true;const t0=sendB.textContent;sendB.textContent='Enviando…';
     try{
       if(!w.html2canvas)await new Promise((ok,no)=>{const s=w.document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';s.onload=ok;s.onerror=()=>no(new Error('No se pudo preparar la imagen del recibo.'));w.document.head.appendChild(s);});
@@ -1128,6 +1130,11 @@ function reciboDlg(id){
     h('div',{style:'display:flex;flex-direction:column;gap:10px;height:100%;padding:14px'},
       h('div',{class:'row',style:'gap:8px;align-items:center'},h('strong',{style:'white-space:nowrap'},'🧾 Recibo · '+(nm||'Sin nombre')),info,sendB,h('button',{class:'btn',style:'min-height:38px',onclick:()=>d.close()},'Cerrar')),fr));
   d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
+  /* un ingreso que Finanzas guarda sin mostrar recibo (pago suelto, sin contrato): se le abre su comprobante para poder enviarlo */
+  const watch=setInterval(()=>{if(!d.isConnected){clearInterval(watch);return;}let w,list;try{w=fr.contentWindow;list=w.eval('typeof transactions!=="undefined"?transactions:null');}catch(e){return;}
+    if(!Array.isArray(list))return;const t=list.find(x=>x&&x.type==='income'&&+x.id>t0&&+x.id>lastTx);if(!t)return;lastTx=+t.id;
+    setTimeout(()=>{try{if(d.isConnected&&!w.document.getElementById('reciboFrame'))w.generarReciboMovimiento(String(t.id));}catch(e){}},1200);
+    info.textContent='Pago guardado. Si quieres mandárselo, toca "Enviar recibo a este chat".';},700);
   let n=0,placed=false;const tick=setInterval(()=>{n++;if(!d.isConnected||n>60){clearInterval(tick);if(d.isConnected&&!placed)info.textContent='Finanzas abrió, pero no pude ubicar al artista. Elígelo en la lista.';return;}
     let w,sel;try{w=fr.contentWindow;sel=w.document.getElementById('fDescSelect');}catch(e){return;}
     if(!w||typeof w.showSection!=='function'||!sel)return;
