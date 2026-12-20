@@ -245,6 +245,31 @@ async function weekReport(onlyTo) {
 }
 { const d = new Date(Date.now() + BOG); if (!meta('weekSent')) setMeta('weekSent', d.getUTCDay() === WEEK_DAY && d.getUTCHours() >= WEEK_HOUR ? weekRange().key : '-'); }
 setInterval(() => { try { const d = new Date(Date.now() + BOG), r = weekRange(); if (d.getUTCDay() !== WEEK_DAY || d.getUTCHours() < WEEK_HOUR || meta('weekSent') === r.key || !mailReady()) return; setMeta('weekSent', r.key); weekReport().catch(() => {}); } catch {} }, 60000);
+/* recursos: links del equipo con su imagen */
+const RES_DEF = [{ id: 'r1', name: 'Song Mission', url: 'https://songmission.com', desc: 'Nuestra app para artistas cristianos.' }, { id: 'r2', name: 'Agenda de ventas', url: 'https://creandosuenosstudio.com/', desc: 'Agenda de las llamadas grupales.' }, { id: 'r3', name: 'Agenda Juanpa', url: 'https://creandosuenosstudio.com/index-juanpa.html', desc: 'Sesiones 1 a 1 con Juanpa.' }, { id: 'r4', name: 'Agenda Catalina', url: 'https://creandosuenosstudio.com/onboarding-catalina.html', desc: 'Onboarding con Catalina.' }];
+try { const st = getDoc('settings', 'main'); if (st && !Array.isArray(st.resources)) { st.resources = RES_DEF; setDoc('settings', 'main', st); } } catch {}
+const RESDIR = path.join(DATA, 'res'); try { fs.mkdirSync(RESDIR, { recursive: true }); } catch {}
+const dns = require('dns').promises, resBusy = new Map();
+const privIp = ip => /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) || /^(::1|fc|fd|fe80|::ffff:)/i.test(ip);
+async function safeUrl(u) { const x = new URL(u); if (x.protocol !== 'https:' && !process.env.RES_TEST) throw new Error('solo https'); if (process.env.RES_TEST) return x; if (/^[\d.]+$|:/.test(x.hostname) || /(^|\.)(localhost|local|internal|lan)$/i.test(x.hostname)) throw new Error('host no permitido'); const a = await dns.lookup(x.hostname, { all: true }); if (!a.length || a.some(r => privIp(r.address))) throw new Error('host no permitido'); return x; }
+async function resThumb(r) {
+  const base = path.join(RESDIR, r.id), key = String(r.img || '') + '|' + r.url; let old = ''; try { old = fs.readFileSync(base + '.src', 'utf8'); } catch {}
+  if (old === key && fs.existsSync(base + '.img')) return true;
+  if (old === key && fs.existsSync(base + '.none') && Date.now() - fs.statSync(base + '.none').mtimeMs < 864e5) return false;
+  if (resBusy.has(r.id)) return resBusy.get(r.id);
+  const job = (async () => {
+    try {
+      let cand = [];
+      if (r.img) cand.push(r.img);
+      else { const page = await safeUrl(r.url), pr = await fetch(page, { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (Vertice)', accept: 'text/html' } }); const html = pr.ok ? (await pr.text()).slice(0, 400000) : '', fin = pr.url || page.href;
+        const pick = re => { const m = re.exec(html); return m ? m[1] || m[2] : ''; };
+        for (const v of [pick(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]*content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:image["']/i), pick(/<meta[^>]+name=["']twitter:image["'][^>]*content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]*name=["']twitter:image["']/i), pick(/<link[^>]+rel=["']apple-touch-icon[^"']*["'][^>]*href=["']([^"']+)["']|<link[^>]+href=["']([^"']+)["'][^>]*rel=["']apple-touch-icon/i), pick(/<link[^>]+rel=["'](?:shortcut )?icon["'][^>]*href=["']([^"']+)["']|<link[^>]+href=["']([^"']+)["'][^>]*rel=["'](?:shortcut )?icon["']/i), '/favicon.ico']) { if (v) { try { cand.push(new URL(v.replace(/&amp;/g, '&'), fin).href); } catch {} } } }
+      for (const c of cand.slice(0, 5)) { try { const iu = await safeUrl(c), ir = await fetch(iu, { signal: AbortSignal.timeout(9000), headers: { 'user-agent': 'Mozilla/5.0 (Vertice)' } }), ct = (ir.headers.get('content-type') || '').split(';')[0].trim(); if (!ir.ok || !/^image\/(png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon)$/.test(ct)) continue; const buf = Buffer.from(await ir.arrayBuffer()); if (buf.length < 80 || buf.length > 3e6) continue; fs.writeFileSync(base + '.img', buf); fs.writeFileSync(base + '.type', ct); fs.writeFileSync(base + '.src', key); try { fs.unlinkSync(base + '.none'); } catch {} return true; } catch {} }
+    } catch {}
+    try { fs.writeFileSync(base + '.src', key); fs.writeFileSync(base + '.none', ''); fs.unlinkSync(base + '.img'); } catch {} return false;
+  })().finally(() => resBusy.delete(r.id));
+  resBusy.set(r.id, job); return job;
+}
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
@@ -330,6 +355,12 @@ http.createServer(async (req, res) => {
         if (!me.perms.includes('finanzas') || !me.fin.length) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#C3D8EA">Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.</p>'); }
         if (!finCache.html || Date.now() - finCache.at > 60000) { try { const r = await fetch(FIN_URL, { signal: AbortSignal.timeout(15000), redirect: 'error' }); if (!r.ok) throw new Error('GitHub respondió ' + r.status); const t = await r.text(); if (t.length < 1000 || t.length > 5e6) throw new Error('archivo inesperado'); finCache = { html: t, at: Date.now() }; } catch (e) { if (!finCache.html) { res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No se pudo cargar Finanzas (' + String(e.message).replace(/[<>&]/g, '') + '). Intenta de nuevo en un momento.</p>'); } } }
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finCache.html, me));
+      }
+      if (req.method === 'GET' && p.startsWith('/api/res/img/')) {
+        const id = path.basename(p), r = /^[\w-]{1,40}$/.test(id) && ((settings().resources || []).find(x => x && x.id === id));
+        if (!r || !(await resThumb(r))) { res.writeHead(404, { 'cache-control': 'private, max-age=300' }); return res.end(); }
+        let type = 'image/png'; try { type = fs.readFileSync(path.join(RESDIR, id + '.type'), 'utf8'); } catch {}
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' }); return fs.createReadStream(path.join(RESDIR, id + '.img')).pipe(res);
       }
       if (req.method === 'GET' && p.startsWith('/api/pic/')) {
         const id = path.basename(p), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id), f = path.join(PICS, id + '.img');

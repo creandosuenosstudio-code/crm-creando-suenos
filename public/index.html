@@ -81,6 +81,7 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .lvl{padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;background:#10263C;color:#C3D8EA;white-space:nowrap}
 .lvl.low{background:rgba(229,72,77,.2);color:#FF9C9F}.lvl.mid{background:rgba(245,197,107,.18);color:#F5C56B}.lvl.good{background:rgba(76,141,255,.2);color:#A9C8FF}.lvl.top{background:rgba(43,217,142,.2);color:#6FF0B7}
 .wrow{display:grid;grid-template-columns:minmax(70px,1fr) minmax(60px,1.4fr) 44px auto;gap:4px 10px;align-items:center;font-size:13.5px;padding:6px 0;border-top:1px solid var(--line)}.wrow>.small{grid-column:1/-1;grid-row:2}.wrow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.resth{position:relative;flex:0 0 64px;width:64px;height:64px;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:22px;font-family:'Space Grotesk',sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.4)}.resth img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}
 .resgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}.panel.res{flex:initial;min-height:150px}
 .calmonth{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 .calcell{min-height:104px;padding:4px;border-left:1px solid var(--line);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px;cursor:cell;min-width:0}
@@ -166,7 +167,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
   <nav id="nav" aria-label="Principal">
     <div class="brand" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px"><img src="/logo.png" alt="Creando Sueños Studio" width="150" height="90" style="width:150px;height:auto;display:block"><span style="color:var(--acc);letter-spacing:.5px">Vértice</span></div>
     <div style="display:flex;flex-direction:column;gap:4px">
-      <a href="#resumen">Resumen</a>
+      <a href="#resumen">Progreso</a>
       <a href="#embudos">Embudos</a>
       <a href="#tareas">Tareas</a>
       <a href="#calendario">Calendario</a>
@@ -272,7 +273,7 @@ function viewResumen(){
   const fs=[...S.funnels].sort(byOrder);
   const d1=t0+864e5,myCalName=((cfg().calendars||[]).find(c=>c.id===S.me.cal)||{}).name||'',evHoy=(S.myEv||[]).filter(e=>e.allDay?e.start<=dLocal(t0)&&dLocal(t0)<e.end:(new Date(e.start).getTime()<d1&&new Date(e.end).getTime()>t0)).sort((a,b)=>(a.allDay?0:new Date(a.start).getTime())-(b.allDay?0:new Date(b.start).getTime())),nowT=Date.now();
   const canNotif=!!window.Notification,np=canNotif?Notification.permission:'';
-  main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Resumen de '+(S.me.name||S.me.email)),
+  main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Progreso de '+(S.me.name||S.me.email)),
       canNotif&&np==='default'&&h('button',{class:'btn',onclick:()=>Notification.requestPermission().then(()=>viewResumen())},'Activar avisos del navegador')),
     h('p',{class:'mute',style:'margin:0'},'Lo tuyo: tu semana, tu agenda de hoy, tus tareas y los leads que te enviaron y están por atender.'+(np==='denied'?' Los avisos del navegador están bloqueados; igual te avisamos dentro de Vértice.':'')),
     weekPanel(),
@@ -320,10 +321,11 @@ const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.
   document.addEventListener('mousedown',e=>{down=e.target instanceof HTMLDialogElement&&out(e.target,e)?e.target:null;},true);
   document.addEventListener('click',e=>{const d=e.target;if(d instanceof HTMLDialogElement&&d===down&&d.open&&out(d,e))d.close();down=null;},true);})();
 const RES_DEF=[{id:'r1',name:'Song Mission',url:'https://songmission.com',desc:'Nuestra app para artistas cristianos.'},{id:'r2',name:'Agenda de ventas',url:'https://creandosuenosstudio.com/',desc:'Agenda de las llamadas grupales.'},{id:'r3',name:'Agenda Juanpa',url:'https://creandosuenosstudio.com/index-juanpa.html',desc:'Sesiones 1 a 1 con Juanpa.'},{id:'r4',name:'Agenda Catalina',url:'https://creandosuenosstudio.com/onboarding-catalina.html',desc:'Onboarding con Catalina.'}];
+const RES_COL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
 function resList(){const r=cfg().resources;return Array.isArray(r)?r:RES_DEF;}
 function resEdit(x){const list=resList();
-  openForm(x?'Editar recurso':'Nuevo recurso',[{key:'name',label:'Nombre',required:true,value:x&&x.name},{key:'url',label:'Link (empieza por https://)',required:true,value:x&&x.url,placeholder:'https://'},{key:'desc',label:'Descripción corta (opcional)',value:x&&x.desc}],
-    o=>{if(!/^https?:\/\/\S+$/i.test(o.url)){toast('El link debe empezar por https://');return false;}const it={id:x?x.id:uid(),name:o.name.slice(0,60),url:o.url.slice(0,500),desc:(o.desc||'').slice(0,160)};return save(S.db.doc('settings/main').update({resources:x?list.map(y=>y.id===x.id?it:y):[...list,it]}));},
+  openForm(x?'Editar recurso':'Nuevo recurso',[{key:'name',label:'Nombre',required:true,value:x&&x.name},{key:'url',label:'Link (empieza por https://)',required:true,value:x&&x.url,placeholder:'https://'},{key:'desc',label:'Descripción corta (opcional)',value:x&&x.desc},{key:'img',label:'Link de una imagen (opcional). Si lo dejas vacío, Vértice usa la imagen de la página',value:x&&x.img,placeholder:'https://'}],
+    o=>{if(!/^https?:\/\/\S+$/i.test(o.url)){toast('El link debe empezar por https://');return false;}if(o.img&&!/^https:\/\/\S+$/i.test(o.img)){toast('El link de la imagen debe empezar por https://');return false;}const it={id:x?x.id:uid(),name:o.name.slice(0,60),url:o.url.slice(0,500),desc:(o.desc||'').slice(0,160),img:(o.img||'').slice(0,500)};return save(S.db.doc('settings/main').update({resources:x?list.map(y=>y.id===x.id?it:y):[...list,it]}));},
     x?(()=>save(S.db.doc('settings/main').update({resources:list.filter(y=>y.id!==x.id)}))):null);}
 function viewRecursos(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
@@ -331,8 +333,10 @@ function viewRecursos(){
   main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 200px'},'Recursos'),admin&&h('button',{class:'btn pri',onclick:()=>resEdit(null)},'Agregar recurso')),
     h('p',{class:'mute',style:'margin:0'},'Los links y herramientas del equipo. Ábrelos o copia el link para enviarlo.'),
     list.length?h('div',{class:'resgrid'},list.map(x=>{let host='';try{host=new URL(x.url).host.replace(/^www\./,'');}catch(e){}const safe=/^https?:\/\//i.test(x.url);
-      return h('section',{class:'panel res','aria-label':x.name},h('div',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('h3',{style:'font-size:17px'},x.name),admin&&h('button',{class:'colbtn','aria-label':'Editar '+x.name,onclick:()=>resEdit(x)},'⋯')),
-        x.desc&&h('span',{style:'color:var(--soft);font-size:13.5px'},x.desc),h('span',{class:'mute small',style:'overflow-wrap:anywhere'},host),
+      const ini=String(x.name||'?').replace(/[^\p{L}\p{N} ]/gu,' ').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?',col=RES_COL[[...String(x.id)].reduce((a,c)=>a+c.charCodeAt(0),0)%RES_COL.length];
+      const th=h('span',{class:'resth',style:'background:'+col,'aria-hidden':'true'},ini);if(Array.isArray(cfg().resources)){const im=document.createElement('img');im.alt='';im.onerror=()=>im.remove();im.src='/api/res/img/'+encodeURIComponent(x.id)+'?v='+encodeURIComponent((x.img||'')+x.url).slice(-40);th.appendChild(im);}
+      return h('section',{class:'panel res','aria-label':x.name},h('div',{class:'row',style:'flex-wrap:nowrap;align-items:flex-start;gap:12px'},th,h('div',{style:'flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px'},h('h3',{style:'font-size:17px;overflow-wrap:anywhere'},x.name),h('span',{class:'mute small',style:'overflow-wrap:anywhere'},host)),admin&&h('button',{class:'colbtn','aria-label':'Editar '+x.name,onclick:()=>resEdit(x)},'⋯')),
+        x.desc&&h('span',{style:'color:var(--soft);font-size:13.5px'},x.desc),
         h('div',{class:'row',style:'margin-top:auto'},safe&&h('a',{class:'btn pri',href:x.url,target:'_blank',rel:'noopener',style:'display:inline-flex;align-items:center;text-decoration:none'},'Abrir'),h('button',{class:'btn',onclick:async()=>{try{await navigator.clipboard.writeText(x.url);toast('Link copiado.');}catch(e){toast(x.url);}}},'Copiar link')));})):h('p',{class:'note'},admin?'Todavía no hay recursos. Agrega el primero.':'Todavía no hay recursos.'));}
 function viewFinanzas(){
   const sig=((S.me&&S.me.fin)||[]).join(','),old=document.getElementById('finFrame');if(old&&old.dataset.sig===sig)return;
@@ -904,7 +908,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Resumen'],['embudos','Embudos'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas']];
+const SECS=[['resumen','Progreso'],['embudos','Embudos'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
