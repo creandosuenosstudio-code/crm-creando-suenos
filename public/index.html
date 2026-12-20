@@ -632,12 +632,16 @@ function viewEmbudos(){
     f&&(f.columns||[]).length>1&&h('button',{class:'btn',onclick:()=>groupDlg(f,'')},'Agrupar columnas'));
   const ob=document.getElementById('board'),sx=ob?ob.scrollLeft:0;
   const allTags=[...new Set(S.leads.flatMap(l=>l.tags||[]))].sort((a,b)=>a.localeCompare(b));if(S.fTag&&!allTags.includes(S.fTag))S.fTag='';
+  const allCountries=[...new Set(S.leads.map(l=>l.country).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));if(S.fCountry&&!allCountries.includes(S.fCountry)){S.fCountry='';S.fCity='';}
+  const allCities=[...new Set(S.leads.filter(l=>l.city&&(!S.fCountry||l.country===S.fCountry)).map(l=>l.city))].sort((a,b)=>a.localeCompare(b,'es'));if(S.fCity&&!allCities.includes(S.fCity))S.fCity='';
   const fsel=(id,label,opts,val,set)=>h('label',{for:id,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 170px'},label,h('select',{class:'inp',id,style:'min-height:38px;padding:6px 10px',onchange:e=>{set(e.target.value);drawBoard();}},opts.map(o=>h('option',{value:o[0],selected:o[0]===val},o[1]))));
   const filters=h('div',{class:'row filt',role:'group','aria-label':'Filtros',style:'justify-content:flex-end;align-items:flex-end'},
     fsel('fl_read','Lectura',[['','Todos'],['unread','No leídos'],['mine','Enviados a mí']],S.fRead==='read'?'':(S.fRead||''),v=>S.fRead=v),
     fsel('fl_st','Estatus',[['all','Todos'],...STATUS.map(x=>[x[0]||'neutral',(x[2]?x[2]+' ':'')+x[1]])],S.fStatus==null||S.fStatus==='all'?'all':(S.fStatus||'neutral'),v=>S.fStatus=v==='neutral'?'':v),
     fsel('fl_tag','Tag',[['','Todas'],...allTags.map(t=>[t,t])],S.fTag||'',v=>S.fTag=v),
-    h('button',{class:'btn',style:'min-height:38px',onclick:()=>{S.fRead='';S.fStatus='all';S.fTag='';render();}},'Quitar filtros'));
+    fsel('fl_country','País',[['','Todos'],...allCountries.map(t=>[t,t])],S.fCountry||'',v=>{S.fCountry=v;S.fCity='';setTimeout(render,0);}),
+    fsel('fl_city','Ciudad',[['','Todas'],...allCities.map(t=>[t,t])],S.fCity||'',v=>S.fCity=v),
+    h('button',{class:'btn',style:'min-height:38px',onclick:()=>{S.fRead='';S.fStatus='all';S.fTag='';S.fCountry='';S.fCity='';render();}},'Quitar filtros'));
   main.replaceChildren(head,filters,tabs,h('div',{id:'board'}));
   bindBoard(document.getElementById('board'));
   if(!f){document.getElementById('board').replaceWith(h('p',{class:'note'},S.ready.funnels?'Todavía no hay embudos. Crea el primero con "Nuevo embudo".':'Cargando embudos…'));return;}
@@ -657,7 +661,7 @@ function drawBoard(){
   const q=S.q.trim().toLowerCase();
   const closed=grpClosed(),runs=[];for(const c of (f.columns||[])){const last=runs[runs.length-1];if(c.group&&last&&last.g===c.group)last.cols.push(c);else runs.push({g:c.group||'',cols:[c]});}
   const colEl=(c,ing)=>{
-    const leads=S.leads.filter(l=>l.funnel===f.id&&l.column===c.id&&(!q||((l.name||'')+' '+(l.phone||'')+' '+(l.place||'')).toLowerCase().includes(q))&&(!S.fRead||(S.fRead==='mine'?mine(l):S.fRead!=='unread'||l.unread>0))&&(S.fStatus==null||S.fStatus==='all'||(l.status||'')===S.fStatus)&&(!S.fTag||(l.tags||[]).includes(S.fTag))).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+    const leads=S.leads.filter(l=>l.funnel===f.id&&l.column===c.id&&(!q||((l.name||'')+' '+(l.phone||'')+' '+(l.place||'')).toLowerCase().includes(q))&&(!S.fRead||(S.fRead==='mine'?mine(l):S.fRead!=='unread'||l.unread>0))&&(S.fStatus==null||S.fStatus==='all'||(l.status||'')===S.fStatus)&&(!S.fTag||(l.tags||[]).includes(S.fTag))&&(!S.fCountry||l.country===S.fCountry)&&(!S.fCity||l.city===S.fCity)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
     if(ing==='count')return leads;
     const col=h('section',{class:'col'+(ing?' ing':''),'aria-label':c.name,'data-col':c.id},
       h('div',{class:'row colhead grab',draggable:true,title:'Arrastra para cambiar el orden de la columna',ondragstart:e=>{e.stopPropagation();e.dataTransfer.setData('text/plain','col:'+c.id);e.dataTransfer.effectAllowed='move';S.dragCol={id:c.id,at:Date.now()};col.classList.add('dragging');},ondragend:()=>{S.dragCol=null;col.classList.remove('dragging');document.querySelectorAll('#board .insL,#board .insR').forEach(x=>x.classList.remove('insL','insR'));}},h('h3',{},c.name),
@@ -668,7 +672,7 @@ function drawBoard(){
           h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('strong',{},stEmoji(l)+(l.name||'Sin nombre')),h('span',{class:'mute',style:'font-size:11px;white-space:nowrap;flex:0 0 auto'},whenShort(l.updatedAt))),
           h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('span',{class:'last',style:'min-width:0'},l.last||'Sin mensajes'),ubub(l)),
           chips.length>0&&h('span',{class:'row',style:'gap:4px'},chips)));}),
-      !leads.length&&h('span',{class:'mute small'},(S.fRead||S.fTag||(S.fStatus!=null&&S.fStatus!=='all'))?'Sin leads con este filtro':'Sin leads'));
+      !leads.length&&h('span',{class:'mute small'},(S.fRead||S.fTag||S.fCountry||S.fCity||(S.fStatus!=null&&S.fStatus!=='all'))?'Sin leads con este filtro':'Sin leads'));
     return col;};
   const out=[];for(const r of runs){if(!r.g||r.cols.length<1){out.push(colEl(r.cols[0]));continue;}
     const key=f.id+'|'+r.g,tog=()=>{closed.has(key)?closed.delete(key):closed.add(key);try{localStorage.setItem('grpClosed',JSON.stringify([...closed]));}catch(e){}drawBoard();};
@@ -704,10 +708,34 @@ function mine(l){return !!(S.me&&l.assigned&&l.assigned===S.me.email);}
 function asgChip(l){return l.assigned?h('span',{class:'chip'+(mine(l)?' red':'')},mine(l)?'Te lo envió '+uname(l.assignedBy):'Para '+uname(l.assigned)):null;}
 function stName(l){const s=STATUS.find(x=>x[0]===(l.status||''));return s&&s[0]?s[1]:'';}
 async function moveLead(l,funnel,column){const old={funnel:l.funnel,column:l.column,updatedAt:l.updatedAt},nw={funnel,column,updatedAt:Date.now()};Object.assign(l,nw);drawBoard();drawChat();const ok=await save(S.db.doc('leads/'+l.id).update(nw));if(!ok){const c=S.leads.find(x=>x.id===l.id)||l;Object.assign(c,old);Object.assign(l,old);drawBoard();drawChat();}return ok;}
+/* ---------- país y ciudad ---------- */
+const GEO_CODES='AF AL DE AD AO AG SA DZ AR AM AU AT AZ BS BD BB BH BE BZ BJ BY BO BA BW BR BN BG BF BI BT CV KH CM CA QA TD CL CN CY CO KM CG CD KP KR CR CI HR CU DK DJ DM EC EG SV AE ER SK SI ES US EE SZ ET PH FI FJ FR GA GM GE GH GD GR GT GN GQ GW GY HT HN HU IN ID IQ IR IE IS IL IT JM JP JO KZ KE KG KI KW LA LS LV LB LR LY LI LT LU MK MG MY MW MV ML MT MA MU MR MX FM MD MC MN ME MZ MM NA NR NP NI NE NG NO NZ OM NL PK PW PA PG PY PE PL PT PR GB CF CZ DO RW RO RU WS KN SM VC LC ST SN RS SC SL SG SY SO LK ZA SD SS SE CH SR TH TZ TJ TL TG TO TT TN TM TR TV UA UG UY UZ VU VE VN YE ZM ZW'.split(' ');
+const GEO_CITY={CO:'Bogotá|Medellín|Cali|Barranquilla|Cartagena|Bucaramanga|Cúcuta|Pereira|Manizales|Armenia|Ibagué|Santa Marta|Villavicencio|Pasto|Neiva|Montería|Popayán|Valledupar|Sincelejo|Tunja|Riohacha|Palmira|Buenaventura|Tuluá|Soacha|Bello|Envigado|Itagüí',
+MX:'Ciudad de México|Guadalajara|Monterrey|Puebla|Tijuana|León|Ciudad Juárez|Mérida|Querétaro|Cancún|Toluca|Chihuahua|Hermosillo|Culiacán|Saltillo|Aguascalientes|San Luis Potosí|Morelia|Veracruz|Mexicali|Torreón|Acapulco|Oaxaca|Tuxtla Gutiérrez|Villahermosa|Durango|Mazatlán|Reynosa|Tampico|Cuernavaca|Pachuca|Xalapa|Tepic|Ensenada|Playa del Carmen',
+US:'Nueva York|Los Ángeles|Miami|Houston|Dallas|Chicago|Orlando|Atlanta|Phoenix|San Antonio|Austin|San Diego|Las Vegas|Denver|Washington D. C.|Boston|Filadelfia|San Francisco|San José|Seattle|Charlotte|Tampa|Nashville|Newark|Jacksonville|El Paso|Sacramento|Fresno|Raleigh|Salt Lake City|Minneapolis|Detroit|Portland|Kansas City|Oklahoma City|Indianápolis|Columbus|Fort Worth|Fort Lauderdale|Hialeah|Kissimmee|Providence|Hartford',
+AR:'Buenos Aires|Córdoba|Rosario|Mendoza|La Plata|Tucumán|Mar del Plata|Salta|Santa Fe|San Juan|Neuquén|Resistencia|Corrientes|Posadas|Bahía Blanca',CL:'Santiago|Valparaíso|Viña del Mar|Concepción|Antofagasta|La Serena|Temuco|Rancagua|Iquique|Puerto Montt|Arica|Talca|Chillán',
+PE:'Lima|Arequipa|Trujillo|Chiclayo|Cusco|Piura|Iquitos|Huancayo|Tacna|Pucallpa|Chimbote|Ica|Juliaca|Cajamarca',EC:'Quito|Guayaquil|Cuenca|Santo Domingo|Machala|Manta|Portoviejo|Ambato|Loja|Riobamba|Ibarra|Esmeraldas',
+VE:'Caracas|Maracaibo|Valencia|Barquisimeto|Maracay|Ciudad Guayana|Barcelona|Maturín|San Cristóbal|Mérida|Puerto La Cruz|Cumaná',BO:'La Paz|Santa Cruz de la Sierra|Cochabamba|El Alto|Sucre|Oruro|Tarija|Potosí',PY:'Asunción|Ciudad del Este|Encarnación|San Lorenzo|Luque',UY:'Montevideo|Salto|Paysandú|Maldonado|Punta del Este|Rivera',
+GT:'Ciudad de Guatemala|Quetzaltenango|Mixco|Villa Nueva|Escuintla|Antigua Guatemala|Cobán',SV:'San Salvador|Santa Ana|San Miguel|Soyapango|Santa Tecla',HN:'Tegucigalpa|San Pedro Sula|La Ceiba|Choloma|El Progreso|Comayagua',NI:'Managua|León|Masaya|Matagalpa|Chinandega|Granada|Estelí',CR:'San José|Alajuela|Cartago|Heredia|Liberia|Puntarenas|Limón',
+PA:'Ciudad de Panamá|Colón|David|San Miguelito|Santiago de Veraguas|Chitré|La Chorrera',DO:'Santo Domingo|Santiago de los Caballeros|La Romana|San Pedro de Macorís|Puerto Plata|Punta Cana|San Francisco de Macorís|Higüey',PR:'San Juan|Bayamón|Carolina|Ponce|Caguas|Mayagüez|Arecibo',CU:'La Habana|Santiago de Cuba|Camagüey|Holguín|Santa Clara',
+ES:'Madrid|Barcelona|Valencia|Sevilla|Zaragoza|Málaga|Murcia|Palma|Bilbao|Alicante|Córdoba|Valladolid|Vigo|Granada',BR:'São Paulo|Río de Janeiro|Brasilia|Salvador|Fortaleza|Belo Horizonte|Curitiba|Manaos|Recife|Porto Alegre',CA:'Toronto|Montreal|Vancouver|Calgary|Ottawa|Edmonton'};
+const gnorm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();
+function geoCountries(){if(!geoCountries.c){let dn=null;try{dn=new Intl.DisplayNames(['es'],{type:'region'});}catch(e){}const FB={CO:'Colombia',MX:'México',US:'Estados Unidos',AR:'Argentina',CL:'Chile',PE:'Perú',EC:'Ecuador',VE:'Venezuela',BO:'Bolivia',PY:'Paraguay',UY:'Uruguay',GT:'Guatemala',SV:'El Salvador',HN:'Honduras',NI:'Nicaragua',CR:'Costa Rica',PA:'Panamá',DO:'República Dominicana',PR:'Puerto Rico',CU:'Cuba',ES:'España',BR:'Brasil',CA:'Canadá'};
+  geoCountries.c=GEO_CODES.map(code=>{let n=FB[code]||'';if(!n&&dn){try{n=dn.of(code)||'';}catch(e){}}return n&&n!==code?{code,name:n}:null;}).filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name,'es'));}return geoCountries.c;}
+function geoCountry(txt){const q=gnorm(txt);if(!q)return null;const C=geoCountries();const al={eeuu:'US',usa:'US','ee uu':'US','estados unidos de america':'US',mejico:'MX','rep dominicana':'DO',inglaterra:'GB',uk:'GB'};if(al[q])return C.find(c=>c.code===al[q])||null;return C.find(c=>gnorm(c.name)===q)||((m=>m.length===1?m[0]:null)(C.filter(c=>gnorm(c.name).startsWith(q))));}
+function geoCities(countryName){const c=geoCountries().find(x=>x.name===countryName),base=c&&GEO_CITY[c.code]?GEO_CITY[c.code].split('|'):[],used=S.leads.filter(l=>l.city&&(!countryName||l.country===countryName)).map(l=>l.city);const seen=new Set(),out=[];for(const x of [...base,...used]){const k=gnorm(x);if(k&&!seen.has(k)){seen.add(k);out.push(x);}}return out.sort((a,b)=>a.localeCompare(b,'es'));}
+function geoCity(txt,countryName){const q=gnorm(txt);if(!q)return '';const L=geoCities(countryName),m=L.find(x=>gnorm(x)===q)||((s=>s.length===1?s[0]:null)(L.filter(x=>gnorm(x).startsWith(q))));if(m)return m;const low=new Set(['de','del','la','las','los','el','y']);return String(txt).trim().replace(/\s+/g,' ').toLowerCase().split(' ').map((w,i)=>i&&low.has(w)?w:w.charAt(0).toUpperCase()+w.slice(1)).join(' ').slice(0,60);}
+function geoOf(l){if(l.country||l.city)return{country:l.country||'',city:l.city||''};const p=String(l.place||'');if(!p.trim())return{country:'',city:''};const parts=p.split(/[,·\-\/]/).map(x=>x.trim()).filter(Boolean);for(let i=parts.length-1;i>=0;i--){const c=geoCountry(parts[i]);if(c&&gnorm(c.name)===gnorm(parts[i])||c&&['eeuu','usa','mejico'].includes(gnorm(parts[i]))){const rest=parts.filter((_,k)=>k!==i);return{country:c.name,city:rest.length?geoCity(rest[0],c.name):''};}}return{country:'',city:geoCity(parts[0],'')};}
+function geoCtl(l,pre){const g=geoOf(l),dlC=h('datalist',{id:pre+'_cl'},geoCountries().map(c=>h('option',{value:c.name}))),dlT=h('datalist',{id:pre+'_tl'});
+  const country=h('input',{class:'inp',id:pre+'_country',value:g.country,list:pre+'_cl',autocomplete:'off',placeholder:'Escribe y elige: Mé… → México'}),city=h('input',{class:'inp',id:pre+'_city',value:g.city,list:pre+'_tl',autocomplete:'off',placeholder:'Escribe y elige la ciudad'});
+  const fill=()=>dlT.replaceChildren(...geoCities((geoCountry(country.value)||{}).name||'').map(x=>h('option',{value:x})));fill();
+  country.addEventListener('change',()=>{const c=geoCountry(country.value);if(country.value.trim()&&!c){toast('Ese país no está en la lista. Escribe las primeras letras y elígelo.');country.value='';}else if(c)country.value=c.name;fill();});
+  city.addEventListener('change',()=>{city.value=geoCity(city.value,(geoCountry(country.value)||{}).name||'');});
+  return{nodes:[h('label',{for:pre+'_country'},'País',country,dlC),h('label',{for:pre+'_city'},'Ciudad',city,dlT)],val(){const raw=country.value.trim(),c=geoCountry(raw);if(raw&&!c)return null;const cn=c?c.name:'',ct=geoCity(city.value,cn);country.value=cn;city.value=ct;return{country:cn,city:ct,place:[ct,cn].filter(Boolean).join(', ')};}};}
 function newLead(f){
-  openForm('Agregar lead',[{key:'name',label:'Nombre',required:true},{key:'phone',label:'WhatsApp (con indicativo)',placeholder:'+57 300 000 0000'},{key:'place',label:'Ciudad y país'},
+  openForm('Agregar lead',[{key:'name',label:'Nombre',required:true},{key:'phone',label:'WhatsApp (con indicativo)',placeholder:'+57 300 000 0000'},{key:'country',label:'País',type:'select',value:'',options:[{value:'',label:'Sin país'},...geoCountries().map(c=>({value:c.name,label:c.name}))]},{key:'city',label:'Ciudad'},
     {key:'column',label:'Columna',type:'select',value:(f.columns[0]||{}).id,options:f.columns.map(c=>({value:c.id,label:c.name}))}],
-    o=>save(S.db.collection('leads').add({name:o.name,phone:o.phone,place:o.place,funnel:f.id,column:o.column,tags:[],note:'',last:'',log:[],sched:[],updatedAt:Date.now()})));
+    o=>{const ct=geoCity(o.city,o.country);return save(S.db.collection('leads').add({name:o.name,phone:o.phone,place:[ct,o.country].filter(Boolean).join(', '),country:o.country,city:ct,funnel:f.id,column:o.column,tags:[],note:'',last:'',log:[],sched:[],updatedAt:Date.now()}));});
 }
 async function pickGroup(f){
   const d=h('dialog',{'aria-label':'Agregar grupo de WhatsApp',style:'width:min(560px,96vw)'});const body=h('div',{class:'dbody'},h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Agregar grupo de WhatsApp'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),h('p',{class:'mute'},'Buscando tus grupos…'));
@@ -751,7 +779,7 @@ function openLead(id){
   const d=h('dialog',{id:'leadDlg','aria-label':'Ficha del lead'});
   const f=S.funnels.find(x=>x.id===l.funnel)||curFunnel();
   const opts=[...S.funnels].sort(byOrder).flatMap(fn=>(fn.columns||[]).map(c=>({value:fn.id+'|'+c.id,label:fn.name+' → '+c.name})));
-  const name=h('input',{class:'inp',id:'l_name',value:l.name||''}),phone=h('input',{class:'inp',id:'l_phone',value:l.phone||''}),place=h('input',{class:'inp',id:'l_place',value:l.place||''});
+  const name=h('input',{class:'inp',id:'l_name',value:l.name||''}),phone=h('input',{class:'inp',id:'l_phone',value:l.phone||''}),geo=geoCtl(l,'l');
   const col=h('select',{class:'inp',id:'l_col'},opts.map(o=>h('option',{value:o.value,selected:o.value===l.funnel+'|'+l.column},o.label)));
   const tags=h('input',{class:'inp',id:'l_tags',value:(l.tags||[]).join(', '),placeholder:'Separadas por coma'}),note=h('textarea',{class:'inp',id:'l_note',rows:3,value:l.note||''});
   const text=h('textarea',{class:'inp',id:'l_msg',rows:2,placeholder:'Escribe lo que se habló o el mensaje enviado'});
@@ -760,11 +788,11 @@ function openLead(id){
   const cur=()=>S.leads.find(x=>x.id===id)||l;
   d.append(h('div',{class:'dbody'},
     h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Ficha del lead'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
-    h('div',{class:'two'},h('label',{for:'l_name'},'Nombre',name),h('label',{for:'l_phone'},'WhatsApp',phone),h('label',{for:'l_place'},'Ciudad y país',place),h('label',{for:'l_col'},'Embudo y columna',col)),
+    h('div',{class:'two'},h('label',{for:'l_name'},'Nombre',name),h('label',{for:'l_phone'},'WhatsApp',phone),geo.nodes,h('label',{for:'l_col'},'Embudo y columna',col)),
     h('label',{for:'l_tags'},'Etiquetas',tags),h('label',{for:'l_note'},'Nota interna',note),
     h('div',{class:'row',style:'justify-content:flex-end'},
       h('button',{class:'btn dan',style:'margin-right:auto',onclick:async()=>{if(d.dataset.sure){if(await save(S.db.doc('leads/'+id).delete()))d.close();}else{d.dataset.sure=1;toast('Pulsa Eliminar otra vez para confirmar.');}}},'Eliminar lead'),
-      h('button',{class:'btn pri',onclick:async()=>{const[fu,co]=col.value.split('|');if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:place.value.trim(),funnel:fu,column:co,tags:tags.value.split(',').map(t=>t.trim()).filter(Boolean),note:note.value,updatedAt:Date.now()})))toast('Lead guardado.');}},'Guardar cambios')),
+      h('button',{class:'btn pri',onclick:async()=>{const[fu,co]=col.value.split('|'),g=geo.val();if(!g){toast('Elige el país de la lista.');return;}if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:g.place,country:g.country,city:g.city,funnel:fu,column:co,tags:tags.value.split(',').map(t=>t.trim()).filter(Boolean),note:note.value,updatedAt:Date.now()})))toast('Lead guardado.');}},'Guardar cambios')),
     h('h3',{},'Conversación'),
     h('p',{class:'note small',style:'margin:0'},'"Enviar por WhatsApp" manda el mensaje de verdad al número del lead. "Lo dijo el lead" y "Solo anotar" únicamente lo guardan en la ficha.'),
     h('div',{id:'l_log',style:'display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto'}),
@@ -866,7 +894,7 @@ function mergeDlg(id){
 function buildFicha(l){
   const id=l.id,body=document.getElementById('c_fbody'),cur=()=>S.leads.find(x=>x.id===id)||l;
   const opts=[...S.funnels].sort(byOrder).flatMap(fn=>(fn.columns||[]).map(c=>({value:fn.id+'|'+c.id,label:fn.name+' → '+c.name})));
-  const name=h('input',{class:'inp',id:'k_name',value:l.name||''}),phone=h('input',{class:'inp',id:'k_phone',value:l.phone||''}),place=h('input',{class:'inp',id:'k_place',value:l.place||''});
+  const name=h('input',{class:'inp',id:'k_name',value:l.name||''}),phone=h('input',{class:'inp',id:'k_phone',value:l.phone||''}),geo=geoCtl(l,'k');
   const col=h('select',{class:'inp',id:'k_col'},opts.map(o=>h('option',{value:o.value,selected:o.value===l.funnel+'|'+l.column},o.label)));
   const tagIn=h('input',{class:'inp',id:'k_tags',placeholder:'Escribe una y pulsa Enter',list:'k_taglist',style:'flex:1 1 120px;min-height:38px',onkeydown:e=>{if(e.key==='Enter'||e.key===','){e.preventDefault();addTag();}}}),tagList=h('div',{class:'tagbox'});
   const setTags=async t=>{if(await save(S.db.doc('leads/'+id).update({tags:t})))drawTags(t);};
@@ -877,12 +905,11 @@ function buildFicha(l){
   const rsel=h('select',{class:'inp',id:'k_rs'},[...S.replies].sort(byOrder).map(r=>h('option',{value:r.name},r.name))),at=h('input',{class:'inp',id:'k_at',type:'datetime-local'});
   let sure=false;
   body.replaceChildren(
-    h('div',{class:'two'},h('label',{for:'k_name'},'Nombre',name),h('label',{for:'k_phone'},'WhatsApp',phone),h('label',{for:'k_place'},'Ciudad y país',place)),
+    h('div',{class:'two'},h('label',{for:'k_name'},'Nombre',name),h('label',{for:'k_phone'},'WhatsApp',phone),geo.nodes),
     h('label',{for:'k_tags'},'Tags',tags),h('label',{for:'k_note'},'Nota interna',note),
     h('div',{class:'row',style:'justify-content:flex-end'},
-      !l.gid&&h('button',{class:'btn',onclick:()=>mergeDlg(id)},'Unir con otro chat'),
       h('button',{class:'btn dan',style:'margin-right:auto',onclick:async()=>{if(sure){if(await save(S.db.doc('leads/'+id).delete())){S.chatId=null;const cd=document.getElementById('convDlg');if(cd)cd.close();else drawChat();}}else{sure=true;toast('Pulsa Eliminar otra vez para confirmar.');}}},'Eliminar lead'),
-      h('button',{class:'btn pri',onclick:async()=>{if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:place.value.trim(),note:note.value})))toast('Ficha guardada.');}},'Guardar ficha')),
+      h('button',{class:'btn pri',onclick:async()=>{const g=geo.val();if(!g){toast('Elige el país de la lista.');return;}if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:g.place,country:g.country,city:g.city,note:note.value})))toast('Ficha guardada.');}},'Guardar ficha')),
     h('strong',{},'Mensajes programados'),h('div',{id:'k_sched',style:'display:flex;flex-direction:column;gap:8px'}),
     h('div',{class:'two'},h('label',{for:'k_rs'},'Respuesta rápida',rsel),h('label',{for:'k_at'},'Fecha y hora',at)),
     h('div',{class:'row'},h('button',{class:'btn',onclick:async()=>{const t=new Date(at.value).getTime();if(!rsel.value||!t){toast('Elige la respuesta y la fecha.');return;}const s=[...(cur().sched||[]),{id:uid(),reply:rsel.value,at:t,done:false}];if(await save(S.db.doc('leads/'+id).update({sched:s})))at.value='';}},'Programar mensaje')));
