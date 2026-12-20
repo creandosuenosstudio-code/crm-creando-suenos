@@ -196,10 +196,12 @@ header .header-right{margin-left:auto}
 function finSkin(html, me, gf) {
   const first = String(me.name || '').trim().split(/\s+/)[0], known = ['Juanpa', 'Valen', 'Jhonfer'].find(n => n.toLowerCase() === first.toLowerCase());
   const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<title>Finanzas · Vértice</title>';
-  const css2 = '<style>' + (gf ? 'header{display:none!important}main{padding-top:4px!important}' : 'header nav button:nth-child(4){display:none!important}') + '</style>';
+  const priv = me.perms.includes('gastosfijos');
+  const css2 = '<style>' + (gf ? 'header{display:none!important}main{padding-top:4px!important}' : 'header nav button:nth-child(4){display:none!important}' + (priv ? '' : 'header nav button:nth-child(1),header nav button:nth-child(3){display:none!important}#dashboard,#movimientos,#presupuesto{display:none!important}')) + '</style>';
   const js = '<script>(function(){var o=window.showSection;if(typeof o!=="function")return;' + (gf
     ? 'window.gfDesbloqueado=function(){return true};window.showSection=function(){return o("presupuesto")};var go=function(){try{o("presupuesto")}catch(e){}};go();window.addEventListener("load",go);var ov=document.querySelector(".loading-overlay");if(ov)new MutationObserver(go).observe(ov,{attributes:true});'
-    : 'window.showSection=function(id){if(id==="presupuesto")return;return o(id)};') + '})();</script>';
+    : priv ? 'window.showSection=function(id){if(id==="presupuesto")return;return o(id)};'
+      : 'window.showSection=function(id){if(id==="presupuesto"||id==="dashboard"||id==="movimientos")id="registro";return o(id)};var go=function(){try{var a=document.querySelector(".section.active");if(!a||a.id==="dashboard"||a.id==="movimientos"||a.id==="presupuesto")o("registro")}catch(e){}};go();window.addEventListener("load",go);var ov=document.querySelector(".loading-overlay");if(ov)new MutationObserver(go).observe(ov,{attributes:true});') + '})();</script>';
   let i = html.indexOf('</head>'); if (i < 0) return html; html = html.slice(0, i) + add + css2 + html.slice(i);
   i = html.lastIndexOf('</body>'); return i < 0 ? html + js : html.slice(0, i) + js + html.slice(i);
 }

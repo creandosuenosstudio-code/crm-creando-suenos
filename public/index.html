@@ -155,7 +155,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#tareas">Tareas</a>
       <a href="#calendario">Calendario</a>
       <a href="#finanzas">Finanzas</a>
-      <a href="#gastosfijos">Gastos Fijos</a>
+      <a href="#gastosfijos">Presupuestos</a>
       <a href="#whatsapp">WhatsApp por QR</a>
       <a href="#equipo">Equipo</a>
     </div>
@@ -302,8 +302,8 @@ const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.
   document.addEventListener('click',e=>{const d=e.target;if(d instanceof HTMLDialogElement&&d===down&&d.open&&out(d,e))d.close();down=null;},true);})();
 function viewFinanzas(gf){
   const id=gf?'gfFrame':'finFrame';if(document.getElementById(id))return;
-  const fr=h('iframe',{id,title:gf?'Gastos Fijos':'Finanzas',src:'/api/fin/app'+(gf?'?s=gf':''),style:'display:block;width:100%;height:calc(100vh - 92px);min-height:520px;border:0;background:transparent;color-scheme:dark'});
-  main.replaceChildren(h('h1',{style:'font-size:26px'},gf?'Gastos Fijos':'Finanzas'),fr);}
+  const fr=h('iframe',{id,title:gf?'Presupuestos':'Finanzas',src:'/api/fin/app'+(gf?'?s=gf':''),style:'display:block;width:100%;height:calc(100vh - 92px);min-height:520px;border:0;background:transparent;color-scheme:dark'});
+  main.replaceChildren(h('h1',{style:'font-size:26px'},gf?'Presupuestos':'Finanzas'),fr);}
 function calGrip(x,c,H,d1){
   const g=h('span',{class:'rz',title:'Arrastra para alargar o acortar','aria-hidden':'true'});let y0=0,h0=0,dur=0,box=null,lab=null;const q=15*6e4;
   const move=ev=>{const px=Math.max(H/4,h0+ev.clientY-y0);dur=Math.max(q,Math.round(px/H*36e5/q)*q);dur=Math.min(dur,d1-x.s);box.style.height=Math.max(18,dur/36e5*H-2)+'px';if(lab)lab.textContent=hm(x.s)+' a '+hm(x.s+dur);};
@@ -840,7 +840,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas'],['gastosfijos','Gastos Fijos']];
+const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas'],['gastosfijos','Presupuestos']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
