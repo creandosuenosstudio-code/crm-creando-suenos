@@ -289,7 +289,7 @@ function calGrip(x,c,H,d1){
   const up=async ev=>{g.releasePointerCapture(ev.pointerId);g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up);box.classList.remove('rzing');S.calDrag=false;S.calNoClick=true;setTimeout(()=>S.calNoClick=false,250);
     const st=new Date(x.e.start).getTime(),en=st+dur;if(en===new Date(x.e.end).getTime()){viewCalendario();return;}
     x.e.end=new Date(en).toISOString();
-    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:st,end:en});S.myEvAt=0;toast('Ahora termina a las '+hm(en)+'.'+(x.e.rec?' Solo cambió este día de la serie.':''));}catch(e){toast(e.message);}
+    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:st,end:en});S.myEvAt=0;toast('Nueva hora de fin: '+hm(en)+(x.e.rec?' · solo cambió este día de la serie':''));}catch(e){toast(e.message);}
     loadCal(true);};
   g.addEventListener('pointerdown',ev=>{if(ev.button)return;ev.preventDefault();ev.stopPropagation();box=g.parentElement;lab=box.querySelector('small');y0=ev.clientY;h0=box.getBoundingClientRect().height+2;dur=x.t-x.s;S.calDrag=true;box.classList.add('rzing');g.setPointerCapture(ev.pointerId);g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);});
   g.addEventListener('click',ev=>{ev.stopPropagation();ev.preventDefault();});
