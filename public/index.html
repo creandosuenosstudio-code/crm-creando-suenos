@@ -799,7 +799,7 @@ function chatPane(tall){
           h('button',{role:'menuitem',onclick:()=>{togglePlus(false);schedMsg();}},'Programar mensaje')),
         h('input',{type:'file',id:'c_img',accept:'image/*,video/*','aria-label':'Imagen o video para enviar',style:'display:none',onchange:sendFile}),h('input',{type:'file',id:'c_file','aria-label':'Archivo para enviar',style:'display:none',onchange:sendFile})),
       h('label',{for:'c_msg',style:'position:absolute;left:-9999px'},'Mensaje'),text,h('button',{class:'btn',id:'c_mic','aria-label':'Grabar nota de voz',onclick:toggleRec},'Grabar audio'),h('button',{class:'btn pri',onclick:sendChat},'Enviar')),
-      h('div',{id:'c_rec',class:'row',style:'display:none'},h('span',{id:'c_recT',class:'chip warn'},'Grabando 0:00'),h('button',{class:'btn dan',onclick:()=>stopRec(false)},'Cancelar'),h('span',{class:'mute small'},'Pulsa "Detener y enviar" cuando termines.'))),
+      h('div',{id:'c_rec',class:'row',style:'display:none;flex-wrap:nowrap;gap:8px;align-items:center'},h('span',{id:'c_recT',class:'chip warn',style:'flex:0 0 auto;white-space:nowrap','aria-live':'off'},'● 0:00'),h('canvas',{id:'c_recW',width:600,height:44,'aria-hidden':'true',style:'flex:1 1 120px;min-width:60px;height:44px;border-radius:10px;background:rgba(16,38,60,.8)'}),h('button',{class:'btn',id:'c_recP',style:'flex:0 0 auto',onclick:pauseRec},'Pausar'),h('button',{class:'btn dan',style:'flex:0 0 auto','aria-label':'Cancelar y borrar la grabación',onclick:()=>stopRec(false)},'Cancelar'),h('button',{class:'btn pri',style:'flex:0 0 auto',onclick:()=>stopRec(true)},'Enviar'))),
     h('aside',{id:'c_ficha','aria-label':'Ficha del lead',style:'flex:1 1 270px;max-width:360px;display:none;border:1px solid var(--line);border-radius:16px;background:rgba(12,28,46,.7);max-height:calc('+tall+' + 190px);overflow:auto'},
       h('div',{style:'padding:14px 16px;border-bottom:1px solid var(--line);font-weight:600;color:var(--acctx)'},'Ficha del lead'),
       h('div',{id:'c_fbody',style:'padding:16px;display:flex;flex-direction:column;gap:14px'})));
@@ -934,22 +934,30 @@ function mediaNode(m,lid){
 }
 let rec=null;
 async function toggleRec(){
-  if(rec){stopRec(true);return;}
+  if(rec)return;
   if(!S.chatId){toast('Elige primero un chat.');return;}
   if(!navigator.mediaDevices||!window.MediaRecorder){toast('Este navegador no permite grabar audio.');return;}
   let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e){toast('No hay permiso para usar el micrófono. Actívalo en el candado de la barra de direcciones.');return;}
   const type=['audio/ogg;codecs=opus','audio/webm;codecs=opus','audio/webm','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
-  const mr=new MediaRecorder(stream,type?{mimeType:type}:{}),chunks=[],lead=S.chatId,t0=Date.now();
+  const mr=new MediaRecorder(stream,type?{mimeType:type}:{}),chunks=[],lead=S.chatId;
+  let ac=null,an=null,buf=null;try{ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=512;ac.createMediaStreamSource(stream).connect(an);buf=new Uint8Array(an.fftSize);}catch(e){ac=null;an=null;}
   mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearInterval(rec.timer);const sendIt=rec.send;rec=null;paintRec();if(!sendIt||!chunks.length)return;
+  mr.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearTimeout(rec.timer);try{ac&&ac.close();}catch(e){}const sendIt=rec.send;rec=null;paintRec();if(!sendIt||!chunks.length)return;
     const blob=new Blob(chunks,{type:mr.mimeType||type||'audio/webm'});if(blob.size<800){toast('El audio quedó muy corto.');return;}
     toast('Enviando nota de voz…');const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(blob);});
     if(await save(api('/api/wa/audio',{id:lead,data}))){toast('Nota de voz enviada.');S.db.refresh();}};
-  rec={mr,send:false,timer:setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000),el=document.getElementById('c_recT');if(el)el.textContent='Grabando '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');if(s>=300)stopRec(true);},500)};
-  mr.start();paintRec();
+  rec={mr,send:false,paused:false,ms:0,last:Date.now(),levels:[],timer:0};
+  const tick=()=>{if(!rec||rec.mr!==mr)return;const now=Date.now();
+    if(!rec.paused){rec.ms+=now-rec.last;let lv=0;if(an){an.getByteTimeDomainData(buf);let s=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;s+=v*v;}lv=Math.min(1,Math.sqrt(s/buf.length)*4);}rec.levels.push(lv);if(rec.levels.length>400)rec.levels.shift();}
+    rec.last=now;drawRec();if(rec.ms>=300000){stopRec(true);return;}rec.timer=setTimeout(tick,70);};
+  mr.start();paintRec();tick();
 }
+function drawRec(){if(!rec)return;paintRec();const s=Math.floor(rec.ms/1000),el=document.getElementById('c_recT');if(el){el.textContent=(rec.paused?'❚❚ En pausa ':'● Grabando ')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');el.className='chip '+(rec.paused?'':'warn');}
+  const cv=document.getElementById('c_recW');if(!cv||!cv.getContext)return;const g=cv.getContext('2d');if(!g)return;const W=cv.width,H=cv.height,bw=4,gap=3,n=Math.floor(W/(bw+gap)),L=rec.levels.slice(-n);g.clearRect(0,0,W,H);g.fillStyle=rec.paused?'#5E7C99':'#22D3FF';
+  L.forEach((v,i)=>{const hh=Math.max(3,v*(H-6)),x=W-(L.length-i)*(bw+gap);g.fillRect(x,(H-hh)/2,bw,hh);});}
+function pauseRec(){if(!rec)return;try{if(rec.paused){rec.mr.resume();rec.paused=false;rec.last=Date.now();}else{rec.mr.pause();rec.paused=true;}}catch(e){}paintRec();drawRec();}
 function stopRec(sendIt){if(!rec)return;rec.send=sendIt;try{rec.mr.stop();}catch(e){rec=null;paintRec();}}
-function paintRec(){const b=document.getElementById('c_mic'),r=document.getElementById('c_rec');if(!b)return;b.textContent=rec?'Detener y enviar':'Grabar audio';b.className=rec?'btn pri':'btn';r.style.display=rec?'':'none';}
+function paintRec(){const b=document.getElementById('c_mic'),r=document.getElementById('c_rec');if(!b||!r)return;b.style.display=rec?'none':'';r.style.display=rec?'flex':'none';const p=document.getElementById('c_recP');if(p&&rec){p.textContent=rec.paused?'Reanudar':'Pausar';p.setAttribute('aria-pressed',String(!!rec.paused));}}
 
 /* ---------- recordatorios ---------- */
 function viewRules(){
@@ -998,7 +1006,8 @@ function viewWa(){
     ...(S.wa.length?S.wa.map(i=>h('div',{class:'item'},h('div',{style:'flex:1 1 240px;display:flex;flex-direction:column;gap:4px'},h('strong',{},i.name),h('span',{class:'mute small'},i.state==='open'?'+'+i.number+(i.profile?' · '+i.profile:''):'Sin número vinculado')),
       h('span',{class:'chip '+(i.state==='open'?'ok':'warn')},i.state==='open'?'Conectado':i.state==='connecting'?'Esperando QR':'Desconectado'),
       c.instance===i.name?h('span',{class:'chip ok'},'En uso por Vértice'):admin&&h('button',{class:'btn',onclick:()=>setCfg({instance:i.name})},'Usar en Vértice'),
-      admin&&i.state!=='open'&&h('button',{class:'btn pri',onclick:()=>showQr(i.name)},'Mostrar QR'))):[h('p',{class:'note'},'No hay conexiones todavía.')]),
+      admin&&i.state!=='open'&&h('button',{class:'btn pri',onclick:()=>showQr(i.name)},'Mostrar QR'),
+      admin&&c.instance!==i.name&&h('button',{class:'btn dan','aria-label':'Borrar la conexión '+i.name,onclick:async e=>{const b=e.currentTarget;if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=i.state==='open'?'Toca otra vez: se desvincula y se borra':'Toca otra vez para borrar';setTimeout(()=>{if(b.isConnected){b.dataset.sure='';b.textContent='Borrar';}},4000);return;}b.disabled=true;if(await save(api('/api/wa/delete',{name:i.name})))toast('Conexión "'+i.name+'" borrada.');loadWa();}},'Borrar'))):[h('p',{class:'note'},'No hay conexiones todavía.')]),
     h('h2',{style:'font-size:18px;margin-top:8px'},'Comportamiento'),
     sw('Crear un lead con cada chat nuevo','autoLead','Cada persona que escriba y no esté en Vértice entra sola a la columna elegida abajo. Déjalo apagado si el número conectado es personal.'),
     sw('Traer todos los grupos automáticamente','autoGroups','Cada grupo de WhatsApp donde alguien escriba entra solo como un lead más, en la columna elegida abajo, y de ahí lo mueves al embudo que quieras. Apagado, solo entran los grupos que agregues con "Agregar grupo".'),

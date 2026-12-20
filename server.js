@@ -565,6 +565,10 @@ http.createServer(async (req, res) => {
       }
       if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
       if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
+      if (p === '/api/wa/delete') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || ''); const it = (await instances()).find(i => i.name === name); if (!it) return send(res, 404, { error: 'Esa conexión ya no existe' });
+        if (settings().instance === name) return send(res, 400, { error: 'Esa conexión es la que usa Vértice. Elige primero otra con "Usar en Vértice".' });
+        if (it.state === 'open') { try { await evo('DELETE', '/instance/logout/' + encodeURIComponent(name)); } catch {} }
+        await evo('DELETE', '/instance/delete/' + encodeURIComponent(name)); return send(res, 200, { ok: true }); }
       if (p === '/api/wa/qr') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const r = await evo('GET', '/instance/connect/' + encodeURIComponent(String(b.name || ''))); return send(res, 200, { base64: r.base64 || '', code: r.pairingCode || '' }); }
       if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
