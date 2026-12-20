@@ -63,6 +63,7 @@ button{cursor:pointer}
 .calday.today{background:rgba(34,211,255,.05)}
 .calev{position:absolute;overflow:hidden;text-align:left;padding:2px 5px;border-radius:6px;border:0;border-left:3px solid;color:var(--text);font-size:11.5px;line-height:1.25;box-shadow:0 0 0 1px var(--bg)}
 .calev:hover,.calev:focus-visible{filter:brightness(1.25);z-index:2}
+.calev .rz{position:absolute;left:0;right:0;bottom:0;height:8px;cursor:ns-resize;touch-action:none}.calev:hover .rz::after,.calev.rzing .rz::after{content:'';position:absolute;left:50%;bottom:2px;width:22px;height:3px;margin-left:-11px;border-radius:2px;background:rgba(255,255,255,.8)}.calev.rzing{z-index:3;filter:brightness(1.35);box-shadow:0 0 0 2px var(--acc)}
 .calev small{display:block;color:var(--soft);font-size:10.5px}
 .dot{display:inline-block;width:12px;height:12px;border-radius:3px;flex:0 0 12px}
 #remBox{position:fixed;right:18px;bottom:18px;z-index:40;display:flex;flex-direction:column;gap:10px;width:min(360px,calc(100vw - 36px))}
@@ -279,6 +280,20 @@ function calEventDlg(e,c){
 }
 function myCal(){const cals=cfg().calendars||[],n=((S.me&&S.me.name)||'').toLowerCase().split(' ')[0];return (cals.find(c=>n&&c.name.toLowerCase().startsWith(n))||cals[0]||{}).id||'';}
 const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());},tLocal=t=>{const d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes());};
+(()=>{let down=null;const out=(d,e)=>{const r=d.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
+  document.addEventListener('mousedown',e=>{down=e.target instanceof HTMLDialogElement&&out(e.target,e)?e.target:null;},true);
+  document.addEventListener('click',e=>{const d=e.target;if(d instanceof HTMLDialogElement&&d===down&&d.open&&out(d,e))d.close();down=null;},true);})();
+function calGrip(x,c,H,d1){
+  const g=h('span',{class:'rz',title:'Arrastra para alargar o acortar','aria-hidden':'true'});let y0=0,h0=0,dur=0,box=null,lab=null;const q=15*6e4;
+  const move=ev=>{const px=Math.max(H/4,h0+ev.clientY-y0);dur=Math.max(q,Math.round(px/H*36e5/q)*q);dur=Math.min(dur,d1-x.s);box.style.height=Math.max(18,dur/36e5*H-2)+'px';if(lab)lab.textContent=hm(x.s)+' a '+hm(x.s+dur);};
+  const up=async ev=>{g.releasePointerCapture(ev.pointerId);g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up);box.classList.remove('rzing');S.calDrag=false;S.calNoClick=true;setTimeout(()=>S.calNoClick=false,250);
+    const st=new Date(x.e.start).getTime(),en=st+dur;if(en===new Date(x.e.end).getTime()){viewCalendario();return;}
+    x.e.end=new Date(en).toISOString();
+    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:st,end:en});S.myEvAt=0;toast('Ahora termina a las '+hm(en)+'.'+(x.e.rec?' Solo cambió este día de la serie.':''));}catch(e){toast(e.message);}
+    loadCal(true);};
+  g.addEventListener('pointerdown',ev=>{if(ev.button)return;ev.preventDefault();ev.stopPropagation();box=g.parentElement;lab=box.querySelector('small');y0=ev.clientY;h0=box.getBoundingClientRect().height+2;dur=x.t-x.s;S.calDrag=true;box.classList.add('rzing');g.setPointerCapture(ev.pointerId);g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);});
+  g.addEventListener('click',ev=>{ev.stopPropagation();ev.preventDefault();});
+  return g;}
 function calEdit(e,c){
   const st=e.allDay?new Date(e.start+'T09:00').getTime():new Date(e.start).getTime(),en=e.allDay?st+36e5:new Date(e.end).getTime();let armed=false;
   const fields=[{key:'title',label:'Título',required:true,value:e.title==='(Sin título)'?'':e.title},{key:'date',label:'Fecha',type:'date',required:true,value:e.allDay?e.start:dLocal(st)},{key:'from',label:'Hora de inicio',type:'time',value:tLocal(st)},{key:'to',label:'Hora de fin',type:'time',value:tLocal(en)},{key:'allDay',label:'Todo el día (ignora las horas)',type:'check',value:e.allDay},{key:'where',label:'Lugar o enlace (opcional)',value:e.where||''}];
@@ -325,6 +340,7 @@ function calSetup(){
   d.addEventListener('close',()=>{d.remove();render();loadCal(true);});document.body.append(d);d.showModal();draw();
 }
 function viewCalendario(){
+  if(S.calDrag)return;
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const admin=S.me.role==='admin',cals=cfg().calendars||[],ready=(S.cal||{}).ready,r=calRange(),off=calOff(),D=S.calData&&S.calData.key===r.from+'|'+r.to?S.calData:{events:[],errors:{},loading:true};
   const move=n=>{const a=new Date(S.calAt||Date.now());a.setDate(a.getDate()+n*(S.calMode==='day'?1:7));S.calAt=a.getTime();viewCalendario();};
@@ -347,7 +363,7 @@ function viewCalendario(){
       const list=evs.filter(e=>!e.allDay).map(e=>({e,s:Math.max(new Date(e.start).getTime(),d0),t:Math.min(new Date(e.end).getTime(),d1)})).filter(x=>x.t>x.s).sort((a,b)=>a.s-b.s||b.t-a.t);
       const lanes=[];for(const x of list){let i=lanes.findIndex(t=>t<=x.s);if(i<0){i=lanes.length;lanes.push(0);}lanes[i]=x.t;x.lane=i;}const w=100/Math.max(1,lanes.length);
       return h('div',{class:'calday'+(dy.getTime()===today.getTime()?' today':''),title:'Clic en un espacio vacío para crear un evento',onclick:e=>{if(e.target!==e.currentTarget)return;const y=e.clientY-e.currentTarget.getBoundingClientRect().top;calNew(d0+Math.floor(y/H*2)/2*36e5);},style:'cursor:cell;height:'+(H1-H0)*H+'px;background-image:repeating-linear-gradient(180deg,transparent 0,transparent '+(H-1)+'px,rgba(24,54,90,.7) '+(H-1)+'px,rgba(24,54,90,.7) '+H+'px)'},
-        list.map(x=>{const c=byId[x.e.cal];return h('button',{class:'calev',style:'top:'+((x.s-d0)/36e5*H)+'px;height:'+Math.max(18,(x.t-x.s)/36e5*H-2)+'px;left:calc('+(x.lane*w)+'% + 1px);width:calc('+w+'% - 3px);border-color:'+c.color+';background:'+c.color+'33',title:x.e.title+' · '+c.name+' · '+hm(x.e.start)+' a '+hm(x.e.end),onclick:()=>calEventDlg(x.e,c)},x.e.title,h('small',{},hm(x.e.start)+' · '+c.name));}));}));
+        list.map(x=>{const c=byId[x.e.cal];return h('button',{class:'calev',style:'top:'+((x.s-d0)/36e5*H)+'px;height:'+Math.max(18,(x.t-x.s)/36e5*H-2)+'px;left:calc('+(x.lane*w)+'% + 1px);width:calc('+w+'% - 3px);border-color:'+c.color+';background:'+c.color+'33',title:x.e.title+' · '+c.name+' · '+hm(x.e.start)+' a '+hm(x.e.end),onclick:ev=>{if(S.calNoClick){ev.preventDefault();return;}calEventDlg(x.e,c);}},x.e.title,h('small',{},hm(x.e.start)+' · '+c.name),new Date(x.e.start).getTime()>=d0&&calGrip(x,c,H,d1));}));}));
   const old=document.getElementById('calScroll'),sy=old?old.scrollTop:(8-H0)*H,sx=old?old.scrollLeft:0;
   const wrap=h('div',{id:'calScroll',style:'overflow:auto;max-height:calc(100vh - 230px);border:1px solid var(--line);border-radius:14px;background:var(--side)'},h('div',{style:'min-width:'+(52+r.days*(r.days>1?104:200))+'px'},h('div',{style:'position:sticky;top:0;z-index:3;background:var(--side)'},top),body));
   main.replaceChildren(head,h('div',{class:'row',style:'justify-content:space-between'},h('strong',{style:'text-transform:capitalize'},label),D.err&&h('span',{class:'chip warn'},D.err),!D.loading&&!D.err&&h('span',{class:'mute small'},evs.length+(evs.length===1?' evento':' eventos'))),legend,wrap);
