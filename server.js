@@ -250,7 +250,7 @@ setInterval(() => { try { const d = new Date(Date.now() + BOG), r = weekRange();
 const RES_DEF = [{ id: 'r1', name: 'Song Mission', url: 'https://songmission.com', desc: 'Nuestra app para artistas cristianos.' }, { id: 'r2', name: 'Agenda de ventas', url: 'https://creandosuenosstudio.com/', desc: 'Agenda de las llamadas grupales.' }, { id: 'r3', name: 'Agenda Juanpa', url: 'https://creandosuenosstudio.com/index-juanpa.html', desc: 'Sesiones 1 a 1 con Juanpa.' }, { id: 'r4', name: 'Agenda Catalina', url: 'https://creandosuenosstudio.com/onboarding-catalina.html', desc: 'Onboarding con Catalina.' }];
 try { const st = getDoc('settings', 'main'); if (st && !Array.isArray(st.resources)) { st.resources = RES_DEF; setDoc('settings', 'main', st); } } catch {}
 const RESDIR = path.join(DATA, 'res'); try { fs.mkdirSync(RESDIR, { recursive: true }); } catch {}
-const dns = require('dns').promises, resBusy = new Map();
+const dns = require('dns').promises, resBusy = new Map(), zlib = require('zlib'), GEO = {};
 const privIp = ip => /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) || /^(::1|fc|fd|fe80|::ffff:)/i.test(ip);
 async function safeUrl(u) { const x = new URL(u); if (x.protocol !== 'https:' && !process.env.RES_TEST) throw new Error('solo https'); if (process.env.RES_TEST) return x; if (/^[\d.]+$|:/.test(x.hostname) || /(^|\.)(localhost|local|internal|lan)$/i.test(x.hostname)) throw new Error('host no permitido'); const a = await dns.lookup(x.hostname, { all: true }); if (!a.length || a.some(r => privIp(r.address))) throw new Error('host no permitido'); return x; }
 async function resThumb(r) {
@@ -563,6 +563,7 @@ http.createServer(async (req, res) => {
         try { await instances(); } catch (e) { return send(res, 400, { error: e.message }); }
         return send(res, 200, { ok: true });
       }
+      if (p === '/api/geo/cities') { const c = String(b.c || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) return send(res, 400, { error: 'País inválido' }); if (!GEO.d) { try { GEO.d = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'seed', 'cities.json.gz'))).toString('utf8')); } catch { GEO.d = {}; } } return send(res, 200, { cities: GEO.d[c] || [] }); }
       if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
       if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
       if (p === '/api/wa/delete') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || ''); const it = (await instances()).find(i => i.name === name); if (!it) return send(res, 404, { error: 'Esa conexión ya no existe' });

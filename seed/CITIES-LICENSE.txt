@@ -1,0 +1,1 @@
+seed/cities.json.gz: nombres de ciudades derivados de GeoNames (https://www.geonames.org), via el paquete cities.json. Licencia Creative Commons Attribution 4.0 (CC BY 4.0).
