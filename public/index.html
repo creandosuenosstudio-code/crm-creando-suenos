@@ -550,7 +550,7 @@ function viewWa(){
     S.waErr&&h('p',{class:'note',style:'margin:0;color:var(--warn)'},'No se pudo consultar WhatsApp: '+S.waErr),
     ...(S.wa.length?S.wa.map(i=>h('div',{class:'item'},h('div',{style:'flex:1 1 240px;display:flex;flex-direction:column;gap:4px'},h('strong',{},i.name),h('span',{class:'mute small'},i.state==='open'?'+'+i.number+(i.profile?' · '+i.profile:''):'Sin número vinculado')),
       h('span',{class:'chip '+(i.state==='open'?'ok':'warn')},i.state==='open'?'Conectado':i.state==='connecting'?'Esperando QR':'Desconectado'),
-      c.instance===i.name?h('span',{class:'chip ok'},'En uso por Vértice'):admin&&h('button',{class:'btn',onclick:()=>setCfg({instance:i.name})},'Usar en el CRM'),
+      c.instance===i.name?h('span',{class:'chip ok'},'En uso por Vértice'):admin&&h('button',{class:'btn',onclick:()=>setCfg({instance:i.name})},'Usar en Vértice'),
       admin&&i.state!=='open'&&h('button',{class:'btn pri',onclick:()=>showQr(i.name)},'Mostrar QR'))):[h('p',{class:'note'},'No hay conexiones todavía.')]),
     h('h2',{style:'font-size:18px;margin-top:8px'},'Comportamiento'),
     sw('Crear un lead con cada chat nuevo','autoLead','Cada persona que escriba y no esté en Vértice entra sola a la columna elegida abajo. Déjalo apagado si el número conectado es personal.'),
