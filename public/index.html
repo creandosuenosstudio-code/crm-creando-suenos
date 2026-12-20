@@ -428,8 +428,8 @@ function ava(l,big){const nm=String(l.name||'').replace(/[^\p{L}\p{N} ]/gu,' ').
   if(l.pic){const im=document.createElement('img');im.alt='';im.onerror=()=>im.remove();im.src='/api/pic/'+encodeURIComponent(l.id)+'?v='+l.pic;box.appendChild(im);}
   return box;}
 function ubub(l){return l.unread>0?h('span',{class:'ub'+(l.um?' dot':''),title:l.um?'Marcado como no leído':l.unread+' sin leer','aria-label':l.um?'Marcado como no leído':l.unread+' mensajes sin leer'},l.um?'':(l.unread>99?'99+':l.unread)):null;}
-function picView(l){const d=h('dialog',{'aria-label':'Foto de perfil',style:'width:auto;max-width:94vw;background:#000;overflow:hidden',onclick:()=>d.close()},
-    h('img',{src:'/api/pic/'+encodeURIComponent(l.id)+'?v='+l.pic,alt:'Foto de perfil de '+(l.name||'contacto'),style:'display:block;max-width:min(560px,94vw);max-height:80vh;width:auto;height:auto;min-width:min(320px,90vw)'}),
+function picView(l){const d=h('dialog',{'aria-label':'Foto de perfil',style:'width:fit-content;max-width:94vw;background:#000;overflow:hidden',onclick:()=>d.close()},
+    h('img',{src:'/api/pic/'+encodeURIComponent(l.id)+'?v='+l.pic,alt:'Foto de perfil de '+(l.name||'contacto'),style:'display:block;width:min(560px,90vw,78vh);height:auto'}),
     h('div',{style:'padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;color:#fff'},h('strong',{},l.name||l.phone||''),h('button',{class:'btn',style:'min-height:34px',onclick:()=>d.close()},'Cerrar')));
   d.addEventListener('close',()=>d.remove());document.body.appendChild(d);d.showModal();}
 function stEmoji(l){const s=STATUS.find(x=>x[0]===(l.status||''));return (l.gid?'👥 ':'')+(s&&s[2]?s[2]+' ':'');}
