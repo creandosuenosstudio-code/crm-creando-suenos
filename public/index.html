@@ -127,6 +127,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
 const VIEWS=['resumen','chat','embudos','tareas','whatsapp','equipo'];
 const main=document.getElementById('main');
+{const rc=Element.prototype.replaceChildren;Element.prototype.replaceChildren=function(...k){return rc.apply(this,k.flat(9).filter(c=>c!=null&&c!==false&&c!==''&&c!==0));};}
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
 function toast(t){const el=document.getElementById('toast');el.textContent=t;clearTimeout(toast.t);toast.t=setTimeout(()=>el.textContent='',3500);}
 function when(ts){if(!ts)return'';try{return new Date(ts).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});}catch(e){return'';}}
