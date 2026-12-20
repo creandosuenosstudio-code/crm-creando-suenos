@@ -167,8 +167,29 @@ function onHook(body) {
     if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
     addLog(hit.id, hit.data, entry);
     if (newGroup) nameGroup(hit.id, jid);
+    if (picDue(hit.data)) fetchPic(hit.id);
   }
 }
+/* fotos de perfil de WhatsApp */
+const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
+const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
+async function fetchPic(id) {
+  if (picBusy.has(id)) return; picBusy.add(id); let ok = false;
+  try {
+    const inst = settings().instance, l0 = getDoc('leads', id), num = target(l0); if (!inst || !num) return;
+    const r = await evo('POST', '/chat/fetchProfilePictureUrl/' + encodeURIComponent(inst), { number: num });
+    const u = String((r && (r.profilePictureUrl || r.profilePicUrl)) || '');
+    if (u) { const url = new URL(u); if ((url.protocol === 'https:' || process.env.PIC_HOST) && (url.hostname === PIC_HOST || url.hostname.endsWith('.' + PIC_HOST))) {
+      const im = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
+      if (im.ok && /^image\/(jpeg|png|webp)/.test(im.headers.get('content-type') || '')) { const buf = Buffer.from(await im.arrayBuffer()); if (buf.length > 100 && buf.length < 3e6) { fs.writeFileSync(path.join(PICS, id + '.img'), buf); fs.writeFileSync(path.join(PICS, id + '.type'), (im.headers.get('content-type') || 'image/jpeg').split(';')[0]); ok = true; } }
+    } }
+  } catch {} finally {
+    picBusy.delete(id); const l = getDoc('leads', id);
+    if (l) { const had = l.pic; l.picAt = Date.now(); if (ok) l.pic = l.picAt; if (ok || !had) setDoc('leads', id, l); else { l.pic = had; setDoc('leads', id, l); } }
+  }
+}
+const picDue = l => !l.picAt || Date.now() - l.picAt > 24 * 3600e3;
+setTimeout(async () => { try { for (const l of all('leads')) { if (!picDue(l.data) || !target(l.data)) continue; await fetchPic(l.id); await new Promise(r => setTimeout(r, 1500)); } } catch {} }, 8000);
 /* mensajes programados */
 let busy = false;
 setInterval(async () => {
@@ -229,6 +250,12 @@ http.createServer(async (req, res) => {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin && !me.perms.includes('tareas')) data.boards = []; if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
         return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
+      }
+      if (req.method === 'GET' && p.startsWith('/api/pic/')) {
+        const id = path.basename(p), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id), f = path.join(PICS, id + '.img');
+        if (!l || !fOk(me, l.funnel) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+        let type = 'image/jpeg'; try { type = fs.readFileSync(path.join(PICS, id + '.type'), 'utf8'); } catch {}
+        res.writeHead(200, { 'content-type': /^image\/(jpeg|png|webp)$/.test(type) ? type : 'image/jpeg', 'cache-control': 'private, max-age=604800', 'x-content-type-options': 'nosniff' }); return fs.createReadStream(f).pipe(res);
       }
       if (req.method === 'GET' && p.startsWith('/api/media/')) {
         const name = path.basename(p); const f = path.join(MEDIA, name); if (!/^[a-f0-9]{20}\.\w+$/.test(name) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
