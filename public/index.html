@@ -155,7 +155,6 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#tareas">Tareas</a>
       <a href="#calendario">Calendario</a>
       <a href="#finanzas">Finanzas</a>
-      <a href="#gastosfijos">Presupuestos</a>
       <a href="#whatsapp">WhatsApp por QR</a>
       <a href="#equipo">Equipo</a>
     </div>
@@ -166,7 +165,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['resumen','chat','embudos','tareas','calendario','finanzas','gastosfijos','whatsapp','equipo'];
+const VIEWS=['resumen','chat','embudos','tareas','calendario','finanzas','whatsapp','equipo'];
 const main=document.getElementById('main');
 {const rc=Element.prototype.replaceChildren;Element.prototype.replaceChildren=function(...k){return rc.apply(this,k.flat(9).filter(c=>c!=null&&c!==false&&c!==''&&c!==0));};}
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
@@ -300,10 +299,12 @@ const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.
 (()=>{let down=null;const out=(d,e)=>{const r=d.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
   document.addEventListener('mousedown',e=>{down=e.target instanceof HTMLDialogElement&&out(e.target,e)?e.target:null;},true);
   document.addEventListener('click',e=>{const d=e.target;if(d instanceof HTMLDialogElement&&d===down&&d.open&&out(d,e))d.close();down=null;},true);})();
-function viewFinanzas(gf){
-  const id=gf?'gfFrame':'finFrame';if(document.getElementById(id))return;
-  const fr=h('iframe',{id,title:gf?'Presupuestos':'Finanzas',src:'/api/fin/app'+(gf?'?s=gf':''),style:'display:block;width:100%;height:calc(100vh - 92px);min-height:520px;border:0;background:transparent;color-scheme:dark'});
-  main.replaceChildren(h('h1',{style:'font-size:26px'},gf?'Presupuestos':'Finanzas'),fr);}
+function viewFinanzas(){
+  const sig=((S.me&&S.me.fin)||[]).join(','),old=document.getElementById('finFrame');if(old&&old.dataset.sig===sig)return;
+  if(!sig){main.replaceChildren(h('h1',{style:'font-size:26px'},'Finanzas'),h('p',{class:'note'},'Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.'));return;}
+  const fr=h('iframe',{id:'finFrame','data-sig':sig,title:'Finanzas',src:'/api/fin/app',style:'display:block;width:100%;height:calc(100vh - 92px);min-height:520px;border:0;background:transparent;color-scheme:dark'});
+  main.replaceChildren(h('h1',{style:'font-size:26px'},'Finanzas'),fr);}
+const FINP=[['dashboard','Dashboard'],['registro','Registrar Transacción'],['movimientos','Movimientos'],['presupuesto','Presupuestos'],['clientes','Artistas'],['reportes','Reportes']];
 function calGrip(x,c,H,d1){
   const g=h('span',{class:'rz',title:'Arrastra para alargar o acortar','aria-hidden':'true'});let y0=0,h0=0,dur=0,box=null,lab=null;const q=15*6e4;
   const move=ev=>{const px=Math.max(H/4,h0+ev.clientY-y0);dur=Math.max(q,Math.round(px/H*36e5/q)*q);dur=Math.min(dur,d1-x.s);box.style.height=Math.max(18,dur/36e5*H-2)+'px';if(lab)lab.textContent=hm(x.s)+' a '+hm(x.s+dur);};
@@ -831,6 +832,9 @@ function viewTeam(){
         admin&&h('fieldset',{style:'flex:2 1 320px;border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px',disabled:main_||isAdm},h('legend',{class:'small mute',style:'padding:0 0 4px'},main_?'Usuario principal: entra a todo':isAdm?'Administrador: entra a todo':'Puede entrar a'),
           SECS.map(x=>h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:400'},h('input',{type:'checkbox',checked:isAdm||perms.includes(x[0]),style:'width:18px;height:18px',onchange:e=>setP(e.target.checked?[...perms,x[0]]:perms.filter(y=>y!==x[0]),false)}),x[1]))),
         admin&&h('div',{style:'flex:1 1 100%;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:flex-end;padding-top:8px;border-top:1px solid var(--line)'},
+          !isAdm&&perms.includes('finanzas')&&(()=>{const cur=u.fin||[],names=FINP.filter(x=>cur.includes(x[0])).map(x=>x[1]),key='fin_'+u.email;S.finOpen=S.finOpen||{};
+            return h('details',{class:'checks',style:'flex:1 1 100%',open:S.finOpen[key]!==false&&(!cur.length||S.finOpen[key]),ontoggle:e=>{S.finOpen[key]=e.target.open;}},h('summary',{},'Partes de Finanzas que puede ver',h('span',{class:'mute',style:'font-weight:500'},' · '+(names.length?names.join(', '):'ninguna todavía: elige abajo'))),
+              h('div',{class:'cklist'},FINP.map(x=>h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:8px;min-height:34px;font-weight:500'},h('input',{type:'checkbox',checked:cur.includes(x[0]),style:'width:20px;height:20px;flex:0 0 20px',onchange:e=>{S.finOpen[key]=true;save(api('/api/users',{op:'fin',email:u.email,fin:e.target.checked?[...cur,x[0]]:cur.filter(y=>y!==x[0])})).then(()=>S.db.refresh());}}),x[1]))));})(),
           !isAdm&&perms.includes('embudos')&&h('fieldset',{style:'border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px;flex:2 1 300px'},h('legend',{class:'small mute',style:'padding:0 0 4px'},'Embudos que puede ver'),
             allF.map(f=>{const on=!u.funnels||u.funnels.includes(f.id);return h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:400'},h('input',{type:'checkbox',checked:on,style:'width:18px;height:18px',onchange:e=>{const cur=u.funnels?[...u.funnels]:allF.map(x=>x.id),nx=e.target.checked?[...new Set([...cur,f.id])]:cur.filter(x=>x!==f.id);save(api('/api/users',{op:'funnels',email:u.email,funnels:allF.every(x=>nx.includes(x.id))?null:nx})).then(()=>S.db.refresh());}}),f.name);})),
           (cfg().calendars||[]).length>0&&h('label',{for:'cal_'+u.email,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 220px'},'Su calendario (para avisos y resumen)',h('select',{class:'inp',id:'cal_'+u.email,style:'min-height:38px;padding:6px 10px',onchange:e=>save(api('/api/users',{op:'cal',email:u.email,cal:e.target.value})).then(()=>S.db.refresh())},[h('option',{value:'none',selected:!u.cal},'Ninguno'),...(cfg().calendars||[]).map(c=>h('option',{value:c.id,selected:u.cal===c.id},c.name))]))),
@@ -840,7 +844,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas'],['gastosfijos','Presupuestos']];
+const SECS=[['resumen','Resumen'],['embudos','Embudos'],['chat','Chat'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
@@ -865,7 +869,7 @@ function makeDb(){
 /* ---------- arranque ---------- */
 function render(){
   paintNav();if(S.me&&!can(S.view)){route();}
-  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas','calendario','finanzas','gastosfijos'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
+  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas','calendario','finanzas'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
   document.querySelectorAll('#nav a').forEach(a=>a.getAttribute('href')==='#'+S.view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   if(document.getElementById('convDlg')){drawBoard();drawChat();return;}
   if(document.querySelector('dialog[open]:not(#leadDlg)'))return;
@@ -875,10 +879,10 @@ function render(){
   if((act==='q'||/^fl_/.test(act||''))&&S.view==='embudos'){drawBoard();return;}
   {const ae=document.activeElement;if(S.view==='tareas'&&ae&&ae.tagName==='INPUT'&&ae.closest('#tboard')&&document.getElementById('tboard'))return;}
   if(act==='autoCol'||/^cal_/.test(act||''))return;
-  ({finanzas:()=>viewFinanzas(false),gastosfijos:()=>viewFinanzas(true),resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
+  ({finanzas:viewFinanzas,resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
 function can(v){return !S.me||(S.me.perms||[]).includes(v);}
-function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','tareas','calendario','resumen','finanzas','gastosfijos'].find(can)||'embudos');}
+function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','chat','tareas','calendario','resumen','finanzas'].find(can)||'embudos');}
 function paintNav(){document.querySelectorAll('#nav a').forEach(a=>{a.style.display=can(a.getAttribute('href').slice(1))?'':'none';});}
 addEventListener('hashchange',()=>{route();render();if(S.view==='whatsapp')loadWa();});
 document.getElementById('out').addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});location.reload();});

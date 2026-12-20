@@ -74,24 +74,27 @@ if (!meta('seeded')) {
   run('INSERT INTO meta VALUES(?,?)', 'seeded', '1');
 }
 try { run('ALTER TABLE users ADD COLUMN perms TEXT'); } catch {}
+try { run('ALTER TABLE users ADD COLUMN fin TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
-const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'gastosfijos'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
+const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const settings = () => getDoc('settings', 'main') || {};
 
 /* ---------- acceso ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+const FIN_PARTS = ['dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes'];
+const finOf = u => { if (u.role === 'admin') return [...FIN_PARTS]; try { const a = JSON.parse(u.fin); return Array.isArray(a) ? FIN_PARTS.filter(x => a.includes(x)) : []; } catch { return []; } };
 const funnelsOf = u => { if (u.role === 'admin') return null; try { const a = JSON.parse(u.funnels); return Array.isArray(a) ? a.map(String) : null; } catch { return null; } };
 const calOf = u => { const cals = (getDoc('settings', 'main') || {}).calendars || []; if (u.cal === 'none') return ''; if (u.cal && cals.some(c => c.id === u.cal)) return u.cal; const n = String(u.name || '').trim().toLowerCase().split(/\s+/)[0]; const m = n && cals.find(c => String(c.name || '').toLowerCase().split(/\s+/)[0] === n); return m ? m.id : ''; };
 const fOk = (me, fid) => !me.funnels || me.funnels.includes(String(fid));
 function userOf(req) {
   const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
   const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
-  const u = q('SELECT email,name,role,perms,cal,funnels FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
+  const u = q('SELECT email,name,role,perms,cal,funnels,fin FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
 }
 const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
@@ -193,16 +196,14 @@ header .header-right{margin-left:auto}
 ::-webkit-scrollbar-corner{background:transparent}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#18365A;border-radius:6px}::-webkit-scrollbar-track{background:transparent}
 `;
-function finSkin(html, me, gf) {
+function finSkin(html, me) {
   const first = String(me.name || '').trim().split(/\s+/)[0], known = ['Juanpa', 'Valen', 'Jhonfer'].find(n => n.toLowerCase() === first.toLowerCase());
-  const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<title>Finanzas · Vértice</title>';
-  const priv = me.perms.includes('gastosfijos');
-  const css2 = '<style>' + (gf ? 'header{display:none!important}main{padding-top:4px!important}' : 'header nav button:nth-child(4){display:none!important}' + (priv ? '' : 'header nav button:nth-child(1),header nav button:nth-child(3){display:none!important}#dashboard,#movimientos,#presupuesto{display:none!important}')) + '</style>';
-  const js = '<script>(function(){var o=window.showSection;if(typeof o!=="function")return;' + (gf
-    ? 'window.gfDesbloqueado=function(){return true};window.showSection=function(){return o("presupuesto")};var go=function(){try{o("presupuesto")}catch(e){}};go();window.addEventListener("load",go);var ov=document.querySelector(".loading-overlay");if(ov)new MutationObserver(go).observe(ov,{attributes:true});'
-    : priv ? 'window.showSection=function(id){if(id==="presupuesto")return;return o(id)};'
-      : 'window.showSection=function(id){if(id==="presupuesto"||id==="dashboard"||id==="movimientos")id="registro";return o(id)};var go=function(){try{var a=document.querySelector(".section.active");if(!a||a.id==="dashboard"||a.id==="movimientos"||a.id==="presupuesto")o("registro")}catch(e){}};go();window.addEventListener("load",go);var ov=document.querySelector(".loading-overlay");if(ov)new MutationObserver(go).observe(ov,{attributes:true});') + '})();</script>';
-  let i = html.indexOf('</head>'); if (i < 0) return html; html = html.slice(0, i) + add + css2 + html.slice(i);
+  const ok = me.fin, no = FIN_PARTS.filter(x => !ok.includes(x)), home = ok[0];
+  const hide = no.map(x => 'header nav button:nth-child(' + (FIN_PARTS.indexOf(x) + 1) + '),#' + x).join(',');
+  const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + (hide ? hide + '{display:none!important}' : '') + (ok.length < 2 ? 'header nav{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<title>Finanzas · Vértice</title>';
+  const js = '<script>(function(){var o=window.showSection;if(typeof o!=="function")return;var ok=' + JSON.stringify(ok) + ',home=' + JSON.stringify(home) + ';' + (ok.includes('presupuesto') ? 'window.gfDesbloqueado=function(){return true};' : '')
+    + 'window.showSection=function(id){return o(ok.indexOf(id)<0?home:id)};var go=function(){try{var a=document.querySelector(".section.active");if(!a||ok.indexOf(a.id)<0)o(home)}catch(e){}};go();window.addEventListener("load",go);var ov=document.querySelector(".loading-overlay");if(ov)new MutationObserver(go).observe(ov,{attributes:true});})();</script>';
+  let i = html.indexOf('</head>'); if (i < 0) return html; html = html.slice(0, i) + add + html.slice(i);
   i = html.lastIndexOf('</body>'); return i < 0 ? html + js : html.slice(0, i) + js + html.slice(i);
 }
 /* fotos de perfil de WhatsApp */
@@ -284,13 +285,12 @@ http.createServer(async (req, res) => {
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin && !me.perms.includes('tareas')) data.boards = []; if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
-        return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
+        return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,fin,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined, fin: admin ? finOf(u) : undefined })) });
       }
       if (req.method === 'GET' && p === '/api/fin/app') {
-        const gf = /[?&]s=gf(&|$)/.test(req.url);
-        if (!me.perms.includes(gf ? 'gastosfijos' : 'finanzas')) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No tienes acceso a esta sección.</p>'); }
+        if (!me.perms.includes('finanzas') || !me.fin.length) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#C3D8EA">Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.</p>'); }
         if (!finCache.html || Date.now() - finCache.at > 60000) { try { const r = await fetch(FIN_URL, { signal: AbortSignal.timeout(15000), redirect: 'error' }); if (!r.ok) throw new Error('GitHub respondió ' + r.status); const t = await r.text(); if (t.length < 1000 || t.length > 5e6) throw new Error('archivo inesperado'); finCache = { html: t, at: Date.now() }; } catch (e) { if (!finCache.html) { res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No se pudo cargar Finanzas (' + String(e.message).replace(/[<>&]/g, '') + '). Intenta de nuevo en un momento.</p>'); } } }
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finCache.html, me, gf));
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finCache.html, me));
       }
       if (req.method === 'GET' && p.startsWith('/api/pic/')) {
         const id = path.basename(p), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id), f = path.join(PICS, id + '.img');
@@ -332,6 +332,7 @@ http.createServer(async (req, res) => {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
         const email = String(b.email || '').trim().toLowerCase();
         if (b.op === 'name') { const nm = String(b.name || '').trim().slice(0, 60); if (!nm) return send(res, 400, { error: 'Escribe el nombre' }); run('UPDATE users SET name=? WHERE email=?', nm, email); }
+        else if (b.op === 'fin') { if (email === ADMIN) return send(res, 400, { error: 'El usuario principal ve todo' }); run('UPDATE users SET fin=? WHERE email=?', JSON.stringify(FIN_PARTS.filter(x => Array.isArray(b.fin) && b.fin.includes(x))), email); }
         else if (b.op === 'funnels') { if (email === ADMIN) return send(res, 400, { error: 'El usuario principal ve todos los embudos' }); run('UPDATE users SET funnels=? WHERE email=?', Array.isArray(b.funnels) ? JSON.stringify(b.funnels.map(String).slice(0, 50)) : null, email); }
         else if (b.op === 'cal') { run('UPDATE users SET cal=? WHERE email=?', String(b.cal || '').slice(0, 200) || null, email); }
         else if (b.op === 'perms') { if (email === me.email || email === ADMIN) return send(res, 400, { error: 'El acceso del usuario principal no se puede cambiar' }); if (!q('SELECT 1 FROM users WHERE email=?', email)[0]) return send(res, 404, { error: 'No existe' }); run('UPDATE users SET perms=?,role=? WHERE email=?', JSON.stringify((Array.isArray(b.perms) ? b.perms : []).filter(x => SECTIONS.includes(x))), b.admin ? 'admin' : 'seller', email); }
