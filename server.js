@@ -171,6 +171,29 @@ function onHook(body) {
   }
 }
 const FIN_URL = process.env.FIN_URL || 'https://creandosuenosstudio-code.github.io/finanzas/finanzas_CS_compartida.html'; let finCache = { html: '', at: 0 };
+const FIN_CSS = `
+:root{color-scheme:dark;--bg:#040A13;--surface:#0C1C2E;--surface2:#10263C;--border:#18365A;--accent:#1E86D6;--accent2:#22D3FF;--text:#EAF3FB;--muted:#93AEC6;--card-radius:14px}
+html{background:#040A13}
+body{background:transparent!important}
+header{background:none!important;border-bottom:0!important;padding:0 0 4px!important;gap:12px;flex-wrap:wrap}
+header .logo{display:none!important}
+header nav{flex-wrap:wrap;gap:8px!important}
+header nav button{min-height:40px;padding:0 16px!important;border-radius:22px!important;border:1px solid #1D4468!important;background:#0C1C2E!important;color:#C3D8EA!important;font-weight:600!important;font-size:.88rem!important}
+header nav button:hover{border-color:#22D3FF!important;color:#fff!important}
+header nav button.active{background:linear-gradient(135deg,#22D3FF,#4C8DFF)!important;border-color:transparent!important;color:#021824!important;box-shadow:0 0 22px rgba(34,211,255,.32)}
+main{max-width:none!important;margin:0!important;padding:18px 2px 40px!important}
+.section-header h2{font-weight:600!important;font-size:1.25rem!important}
+.btn-primary{background:linear-gradient(135deg,#22D3FF,#4C8DFF)!important;color:#021824!important;box-shadow:0 0 22px rgba(34,211,255,.25)}
+.loading-overlay{background:rgba(4,10,19,.88)!important}
+.kpi,.card{box-shadow:0 2px 14px rgba(0,0,0,.3)}
+input:focus,select:focus,textarea:focus{border-color:#22D3FF!important;box-shadow:0 0 0 2px rgba(34,211,255,.25)}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#18365A;border-radius:6px}::-webkit-scrollbar-track{background:transparent}
+`;
+function finSkin(html, me) {
+  const first = String(me.name || '').trim().split(/\s+/)[0], known = ['Juanpa', 'Valen', 'Jhonfer'].find(n => n.toLowerCase() === first.toLowerCase());
+  const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<title>Finanzas · Vértice</title>';
+  const i = html.indexOf('</head>'); return i < 0 ? html : html.slice(0, i) + add + html.slice(i);
+}
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
@@ -255,7 +278,7 @@ http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/fin/app') {
         if (!me.perms.includes('finanzas')) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No tienes acceso a Finanzas.</p>'); }
         if (!finCache.html || Date.now() - finCache.at > 60000) { try { const r = await fetch(FIN_URL, { signal: AbortSignal.timeout(15000), redirect: 'error' }); if (!r.ok) throw new Error('GitHub respondió ' + r.status); const t = await r.text(); if (t.length < 1000 || t.length > 5e6) throw new Error('archivo inesperado'); finCache = { html: t, at: Date.now() }; } catch (e) { if (!finCache.html) { res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No se pudo cargar Finanzas (' + String(e.message).replace(/[<>&]/g, '') + '). Intenta de nuevo en un momento.</p>'); } } }
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finCache.html);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finCache.html, me));
       }
       if (req.method === 'GET' && p.startsWith('/api/pic/')) {
         const id = path.basename(p), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id), f = path.join(PICS, id + '.img');

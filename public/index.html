@@ -301,8 +301,8 @@ const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.
   document.addEventListener('click',e=>{const d=e.target;if(d instanceof HTMLDialogElement&&d===down&&d.open&&out(d,e))d.close();down=null;},true);})();
 function viewFinanzas(){
   if(document.getElementById('finFrame'))return;
-  const fr=h('iframe',{id:'finFrame',title:'Finanzas de Creando Sueños',src:'/api/fin/app',style:'display:block;width:100%;height:calc(100vh - 96px);min-height:520px;border:1px solid var(--line);border-radius:14px;background:#0b0f1a'});
-  main.replaceChildren(h('div',{class:'row',style:'justify-content:space-between'},h('h1',{style:'font-size:26px'},'Finanzas'),h('button',{class:'btn',onclick:()=>{fr.src='/api/fin/app';}},'Recargar')),fr);}
+  const fr=h('iframe',{id:'finFrame',title:'Finanzas de Creando Sueños',src:'/api/fin/app',style:'display:block;width:100%;height:calc(100vh - 92px);min-height:520px;border:0;background:transparent;color-scheme:dark'});
+  main.replaceChildren(h('h1',{style:'font-size:26px'},'Finanzas'),fr);}
 function calGrip(x,c,H,d1){
   const g=h('span',{class:'rz',title:'Arrastra para alargar o acortar','aria-hidden':'true'});let y0=0,h0=0,dur=0,box=null,lab=null;const q=15*6e4;
   const move=ev=>{const px=Math.max(H/4,h0+ev.clientY-y0);dur=Math.max(q,Math.round(px/H*36e5/q)*q);dur=Math.min(dur,d1-x.s);box.style.height=Math.max(18,dur/36e5*H-2)+'px';if(lab)lab.textContent=hm(x.s)+' a '+hm(x.s+dur);};
