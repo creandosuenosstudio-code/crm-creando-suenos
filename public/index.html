@@ -157,6 +157,7 @@ function openForm(title,fields,onSave,onDelete){
     fields.map(f=>{let c;const id='f_'+f.key;
       if(f.type==='select')c=h('select',{class:'inp',id},f.options.map(o=>h('option',{value:o.value,selected:o.value===f.value},o.label)));
       else if(f.type==='area')c=h('textarea',{class:'inp',id,rows:4,value:f.value||''});
+      else if(f.type==='check'){c=h('input',{type:'checkbox',id,checked:!!f.value,style:'width:20px;height:20px;flex:0 0 20px'});ctl[f.key]=c;return h('label',{for:id,style:'display:flex;flex-direction:row;align-items:center;gap:8px;min-height:36px'},c,f.label);}
       else c=h('input',{class:'inp',id,type:f.type||'text',value:f.value||'',placeholder:f.placeholder||''});
       ctl[f.key]=c;return h('label',{for:id},f.label,c);}),
     h('div',{class:'row',style:'justify-content:flex-end'},
@@ -228,6 +229,19 @@ function calEventDlg(e,c){
     h('div',{class:'row'},e.meet&&/^https:\/\//.test(e.meet)&&h('a',{class:'btn pri',href:e.meet,target:'_blank',rel:'noopener',style:'display:inline-flex;align-items:center;text-decoration:none'},'Entrar a Meet'),e.link&&/^https:\/\//.test(e.link)&&h('a',{class:'btn',href:e.link,target:'_blank',rel:'noopener',style:'display:inline-flex;align-items:center;text-decoration:none'},'Abrir en Google Calendar'))));
   d.addEventListener('click',x=>{if(x.target===d)d.close();});d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
 }
+function myCal(){const cals=cfg().calendars||[],n=((S.me&&S.me.name)||'').toLowerCase().split(' ')[0];return (cals.find(c=>n&&c.name.toLowerCase().startsWith(n))||cals[0]||{}).id||'';}
+const pad2=n=>String(n).padStart(2,'0'),dLocal=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());},tLocal=t=>{const d=new Date(t);return pad2(d.getHours())+':'+pad2(d.getMinutes());};
+function calNew(at){
+  const cals=cfg().calendars||[];if(!cals.length){toast('Primero configura los calendarios.');return;}
+  let t=at||Date.now();if(!at){const d=new Date(t);d.setMinutes(0,0,0);d.setHours(d.getHours()+1);t=d.getTime();}
+  openForm('Nuevo evento',[{key:'title',label:'Título',required:true},{key:'cal',label:'Calendario de',type:'select',value:S.calLast||myCal(),options:cals.map(c=>({value:c.id,label:c.name}))},
+    {key:'date',label:'Fecha',type:'date',required:true,value:dLocal(t)},{key:'from',label:'Hora de inicio',type:'time',value:tLocal(t)},{key:'to',label:'Hora de fin',type:'time',value:tLocal(t+36e5)},
+    {key:'allDay',label:'Todo el día (ignora las horas)',type:'check'},{key:'where',label:'Lugar o enlace (opcional)'},{key:'desc',label:'Descripción (opcional)',type:'area'}],
+    async o=>{const body={cal:o.cal,title:o.title,where:o.where,desc:o.desc};
+      if(o.allDay){body.allDay=true;body.date=o.date;}else{if(!o.from||!o.to){toast('Pon la hora de inicio y de fin.');return false;}const a=new Date(o.date+'T'+o.from).getTime();let z=new Date(o.date+'T'+o.to).getTime();if(z<=a)z+=864e5;body.start=a;body.end=z;}
+      try{await api('/api/cal/create',body);}catch(e){toast(e.message);return false;}
+      S.calLast=o.cal;toast('Evento creado en el calendario de '+((cals.find(c=>c.id===o.cal)||{}).name||'')+'.');S.calAt=new Date(o.date+'T12:00').getTime();S.calData=null;setTimeout(()=>{if(S.view==='calendario')viewCalendario();},50);});
+}
 function calSetup(){
   const d=h('dialog',{'aria-label':'Configurar calendario',style:'width:min(640px,96vw)'});const cals=()=>cfg().calendars||[];
   const setCals=async list=>{if(await save(S.db.doc('settings/main').update({calendars:list}))){S.calData=null;draw();}};
@@ -258,7 +272,7 @@ function viewCalendario(){
   const head=h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 160px'},'Calendario'),
     h('button',{class:'btn',onclick:()=>{S.calAt=Date.now();viewCalendario();}},'Hoy'),h('button',{class:'btn','aria-label':'Anterior',onclick:()=>move(-1)},'‹'),h('button',{class:'btn','aria-label':'Siguiente',onclick:()=>move(1)},'›'),
     h('div',{class:'row tabs',role:'group','aria-label':'Vista',style:'gap:4px'},h('button',{'aria-pressed':String(S.calMode!=='day'),style:'min-height:38px',onclick:()=>{S.calMode='week';viewCalendario();}},'Semana'),h('button',{'aria-pressed':String(S.calMode==='day'),style:'min-height:38px',onclick:()=>{S.calMode='day';viewCalendario();}},'Día')),
-    ready&&h('button',{class:'btn',onclick:()=>loadCal(true)},D.loading?'Cargando…':'Actualizar'),admin&&h('button',{class:'btn',onclick:calSetup},'Configurar'));
+    ready&&cals.length>0&&h('button',{class:'btn pri',onclick:()=>calNew()},'Nuevo evento'),ready&&h('button',{class:'btn',onclick:()=>loadCal(true)},D.loading?'Cargando…':'Actualizar'),admin&&h('button',{class:'btn',onclick:calSetup},'Configurar'));
   if(!ready||!cals.length){main.replaceChildren(head,h('p',{class:'note'},admin?(ready?'Google ya está conectado. Falta agregar los calendarios en "Configurar".':'Falta conectar Google Calendar. Pulsa "Configurar" y sigue los dos pasos.'):'El calendario todavía no está conectado. Pídele al administrador que lo configure.'));return;}
   const legend=h('div',{class:'row',role:'group','aria-label':'Calendarios',style:'gap:6px 16px'},cals.map(c=>h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:500'},h('input',{type:'checkbox',checked:!off.has(c.id),style:'width:18px;height:18px',onchange:e=>{e.target.checked?off.delete(c.id):off.add(c.id);try{localStorage.setItem('calOff',JSON.stringify([...off]));}catch(x){}viewCalendario();}}),h('span',{class:'dot',style:'background:'+c.color}),c.name,D.errors[c.id]&&h('span',{class:'chip warn',title:D.errors[c.id]},'Sin acceso'))));
   const H=40,H0=6,H1=22,byId=Object.fromEntries(cals.map(c=>[c.id,c])),evs=D.events.filter(e=>byId[e.cal]&&!off.has(e.cal)),today=new Date();today.setHours(0,0,0,0);
@@ -272,7 +286,7 @@ function viewCalendario(){
     days.map(dy=>{const d0=dy.getTime()+H0*36e5,d1=dy.getTime()+H1*36e5;
       const list=evs.filter(e=>!e.allDay).map(e=>({e,s:Math.max(new Date(e.start).getTime(),d0),t:Math.min(new Date(e.end).getTime(),d1)})).filter(x=>x.t>x.s).sort((a,b)=>a.s-b.s||b.t-a.t);
       const lanes=[];for(const x of list){let i=lanes.findIndex(t=>t<=x.s);if(i<0){i=lanes.length;lanes.push(0);}lanes[i]=x.t;x.lane=i;}const w=100/Math.max(1,lanes.length);
-      return h('div',{class:'calday'+(dy.getTime()===today.getTime()?' today':''),style:'height:'+(H1-H0)*H+'px;background-image:repeating-linear-gradient(180deg,transparent 0,transparent '+(H-1)+'px,rgba(24,54,90,.7) '+(H-1)+'px,rgba(24,54,90,.7) '+H+'px)'},
+      return h('div',{class:'calday'+(dy.getTime()===today.getTime()?' today':''),title:'Clic en un espacio vacío para crear un evento',onclick:e=>{if(e.target!==e.currentTarget)return;const y=e.clientY-e.currentTarget.getBoundingClientRect().top;calNew(d0+Math.floor(y/H*2)/2*36e5);},style:'cursor:cell;height:'+(H1-H0)*H+'px;background-image:repeating-linear-gradient(180deg,transparent 0,transparent '+(H-1)+'px,rgba(24,54,90,.7) '+(H-1)+'px,rgba(24,54,90,.7) '+H+'px)'},
         list.map(x=>{const c=byId[x.e.cal];return h('button',{class:'calev',style:'top:'+((x.s-d0)/36e5*H)+'px;height:'+Math.max(18,(x.t-x.s)/36e5*H-2)+'px;left:calc('+(x.lane*w)+'% + 1px);width:calc('+w+'% - 3px);border-color:'+c.color+';background:'+c.color+'33',title:x.e.title+' · '+c.name+' · '+hm(x.e.start)+' a '+hm(x.e.end),onclick:()=>calEventDlg(x.e,c)},x.e.title,h('small',{},hm(x.e.start)+' · '+c.name));}));}));
   const old=document.getElementById('calScroll'),sy=old?old.scrollTop:(8-H0)*H,sx=old?old.scrollLeft:0;
   const wrap=h('div',{id:'calScroll',style:'overflow:auto;max-height:calc(100vh - 230px);border:1px solid var(--line);border-radius:14px;background:var(--side)'},h('div',{style:'min-width:'+(52+r.days*(r.days>1?104:200))+'px'},h('div',{style:'position:sticky;top:0;z-index:3;background:var(--side)'},top),body));
@@ -295,8 +309,10 @@ function viewTareas(){
   function editList(li){openForm(li?'Editar lista':'Nueva lista',[{key:'name',label:'Nombre de la lista',required:true,value:li&&li.name},{key:'pos',label:'Posición',type:'select',value:String(li?lists.indexOf(li):lists.length),options:Array.from({length:lists.length+(li?0:1)},(_,i)=>({value:String(i),label:'Lugar '+(i+1)}))}],
     o=>{const rest=lists.filter(x=>x!==li);rest.splice(+o.pos,0,li?{...li,name:o.name}:{id:uid(),name:o.name,cards:[]});saveB(rest);},
     li&&(()=>{if((li.cards||[]).length){toast('La lista tiene tarjetas. Muévelas o bórralas antes.');return false;}saveB(lists.filter(x=>x!==li));}));}
-  function editCard(li,c){openForm('Tarea',[{key:'text',label:'Tarea',required:true,value:c.text},{key:'note',label:'Descripción',type:'area',value:c.note||''},{key:'due',label:'Recordatorio: fecha y hora (opcional)',type:'datetime-local',value:c.due||''},{key:'list',label:'Lista',type:'select',value:li.id,options:lists.map(x=>({value:x.id,label:x.name}))}],
-    o=>{const nc={...c,text:o.text,note:o.note,due:o.due||''};saveB(lists.map(x=>x.id===o.list&&x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?nc:y)}:x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x.id===o.list?{...x,cards:[...(x.cards||[]),nc]}:x));},
+  const calOk=(S.cal||{}).ready&&(cfg().calendars||[]).length>0;
+  function editCard(li,c){openForm('Tarea',[{key:'text',label:'Tarea',required:true,value:c.text},{key:'note',label:'Descripción',type:'area',value:c.note||''},{key:'due',label:'Recordatorio: fecha y hora (opcional)',type:'datetime-local',value:c.due||''},...(calOk&&!c.calId?[{key:'toCal',label:'Agregar también al calendario (necesita fecha y hora)',type:'check'},{key:'cal',label:'En el calendario de',type:'select',value:myCal(),options:(cfg().calendars||[]).map(x=>({value:x.id,label:x.name}))}]:[]),{key:'list',label:'Lista',type:'select',value:li.id,options:lists.map(x=>({value:x.id,label:x.name}))}],
+    async o=>{const nc={...c,text:o.text,note:o.note,due:o.due||''};
+      if(o.toCal){if(!o.due){toast('Para agregarla al calendario ponle fecha y hora.');return false;}const a=new Date(o.due).getTime();try{const r=await api('/api/cal/create',{cal:o.cal,title:o.text,desc:o.note,start:a,end:a+36e5});nc.calId=r.id||'x';nc.calLink=r.link||'';nc.calName=((cfg().calendars||[]).find(x=>x.id===o.cal)||{}).name||'';S.calData=null;toast('Tarea agregada al calendario de '+nc.calName+'.');}catch(e){toast(e.message);return false;}}saveB(lists.map(x=>x.id===o.list&&x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?nc:y)}:x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x.id===o.list?{...x,cards:[...(x.cards||[]),nc]}:x));},
     ()=>{saveB(lists.map(x=>x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x));});}
   const board=h('div',{id:'tboard'},lists.map(li=>{
     const inp=h('input',{class:'inp','aria-label':'Nueva tarjeta en '+li.name,placeholder:'+ Añade una tarjeta',style:'min-height:36px;font-size:13px',onkeydown:e=>{if(e.key==='Enter'){const v=inp.value.trim();if(!v)return;inp.value='';S.tFocus=li.id;saveB(lists.map(x=>x.id===li.id?{...x,cards:[...(x.cards||[]),{id:uid(),text:v.slice(0,300),done:false}]}:x));}}});
@@ -304,7 +320,7 @@ function viewTareas(){
       h('div',{class:'row colhead'},h('h3',{},li.name),h('span',{class:'row',style:'gap:2px;flex-wrap:nowrap'},h('span',{class:'chip'},(li.cards||[]).length),h('button',{class:'colbtn','aria-label':'Editar lista '+li.name,onclick:()=>editList(li)},'⋯'))),
       (li.cards||[]).map(c=>h('div',{class:'card slim tcard'+(c.done?' done':''),draggable:true,ondragstart:e=>e.dataTransfer.setData('text/plain',li.id+'|'+c.id)},
         h('button',{class:'ck','aria-label':(c.done?'Marcar pendiente: ':'Marcar hecha: ')+c.text,'aria-pressed':String(!!c.done),onclick:()=>saveB(lists.map(x=>x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?{...y,done:!y.done}:y)}:x))},c.done?'✓':''),
-        h('button',{class:'tx',onclick:()=>editCard(li,c)},c.text,c.note&&h('span',{class:'mute',style:'display:block;font-size:11px'},'Con descripción'),c.due&&h('span',{class:'chip '+(c.done?'':dueCls(c.due)),style:'display:inline-block;margin-top:3px'},dueTxt(c))))),
+        h('button',{class:'tx',onclick:()=>editCard(li,c)},c.text,c.note&&h('span',{class:'mute',style:'display:block;font-size:11px'},'Con descripción'),c.due&&h('span',{class:'chip '+(c.done?'':dueCls(c.due)),style:'display:inline-block;margin-top:3px'},dueTxt(c)),c.calId&&h('span',{class:'chip ok',style:'display:inline-block;margin:3px 0 0 4px'},'En calendario'+(c.calName?' · '+c.calName:''))))),
       inp);}));
   let target=null;const cols=()=>[...board.querySelectorAll('.col')],pick=x=>{let best=null,bd=1e9;for(const c of cols()){const r=c.getBoundingClientRect(),d=x<r.left?r.left-x:x>r.right?x-r.right:0;if(d<bd){bd=d;best=c;}}return best;},mark=c=>{if(target===c)return;target&&target.classList.remove('over');target=c;c&&c.classList.add('over');};
   board.addEventListener('dragover',e=>{e.preventDefault();mark(pick(e.clientX));const r=board.getBoundingClientRect();if(e.clientX>r.right-110)board.scrollLeft+=26;else if(e.clientX<r.left+110)board.scrollLeft-=26;});

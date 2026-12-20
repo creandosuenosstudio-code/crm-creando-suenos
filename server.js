@@ -45,7 +45,7 @@ async function gToken() {
   const k = calKey(); if (!k) throw new Error('Google Calendar no está conectado');
   if (gTok.t && gTok.exp > Date.now() + 60000 && gTok.who === k.client_email) return gTok.t;
   const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url'), now = Math.floor(Date.now() / 1000);
-  const input = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ iss: k.client_email, scope: 'https://www.googleapis.com/auth/calendar.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
+  const input = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ iss: k.client_email, scope: 'https://www.googleapis.com/auth/calendar.events', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
   let sig; try { sig = crypto.createSign('RSA-SHA256').update(input).sign(k.private_key, 'base64url'); } catch { throw new Error('La clave de Google no es válida'); }
   const r = await fetch(G_TOKEN, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + input + '.' + sig, signal: AbortSignal.timeout(15000) });
   const j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error('Google rechazó la clave' + (j.error_description ? ': ' + String(j.error_description).slice(0, 120) : ''));
@@ -244,6 +244,19 @@ http.createServer(async (req, res) => {
         setMeta('gcalKey', JSON.stringify({ client_email: k.client_email, private_key: k.private_key })); gTok = { t: '', exp: 0, who: '' }; calCache.clear();
         try { await gToken(); } catch (e) { setMeta('gcalKey', ''); return send(res, 400, { error: e.message }); }
         version++; return send(res, 200, { ok: true, email: k.client_email });
+      }
+      if (p === '/api/cal/create') {
+        if (!me.perms.includes('calendario') && !me.perms.includes('tareas')) return send(res, 403, { error: 'No tienes acceso al calendario' });
+        const c = (settings().calendars || []).find(x => x && x.id === String(b.cal || '')); if (!c) return send(res, 400, { error: 'Elige un calendario' });
+        const title = String(b.title || '').trim().slice(0, 200); if (!title) return send(res, 400, { error: 'Escribe el título' });
+        let start, end;
+        if (b.allDay) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return send(res, 400, { error: 'Elige la fecha' }); const d = new Date(b.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); start = { date: b.date }; end = { date: d.toISOString().slice(0, 10) }; }
+        else { const a = +b.start, z = +b.end; if (!(a > 0 && z > a && z - a <= 24 * 36e5)) return send(res, 400, { error: 'Revisa la hora de inicio y de fin' }); start = { dateTime: new Date(a).toISOString() }; end = { dateTime: new Date(z).toISOString() }; }
+        const t = await gToken();
+        const r = await fetch(G_API + '/calendars/' + encodeURIComponent(c.id) + '/events', { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ summary: title, location: String(b.where || '').slice(0, 200) || undefined, description: (String(b.desc || '').slice(0, 2000) + '\n\nCreado en Vértice por ' + (me.name || me.email)).trim(), start, end }), signal: AbortSignal.timeout(15000) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return send(res, 400, { error: r.status === 403 ? 'Vértice solo tiene permiso de ver el calendario de ' + c.name + '. Falta darle permiso de hacer cambios.' : r.status === 404 ? 'El calendario de ' + c.name + ' no está compartido con Vértice.' : 'Google respondió ' + r.status });
+        calCache.clear(); return send(res, 200, { ok: true, id: j.id || '', link: j.htmlLink || '' });
       }
       if (p === '/api/cal/events' || p === '/api/cal/test') {
         if (!me.perms.includes('calendario')) return send(res, 403, { error: 'No tienes acceso al calendario' });
