@@ -562,6 +562,12 @@ function drawChat(){
   if(qs!==S.quickSig){S.quickSig=qs;qk.replaceChildren(...[...S.replies].sort(byOrder).filter(r=>r.text).map(r=>h('button',{class:'btn',style:'border-radius:22px;font-weight:500;color:var(--soft);min-height:36px',onclick:()=>{const t=document.getElementById('c_msg');t.value=r.text;t.focus();}},r.name)));}
 }
 
+function mergeDlg(id){
+  const l=S.leads.find(x=>x.id===id);if(!l)return;const others=S.leads.filter(x=>x.id!==id&&!x.gid).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  if(!others.length){toast('No hay otro chat con el cual unirlo.');return;}
+  openForm('Unir con otro chat',[{key:'into',label:'Este chat ('+(l.name||'Sin nombre')+') es la misma persona que',type:'select',value:others[0].id,options:others.map(x=>({value:x.id,label:(x.name||'Sin nombre')+(x.phone?' · '+x.phone:' · sin número')}))}],
+    async o=>{try{await api('/api/lead/merge',{from:id,into:o.into});}catch(e){toast(e.message);return false;}toast('Chats unidos. Los mensajes quedaron en uno solo.');S.chatId=o.into;const cd=document.getElementById('convDlg');await S.db.refresh();if(cd){cd.close();openConv(o.into);}else{resetPane();drawChat();}});
+}
 function buildFicha(l){
   const id=l.id,body=document.getElementById('c_fbody'),cur=()=>S.leads.find(x=>x.id===id)||l;
   const opts=[...S.funnels].sort(byOrder).flatMap(fn=>(fn.columns||[]).map(c=>({value:fn.id+'|'+c.id,label:fn.name+' → '+c.name})));
@@ -579,6 +585,7 @@ function buildFicha(l){
     h('div',{class:'two'},h('label',{for:'k_name'},'Nombre',name),h('label',{for:'k_phone'},'WhatsApp',phone),h('label',{for:'k_place'},'Ciudad y país',place)),
     h('label',{for:'k_tags'},'Tags',tags),h('label',{for:'k_note'},'Nota interna',note),
     h('div',{class:'row',style:'justify-content:flex-end'},
+      !l.gid&&h('button',{class:'btn',onclick:()=>mergeDlg(id)},'Unir con otro chat'),
       h('button',{class:'btn dan',style:'margin-right:auto',onclick:async()=>{if(sure){if(await save(S.db.doc('leads/'+id).delete())){S.chatId=null;const cd=document.getElementById('convDlg');if(cd)cd.close();else drawChat();}}else{sure=true;toast('Pulsa Eliminar otra vez para confirmar.');}}},'Eliminar lead'),
       h('button',{class:'btn pri',onclick:async()=>{if(await save(S.db.doc('leads/'+id).update({name:name.value.trim(),phone:phone.value.trim(),place:place.value.trim(),note:note.value})))toast('Ficha guardada.');}},'Guardar ficha')),
     h('strong',{},'Mensajes programados'),h('div',{id:'k_sched',style:'display:flex;flex-direction:column;gap:8px'}),
@@ -704,6 +711,7 @@ function viewWa(){
       admin&&i.state!=='open'&&h('button',{class:'btn pri',onclick:()=>showQr(i.name)},'Mostrar QR'))):[h('p',{class:'note'},'No hay conexiones todavía.')]),
     h('h2',{style:'font-size:18px;margin-top:8px'},'Comportamiento'),
     sw('Crear un lead con cada chat nuevo','autoLead','Cada persona que escriba y no esté en Vértice entra sola a la columna elegida abajo. Déjalo apagado si el número conectado es personal.'),
+    sw('Traer todos los grupos automáticamente','autoGroups','Cada grupo de WhatsApp donde alguien escriba entra solo a Vértice, en el embudo "Grupos de WhatsApp". Apagado, solo entran los grupos que agregues con "Agregar grupo".'),
     admin&&h('label',{for:'autoCol'},'Columna para los leads nuevos',h('select',{class:'inp',id:'autoCol',onchange:e=>{const[f,x]=e.target.value.split('|');setCfg({autoFunnel:f,autoColumn:x});}},colOpts.map(o=>h('option',{value:o.value,selected:o.value===c.autoFunnel+'|'+c.autoColumn},o.label)))),
     sw('Envíos automáticos','autoSend','Los mensajes programados en la ficha de cada lead salen solos a su hora, con una pausa de 30 a 60 segundos entre uno y otro.'));
 }

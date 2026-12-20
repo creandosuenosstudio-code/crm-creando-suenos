@@ -122,6 +122,9 @@ async function sendText(phone, text) {
 }
 function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') lead.unread = (lead.unread || 0) + 1; lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
 const HOOKDBG = [];
+const mergeLogs = (a, b) => { const seen = new Set(), out = []; for (const e of [...(a || []), ...(b || [])].sort((x, y) => (x.at || 0) - (y.at || 0))) { const key = e.wid ? 'w' + e.wid : 'x' + e.at + e.from + e.text; if (seen.has(key)) continue; seen.add(key); out.push(e); } return out.slice(-200); };
+function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); setDoc('leads', intoId, b); delDoc('leads', fromId); return true; }
+async function nameGroup(id, gid) { try { const inst = settings().instance; const r = await evo('GET', '/group/findGroupInfos/' + encodeURIComponent(inst) + '?groupJid=' + encodeURIComponent(gid)); const nm = String((r && r.subject) || '').trim().slice(0, 80); const l = getDoc('leads', id); if (nm && l && (l.name === 'Grupo de WhatsApp' || !l.name)) { l.name = nm; setDoc('leads', id, l); } } catch {} }
 const dbg = (why, d) => { const k = (d && d.key) || {}, t = x => { x = String(x || ''); return x ? x.replace(/^[^@]*/, n => n.length + 'c') : ''; }; HOOKDBG.push({ at: Date.now(), why, fromMe: !!k.fromMe, rj: t(k.remoteJid), alt: t(k.remoteJidAlt), spn: t(k.senderPn), part: t(k.participant), keyKeys: Object.keys(k).join(','), dKeys: Object.keys(d || {}).join(','), msgKeys: Object.keys((d && d.message) || {}).join(','), type: (d && d.messageType) || '' }); if (HOOKDBG.length > 40) HOOKDBG.shift(); };
 function unwrap(m) { for (let i = 0; i < 4 && m; i++) { const w = m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension || m.documentWithCaptionMessage || m.editedMessage; if (w && w.message) m = w.message; else break; } return m || {}; }
 function onHook(body) {
@@ -140,8 +143,11 @@ function onHook(body) {
     const kind = m.audioMessage ? 'audio' : m.imageMessage || m.stickerMessage ? 'image' : m.videoMessage ? 'video' : m.documentMessage ? 'doc' : '';
     const text = m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video] ' + (m.videoMessage.caption || '') : m.documentMessage ? '[Documento] ' + (m.documentMessage.caption || '') : m.stickerMessage ? '[Sticker]' : m.locationMessage || m.liveLocationMessage ? '[Ubicación]' : m.contactMessage || m.contactsArrayMessage ? '[Contacto] ' + ((m.contactMessage && m.contactMessage.displayName) || '') : m.pollCreationMessage || m.pollCreationMessageV3 ? '[Encuesta] ' + ((m.pollCreationMessage || m.pollCreationMessageV3).name || '') : (m.buttonsResponseMessage && m.buttonsResponseMessage.selectedDisplayText) || (m.listResponseMessage && m.listResponseMessage.title) || (m.templateButtonReplyMessage && m.templateButtonReplyMessage.selectedDisplayText) || '');
     if (!text) { if (!m.reactionMessage && !m.protocolMessage) dbg('sin-texto', d); continue; }
-    let hit;
-    if (isGroup) { hit = all('leads').find(l => l.data.gid === jid); if (!hit) continue; }
+    let hit, newGroup = false;
+    if (isGroup) {
+      hit = all('leads').find(l => l.data.gid === jid);
+      if (!hit) { if (!st.autoGroups) continue; if (!getDoc('funnels', 'grupos')) setDoc('funnels', 'grupos', { name: 'Grupos de WhatsApp', order: 9e12, columns: [{ id: 'grupos', name: 'Grupos' }] }); const gf = getDoc('funnels', 'grupos'); hit = { id: newId(), data: { name: 'Grupo de WhatsApp', gid: jid, phone: '', place: '', funnel: 'grupos', column: ((gf.columns || [])[0] || { id: 'grupos' }).id, tags: ['Grupo'], note: '', log: [], sched: [] } }; newGroup = true; }
+    }
     else {
       if (!jid && lid) { hit = all('leads').find(l => l.data.lid === lid); if (!hit) { dbg('lid-sin-numero', d); if (!st.autoLead || k.fromMe) continue; hit = { id: newId(), data: { name: String(d.pushName || 'Contacto sin número').slice(0, 60), phone: '', lid, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: 'WhatsApp no entregó el número de este contacto.', log: [], sched: [] } }; } }
       else if (!jid) { dbg('sin-jid', d); continue; }
@@ -149,6 +155,7 @@ function onHook(body) {
         const phone = jid.split('@')[0]; hit = all('leads').find(l => !l.data.gid && samePhone(l.data.phone, phone));
         if (!hit) { if (!st.autoLead) continue; hit = { id: newId(), data: { name: (!k.fromMe && d.pushName) || '+' + phone, phone: '+' + phone, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } }; }
         if (lid && hit.data.lid !== lid) hit.data.lid = lid;
+        if (lid) { const orphan = all('leads').find(l => l.id !== hit.id && l.data.lid === lid && !digits(l.data.phone) && !l.data.gid); if (orphan && getDoc('leads', hit.id)) { setDoc('leads', hit.id, hit.data); mergeLead(orphan.id, hit.id); hit = { id: hit.id, data: getDoc('leads', hit.id) }; } else if (orphan) { orphan.data.phone = '+' + phone; if (/^Contacto sin número$/.test(orphan.data.name || '')) orphan.data.name = '+' + phone; hit = orphan; } }
       }
     }
     const log = hit.data.log || []; if (log.some(e => e.wid && e.wid === k.id)) continue;
@@ -157,6 +164,7 @@ function onHook(body) {
     if (isGroup && !k.fromMe) entry.who = String(d.pushName || '').slice(0, 40) || ('+' + digits(String(k.participantPn || k.participantAlt || k.participant || '').split('@')[0]).slice(-10));
     if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
     addLog(hit.id, hit.data, entry);
+    if (newGroup) nameGroup(hit.id, jid);
   }
 }
 /* mensajes programados */
@@ -265,6 +273,14 @@ http.createServer(async (req, res) => {
         version++; return send(res, 200, { ok: true, mailed, mailError });
       }
       if (p === '/api/debug/hooks') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { list: HOOKDBG, lids: Object.keys((() => { try { return JSON.parse(meta('lidMap') || '{}'); } catch { return {}; } })()).length }); }
+      if (p === '/api/lead/merge') {
+        if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' });
+        const a = getDoc('leads', String(b.from || '')), c = getDoc('leads', String(b.into || ''));
+        if (!a || !c || b.from === b.into) return send(res, 400, { error: 'Elige el chat con el que lo quieres unir' });
+        if (a.gid || c.gid) return send(res, 400, { error: 'Los grupos no se pueden unir con otro chat' });
+        if (me.funnels && (!fOk(me, a.funnel) || !fOk(me, c.funnel))) return send(res, 403, { error: 'No tienes acceso a ese embudo' });
+        mergeLead(String(b.from), String(b.into)); return send(res, 200, { ok: true });
+      }
       if (p === '/api/wa/groups') {
         if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' });
         const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
@@ -341,7 +357,7 @@ http.createServer(async (req, res) => {
         const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
         const mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'audio/webm', media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El audio está vacío o es demasiado largo' });
         const r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: target(lead), audio: String(b.data).replace(/^data:[^,]*,/, ''), encoding: true });
-        addLog(String(b.id), lead, { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '' });
+        { const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; } addLog(String(b.id), lead, { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '' });
         return send(res, 200, { ok: true });
       }
       if (p === '/api/note') {
