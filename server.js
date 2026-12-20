@@ -77,7 +77,7 @@ try { run('ALTER TABLE users ADD COLUMN perms TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
-for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
+for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
 const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
@@ -85,10 +85,13 @@ const settings = () => getDoc('settings', 'main') || {};
 
 /* ---------- acceso ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
+const funnelsOf = u => { if (u.role === 'admin') return null; try { const a = JSON.parse(u.funnels); return Array.isArray(a) ? a.map(String) : null; } catch { return null; } };
+const calOf = u => { const cals = (getDoc('settings', 'main') || {}).calendars || []; if (u.cal === 'none') return ''; if (u.cal && cals.some(c => c.id === u.cal)) return u.cal; const n = String(u.name || '').trim().toLowerCase().split(/\s+/)[0]; const m = n && cals.find(c => String(c.name || '').toLowerCase().split(/\s+/)[0] === n); return m ? m.id : ''; };
+const fOk = (me, fid) => !me.funnels || me.funnels.includes(String(fid));
 function userOf(req) {
   const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
   const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
-  const u = q('SELECT email,name,role,perms FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); return u;
+  const u = q('SELECT email,name,role,perms,cal,funnels FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
 }
 const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
@@ -197,8 +200,8 @@ http.createServer(async (req, res) => {
       if (p === '/api/logout') { run('DELETE FROM sessions WHERE email=?', me.email); return send(res, 200, { ok: true }, { 'set-cookie': 'sid=; Path=/; Max-Age=0' }); }
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
-        const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin) data.boards = data.boards.filter(x => x.data.owner === me.email);
-        return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
+        const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin) data.boards = data.boards.filter(x => x.data.owner === me.email); if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
+        return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
       }
       if (req.method === 'GET' && p.startsWith('/api/media/')) {
         const name = path.basename(p); const f = path.join(MEDIA, name); if (!/^[a-f0-9]{20}\.\w+$/.test(name) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -218,6 +221,10 @@ http.createServer(async (req, res) => {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
         if (b.coll === 'boards' && !admin) { const cur = b.op === 'add' ? null : getDoc('boards', String(b.id || '')); if (b.op === 'delete' || (cur ? cur.owner !== me.email : (b.op !== 'add' && b.op !== 'set')) || (b.data && b.data.owner !== undefined && b.data.owner !== me.email) || (!cur && (!b.data || b.data.owner !== me.email))) return send(res, 403, { error: 'Ese tablero es de otra persona' }); }
         { const need = { replies: ['respuestas', 'embudos', 'chat'], rules: ['recordatorios'], funnels: ['embudos'], leads: ['embudos', 'chat'], boards: ['tareas'] }[b.coll]; if (need && !need.some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' }); }
+        if (me.funnels && (b.coll === 'leads' || b.coll === 'funnels')) {
+          const cur = b.op === 'add' ? null : getDoc(b.coll, String(b.id || ''));
+          if (b.coll === 'funnels' ? (b.op === 'add' || b.op === 'delete' || !fOk(me, b.id)) : ((cur && !fOk(me, cur.funnel)) || (!cur && b.op !== 'add') || (b.data && b.data.funnel !== undefined && !fOk(me, b.data.funnel)) || (b.op !== 'update' && b.op !== 'delete' && !(b.data && b.data.funnel)))) return send(res, 403, { error: 'No tienes acceso a ese embudo' });
+        }
         const id = b.op === 'add' ? newId() : String(b.id || '');
         if (!/^[\w-]{1,40}$/.test(id)) return send(res, 400, { error: 'Id inválido' });
         if (b.op === 'delete') delDoc(b.coll, id);
@@ -229,7 +236,9 @@ http.createServer(async (req, res) => {
       if (p === '/api/users') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
         const email = String(b.email || '').trim().toLowerCase();
-        if (b.op === 'perms') { if (email === me.email || email === ADMIN) return send(res, 400, { error: 'El acceso del usuario principal no se puede cambiar' }); if (!q('SELECT 1 FROM users WHERE email=?', email)[0]) return send(res, 404, { error: 'No existe' }); run('UPDATE users SET perms=?,role=? WHERE email=?', JSON.stringify((Array.isArray(b.perms) ? b.perms : []).filter(x => SECTIONS.includes(x))), b.admin ? 'admin' : 'seller', email); }
+        if (b.op === 'funnels') { if (email === ADMIN) return send(res, 400, { error: 'El usuario principal ve todos los embudos' }); run('UPDATE users SET funnels=? WHERE email=?', Array.isArray(b.funnels) ? JSON.stringify(b.funnels.map(String).slice(0, 50)) : null, email); }
+        else if (b.op === 'cal') { run('UPDATE users SET cal=? WHERE email=?', String(b.cal || '').slice(0, 200) || null, email); }
+        else if (b.op === 'perms') { if (email === me.email || email === ADMIN) return send(res, 400, { error: 'El acceso del usuario principal no se puede cambiar' }); if (!q('SELECT 1 FROM users WHERE email=?', email)[0]) return send(res, 404, { error: 'No existe' }); run('UPDATE users SET perms=?,role=? WHERE email=?', JSON.stringify((Array.isArray(b.perms) ? b.perms : []).filter(x => SECTIONS.includes(x))), b.admin ? 'admin' : 'seller', email); }
         else if (b.op === 'delete') { if (email === me.email) return send(res, 400, { error: 'No puedes quitarte a ti mismo' }); run('DELETE FROM users WHERE email=?', email); run('DELETE FROM sessions WHERE email=?', email); }
         else if (b.op === 'reset') { run('UPDATE users SET salt=NULL,hash=NULL,forgot=0,code=? WHERE email=?', newCode(), email); run('DELETE FROM sessions WHERE email=?', email); }
         else { if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return send(res, 400, { error: 'Correo inválido' }); run('INSERT OR IGNORE INTO users(email,name,role,code) VALUES(?,?,?,?)', email, String(b.name || '').slice(0, 60), 'seller', newCode()); b.op = 'invite'; }
@@ -252,17 +261,20 @@ http.createServer(async (req, res) => {
         let start, end;
         if (b.allDay) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return send(res, 400, { error: 'Elige la fecha' }); const d = new Date(b.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); start = { date: b.date }; end = { date: d.toISOString().slice(0, 10) }; }
         else { const a = +b.start, z = +b.end; if (!(a > 0 && z > a && z - a <= 24 * 36e5)) return send(res, 400, { error: 'Revisa la hora de inicio y de fin' }); start = { dateTime: new Date(a).toISOString() }; end = { dateTime: new Date(z).toISOString() }; }
+        const RR = { daily: 'FREQ=DAILY', weekdays: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', weekly: 'FREQ=WEEKLY', biweekly: 'FREQ=WEEKLY;INTERVAL=2', monthly: 'FREQ=MONTHLY' }[String(b.repeat || '')];
+        let recurrence;
+        if (RR) { const tz = /^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(String(b.tz || '')) ? b.tz : 'America/Bogota'; if (!b.allDay) { start.timeZone = tz; end.timeZone = tz; } let u = ''; if (b.until) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.until))) return send(res, 400, { error: 'Revisa la fecha de fin de la repetición' }); u = ';UNTIL=' + String(b.until).replace(/-/g, '') + (b.allDay ? '' : 'T235959Z'); } recurrence = ['RRULE:' + RR + u]; }
         const t = await gToken();
-        const r = await fetch(G_API + '/calendars/' + encodeURIComponent(c.id) + '/events', { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ summary: title, location: String(b.where || '').slice(0, 200) || undefined, description: (String(b.desc || '').slice(0, 2000) + '\n\nCreado en Vértice por ' + (me.name || me.email)).trim(), start, end }), signal: AbortSignal.timeout(15000) });
+        const r = await fetch(G_API + '/calendars/' + encodeURIComponent(c.id) + '/events', { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ summary: title, location: String(b.where || '').slice(0, 200) || undefined, description: (String(b.desc || '').slice(0, 2000) + '\n\nCreado en Vértice por ' + (me.name || me.email)).trim(), start, end, recurrence }), signal: AbortSignal.timeout(15000) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) return send(res, 400, { error: r.status === 403 ? 'Vértice solo tiene permiso de ver el calendario de ' + c.name + '. Falta darle permiso de hacer cambios.' : r.status === 404 ? 'El calendario de ' + c.name + ' no está compartido con Vértice.' : 'Google respondió ' + r.status });
         calCache.clear(); return send(res, 200, { ok: true, id: j.id || '', link: j.htmlLink || '' });
       }
       if (p === '/api/cal/events' || p === '/api/cal/test') {
-        if (!me.perms.includes('calendario')) return send(res, 403, { error: 'No tienes acceso al calendario' });
+        if (!me.perms.includes('calendario') && !(p === '/api/cal/events' && b.mine)) return send(res, 403, { error: 'No tienes acceso al calendario' });
         if (p === '/api/cal/test') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); calCache.clear(); await calEvents(String(b.id || ''), Date.now(), Date.now() + 864e5); return send(res, 200, { ok: true }); }
         const from = +b.from, to = +b.to; if (!(from > 0 && to > from && to - from < 45 * 864e5)) return send(res, 400, { error: 'Rango inválido' });
-        const cals = (settings().calendars || []).filter(c => c && c.id), events = [], errors = {};
+        const cals = (settings().calendars || []).filter(c => c && c.id && (!b.mine || c.id === me.cal)), events = [], errors = {};
         await Promise.all(cals.map(async c => { try { for (const e of await calEvents(c.id, from, to)) events.push({ ...e, cal: c.id }); } catch (e) { errors[c.id] = e.message; } }));
         return send(res, 200, { events, errors });
       }
@@ -288,6 +300,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
       if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
       if (p === '/api/wa/qr') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const r = await evo('GET', '/instance/connect/' + encodeURIComponent(String(b.name || ''))); return send(res, 200, { base64: r.base64 || '', code: r.pairingCode || '' }); }
+      if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
       if (p === '/api/wa/send') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
