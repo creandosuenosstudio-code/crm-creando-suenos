@@ -390,11 +390,20 @@ function cpPlanTab(b){
         h('span',{style:'flex:1 1 auto;min-width:0;'+(x.hecho?'text-decoration:line-through;color:var(--mute)':'')},(i+1)+'. '+cpMod(x.id).n),
         h('button',{class:'colbtn','aria-label':'Subir',disabled:i===0,onclick:()=>{[d.mods[i-1],d.mods[i]]=[d.mods[i],d.mods[i-1]];redo();}},'↑'),h('button',{class:'colbtn','aria-label':'Bajar',disabled:i===d.mods.length-1,onclick:()=>{[d.mods[i+1],d.mods[i]]=[d.mods[i],d.mods[i+1]];redo();}},'↓')))):h('span',{class:'mute small'},'Todavía no has elegido módulos.'),
       h('div',{class:'row'},h('button',{class:'btn pri',onclick:async()=>{if(await save(S.db.doc('leads/'+sel.id).update({planEstudio:{modulos:d.mods.map(x=>({id:x.id,hecho:!!x.hecho})),nota:d.nota,at:Date.now(),by:S.me.email}})))toast('Plan de estudios guardado.');}},'Guardar plan'),
-        h('button',{class:'btn',disabled:!d.mods.length,onclick:e=>cpPlanImg(sel,d,e.currentTarget)},'Descargar plan (imagen)')),
+        h('span',{class:'mute small',style:'margin-left:6px'},'Descargar para el artista:'),[['png','Imagen PNG'],['jpg','Imagen JPG'],['pdf','PDF']].map(f=>h('button',{class:'btn',disabled:!d.mods.length,onclick:e=>cpPlanImg(sel,d,e.currentTarget,f[0])},f[1]))),
       h('span',{class:'mute small'},'Marca la casilla de un módulo cuando el artista ya lo vio. La imagen es para enviársela al artista.'));}
   b.replaceChildren(h('div',{class:'row',style:'align-items:flex-start'},list,right));}
 let h2cP=null;const cpH2C=()=>h2cP||(h2cP=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';s.onload=()=>ok(window.html2canvas);s.onerror=()=>{h2cP=null;ko(new Error('x'));};document.head.append(s);}));
-async function cpPlanImg(l,d,btn){btn.disabled=true;const t0=btn.textContent;btn.textContent='Preparando…';
+function cpPdf(jpg,w,hh){const W=595,H=Math.round(hh*595/w*100)/100,enc=new TextEncoder(),parts=[],off=[];let pos=0;const put=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);pos+=b.length;};
+  const obj=(n,body)=>{off[n]=pos;put(n+' 0 obj\n');body();put('\nendobj\n');};
+  put('%PDF-1.4\n');
+  obj(1,()=>put('<< /Type /Catalog /Pages 2 0 R >>'));obj(2,()=>put('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+  obj(3,()=>put('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>'));
+  obj(4,()=>{put('<< /Type /XObject /Subtype /Image /Width '+w+' /Height '+hh+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\nstream\n');put(jpg);put('\nendstream');});
+  const c='q '+W+' 0 0 '+H+' 0 0 cm /Im0 Do Q';obj(5,()=>put('<< /Length '+c.length+' >>\nstream\n'+c+'\nendstream'));
+  const x=pos;put('xref\n0 6\n0000000000 65535 f \n'+[1,2,3,4,5].map(n=>String(off[n]).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+x+'\n%%EOF\n');
+  return new Blob(parts,{type:'application/pdf'});}
+async function cpPlanImg(l,d,btn,fmt){fmt=fmt||'png';btn.disabled=true;const t0=btn.textContent;btn.textContent='Preparando…';
   const coord=(CP.data.cfg.coord||'').trim()||'tu coordinadora',done=d.mods.filter(x=>x.hecho).length;
   const box=h('div',{style:'position:fixed;left:-10000px;top:0;width:760px;background:#fff;padding:22px;font-family:Inter,Arial,sans-serif;color:#13202A;line-height:1.45'},
     h('div',{style:'background:#081423;color:#fff;border-radius:14px;padding:36px 38px 30px'},h('div',{style:'font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#22D3FF;font-weight:700'},'Creando Sueños · Ruta 500'),h('div',{style:"font-family:'Space Grotesk',Arial,sans-serif;font-size:40px;font-weight:700;line-height:1.05;margin:10px 0 8px"},'Tu plan de estudio'),h('div',{style:'font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#93AEC6;font-weight:600'},'Preparado para'),h('div',{style:'font-size:20px;font-weight:600'},l.name||''),
@@ -405,8 +414,8 @@ async function cpPlanImg(l,d,btn){btn.disabled=true;const t0=btn.textContent;btn
       h('div',{style:'margin-top:14px;background:#F1F4F6;border-radius:12px;padding:16px 20px;font-size:14px'},h('div',{style:'font-weight:700;font-size:16px;margin-bottom:6px'},'Cómo aprovechar tu plan'),h('div',{},'• Encuentras cada módulo en la sección Cursos de Skool.'),h('div',{},'• Lo que veas en cada clase, aplícalo antes de pasar a la siguiente.'),h('div',{},'• Si tienes una duda, escríbele a '+coord+' por el chat de Skool o llévala a las sesiones en vivo del Calendario.')),
       h('div',{style:'margin-top:20px;padding-top:12px;border-top:1px solid #D6DEE4;font-size:12px;color:#5A6A77;display:flex;justify-content:space-between'},h('b',{style:'color:#13202A'},'Creando Sueños · Ruta 500'),h('span',{},'De artista con talento a artista con estrategia'))));
   document.body.append(box);
-  try{const h2c=await cpH2C(),cv=await h2c(box,{scale:2,backgroundColor:'#ffffff',logging:false}),blob=await new Promise(r=>cv.toBlob(r,'image/png')),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Plan de estudio - '+String(l.name||'artista').replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.png';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Imagen descargada.');}
-  catch(e){toast('No se pudo crear la imagen. Revisa la conexión e intenta de nuevo.');}
+  try{const h2c=await cpH2C(),cv=await h2c(box,{scale:2,backgroundColor:'#ffffff',logging:false}),jb=fmt==='png'?null:await new Promise(r=>cv.toBlob(r,'image/jpeg',.92)),blob=fmt==='png'?await new Promise(r=>cv.toBlob(r,'image/png')):fmt==='jpg'?jb:cpPdf(new Uint8Array(await jb.arrayBuffer()),cv.width,cv.height),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Plan de estudio - '+String(l.name||'artista').replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.'+fmt;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast(fmt==='pdf'?'PDF descargado.':'Imagen descargada.');}
+  catch(e){toast('No se pudo crear el archivo. Revisa la conexión e intenta de nuevo.');}
   box.remove();btn.disabled=false;btn.textContent=t0;}
 /* --- preguntas --- */
 function cpAskTab(b){
