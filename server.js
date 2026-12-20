@@ -350,7 +350,15 @@ async function brevoList() {
 const cKey = em => crypto.createHash('sha1').update(em).digest('hex').slice(0, 20);
 function contactUp(em, name, at) { em = String(em || '').trim().toLowerCase(); if (!MAIL_RE.test(em)) return false; const id = cKey(em), cur = getDoc('contacts', id); setQuiet('contacts', id, { email: em, name: String(name || (cur && cur.name) || '').slice(0, 80), at: (cur && cur.at) || +at || Date.now(), src: 'landing' }); return !cur; }
 async function mailAudienceAny(me, a) {
-  if (String((a && a.funnel) || '') !== '__landing') return mailAudience(me, a);
+  const fidA = String((a && a.funnel) || '');
+  if (fidA !== '__landing') {
+    /* quien reserva en la landing es un lead de ventas: sus correos van con ese embudo (y con "todos") aunque aún no estén en una ficha */
+    const r = mailAudience(me, a), home = (getDoc('settings', 'main') || {}).autoFunnel || 'ventas'; r.landing = 0;
+    if (String((a && a.column) || '') || (fidA && fidA !== home) || !fOk(me, home)) return r;
+    const out = mailOut(), inLead = new Set(all('leads').map(l => String(l.data.email || '').trim().toLowerCase()).filter(Boolean)), seen = new Set(r.list.map(x => x.email));
+    for (const x of all('contacts')) { const em = x.data.email; if (!em || inLead.has(em) || seen.has(em)) continue; r.total++; if (out.has(em)) { r.baja++; continue; } seen.add(em); r.list.push({ id: 'e:' + em, email: em, name: x.data.name || '' }); r.landing++; }
+    return r;
+  }
   const out = mailOut(), bajaLead = new Set(all('leads').filter(l => l.data.noMail && l.data.email).map(l => String(l.data.email).trim().toLowerCase())), L = all('contacts').map(x => ({ id: 'e:' + x.data.email, email: x.data.email, name: x.data.name || '' })), seen = new Set(), list = []; let baja = 0;
   for (const x of L) { if (out.has(x.email) || bajaLead.has(x.email)) { baja++; continue; } if (seen.has(x.email)) continue; seen.add(x.email); list.push(x); }
   return { list, sin: 0, baja, total: L.length };
@@ -688,7 +696,7 @@ http.createServer(async (req, res) => {
         if (!me.perms.includes('email')) return send(res, 403, { error: 'No tienes acceso a Email marketing' });
         const clean = () => ({ subject: String(b.subject || '').trim().slice(0, 160), body: String(b.body || '').trim().slice(0, 8000), btnText: String(b.btnText || '').trim().slice(0, 60), btnUrl: String(b.btnUrl || '').trim().slice(0, 500) });
         const check = c => !c.subject ? 'Escribe el asunto' : !c.body ? 'Escribe el mensaje' : (c.btnText || c.btnUrl) && !(c.btnText && /^https:\/\/[^\s"<>]+$/.test(c.btnUrl)) ? 'El botón necesita texto y un enlace que empiece por https://' : '';
-        if (p === '/api/mail/aud') { const a = await mailAudienceAny(me, b), day = mailDay(); return send(res, 200, { n: a.list.length, sin: a.sin, baja: a.baja, total: a.total, muestra: a.list.slice(0, 6).map(x => x.name || x.email), ready: mailReady(), hoy: day.n, tope: MAIL_DAILY() }); }
+        if (p === '/api/mail/aud') { const a = await mailAudienceAny(me, b), day = mailDay(); return send(res, 200, { n: a.list.length, sin: a.sin, baja: a.baja, total: a.total, landing: a.landing || 0, muestra: a.list.slice(0, 6).map(x => x.name || x.email), ready: mailReady(), hoy: day.n, tope: MAIL_DAILY() }); }
         if (p === '/api/mail/import') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); let n = 0, t = 0; for (const c of (Array.isArray(b.contacts) ? b.contacts : []).slice(0, 5000)) { t++; if (contactUp(c[0], c[1], Date.parse(c[2]) || 0)) n++; } return send(res, 200, { nuevos: n, recibidos: t, total: all('contacts').length }); }
         if (p === '/api/mail/list') return send(res, 200, { list: all('campaigns').map(x => ({ id: x.id, subject: x.data.subject, at: x.data.at, by: x.data.by, aud: x.data.aud, total: x.data.list.length, sent: x.data.sent || 0, fail: x.data.fail || 0, skip: x.data.skip || 0, status: x.data.status, note: x.data.note || '' })).sort((x, y) => y.at - x.at).slice(0, 40) });
         if (!mailReady()) return send(res, 400, { error: 'El correo (Brevo) no está conectado en Vértice' });
