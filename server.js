@@ -120,7 +120,7 @@ async function sendText(phone, text) {
   const inst = settings().instance; if (!inst) throw new Error('Elige primero el número de WhatsApp en la pantalla WhatsApp por QR');
   return await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: /@(g\.us|lid)$/.test(String(phone)) ? String(phone) : digits(phone), text });
 }
-function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') lead.unread = (lead.unread || 0) + 1; lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
+function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') { lead.unread = (lead.um ? 0 : (lead.unread || 0)) + 1; lead.um = false; } else if (entry.from === 'me') { lead.unread = 0; lead.um = false; } lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
 const HOOKDBG = [];
 try { for (const l of all('leads')) if (l.data.gid && (l.data.tags || []).includes('Grupo')) { l.data.tags = l.data.tags.filter(t => t !== 'Grupo'); setDoc('leads', l.id, l.data); } } catch {}
 try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
