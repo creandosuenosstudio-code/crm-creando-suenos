@@ -481,7 +481,7 @@ http.createServer(async (req, res) => {
         version++; return send(res, 200, { ok: true, mailed, mailError });
       }
       if (p === '/api/debug/lid') { if (!admin) return send(res, 403, { error: 'Solo el administrador' });
-        const inst = encodeURIComponent(settings().instance || ''), ph = digits(u.searchParams.get('phone') || ''), lid = String(u.searchParams.get('lid') || ''), out = {};
+        const inst = encodeURIComponent(settings().instance || ''), la = getDoc('leads', String(b.a || '')) || {}, lb = getDoc('leads', String(b.b || '')) || {}, ph = digits(la.phone || ''), lid = String(lb.lid || la.lid || ''), out = { ph: ph.length, lid: lid.length };
         const shape = v => { try { return JSON.stringify(v, (k, x) => typeof x === 'string' ? (x.length > 60 ? x.slice(0, 20) + '…' : x) : x).slice(0, 700); } catch { return String(v); } };
         const t = async (name, fn) => { try { out[name] = shape(await fn()); } catch (e) { out[name] = 'ERR ' + String(e.message).slice(0, 200); } };
         if (ph) await t('numbers', () => evo('POST', '/chat/whatsappNumbers/' + inst, { numbers: [ph] }));
