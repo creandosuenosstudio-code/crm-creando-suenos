@@ -324,7 +324,7 @@ async function fetchPic(id) {
   }
 }
 const picDue = l => !l.picAt || Date.now() - l.picAt > 24 * 3600e3;
-setTimeout(async () => { try { for (const l of all('leads')) { if (!picDue(l.data) || !target(l.data)) continue; await fetchPic(l.id); await new Promise(r => setTimeout(r, 1500)); } } catch {} }, 8000);
+setTimeout(async () => { try { for (const l of all('leads')) { if (!picDue(l.data) || !target(l.data)) continue; if (!(l.data.log || []).some(m => m.from !== 'note')) continue; await fetchPic(l.id); await new Promise(r => setTimeout(r, 1500)); } } catch {} }, 8000);
 /* mensajes programados */
 let busy = false;
 setInterval(async () => {
