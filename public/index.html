@@ -83,6 +83,7 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .lvl.low{background:rgba(229,72,77,.2);color:#FF9C9F}.lvl.mid{background:rgba(245,197,107,.18);color:#F5C56B}.lvl.good{background:rgba(76,141,255,.2);color:#A9C8FF}.lvl.top{background:rgba(43,217,142,.2);color:#6FF0B7}
 .wrow{display:grid;grid-template-columns:minmax(70px,1fr) minmax(60px,1.4fr) 44px auto;gap:4px 10px;align-items:center;font-size:13.5px;padding:6px 0;border-top:1px solid var(--line)}.wrow>.small{grid-column:1/-1;grid-row:2}.wrow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
 .resth{position:relative;flex:0 0 64px;width:64px;height:64px;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:22px;font-family:'Space Grotesk',sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.4)}.resth img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}
+.fchip{min-height:34px;padding:0 12px;border-radius:17px;border:1px solid #1D4468;background:var(--panel);color:var(--soft);font-weight:600;font-size:13px}.fchip[aria-pressed=true]{background:linear-gradient(135deg,var(--acc),var(--acc2));border-color:transparent;color:#021824}
 .resgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}.panel.res{flex:initial;min-height:150px}
 .calmonth{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 .calcell{min-height:104px;padding:4px;border-left:1px solid var(--line);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px;cursor:cell;min-width:0}
@@ -174,6 +175,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#calendario">Calendario</a>
       <a href="#finanzas">Finanzas</a>
       <a href="#recursos">Recursos</a>
+      <a href="#copiloto">Copiloto Ruta 500</a>
       <a href="#equipo">Equipo</a>
       <a href="#whatsapp">WhatsApp por QR</a>
     </div>
@@ -184,7 +186,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
-const VIEWS=['resumen','embudos','tareas','calendario','finanzas','recursos','whatsapp','equipo'];
+const VIEWS=['resumen','embudos','tareas','calendario','finanzas','recursos','copiloto','whatsapp','equipo'];
 const main=document.getElementById('main');
 {const rc=Element.prototype.replaceChildren;Element.prototype.replaceChildren=function(...k){return rc.apply(this,k.flat(9).filter(c=>c!=null&&c!==false&&c!==''&&c!==0));};}
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null||v===false)continue;if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list'&&k!=='role')e[k]=v;else e.setAttribute(k,v);}for(const c of kids.flat(9)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}return e;}
@@ -346,6 +348,98 @@ function viewRecursos(){
       return h('section',{class:'panel res','aria-label':x.name},h('div',{class:'row',style:'flex-wrap:nowrap;align-items:flex-start;gap:12px'},th,h('div',{style:'flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px'},h('h3',{style:'font-size:17px;overflow-wrap:anywhere'},x.name),h('span',{class:'mute small',style:'overflow-wrap:anywhere'},host)),admin&&h('button',{class:'colbtn','aria-label':'Editar '+x.name,onclick:()=>resEdit(x)},'⋯')),
         x.desc&&h('span',{style:'color:var(--soft);font-size:13.5px'},x.desc),
         h('div',{class:'row',style:'margin-top:auto'},safe&&h('a',{class:'btn pri',href:x.url,target:'_blank',rel:'noopener',style:'display:inline-flex;align-items:center;text-decoration:none'},'Abrir'),h('button',{class:'btn',onclick:async()=>{try{await navigator.clipboard.writeText(x.url);toast('Link copiado.');}catch(e){toast(x.url);}}},'Copiar link')));})):h('p',{class:'note'},admin?'Todavía no hay recursos. Agrega el primero.':'Todavía no hay recursos.'));}
+/* ===== Copiloto Ruta 500 ===== */
+const CP={tab:'plan',data:null,at:0,chat:[],last:null,sel:null,draft:null,q:'',edit:null,faqEdit:null,busy:false};
+async function cpLoad(force){if(!force&&CP.data&&Date.now()-CP.at<30000)return;if(CP.loading)return;CP.loading=true;try{CP.data=await api('/api/cop/data',{});CP.at=Date.now();CP.err='';}catch(e){CP.err=e.message;}CP.loading=false;if(S.view==='copiloto')cpDraw();}
+const cpFunnel=()=>S.funnels.find(f=>/clientes?\s*s(ch|k)ool/i.test(f.name||''));
+const cpMod=id=>((CP.data&&CP.data.modulos)||[]).find(m=>m.id===id)||{id,n:id,d:''};
+const cpPlan=l=>{const p=l.planEstudio||{};return Array.isArray(p.modulos)?p.modulos:[];};
+function viewCopiloto(){
+  if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
+  if(document.getElementById('cpBody')){if(CP.tab==='plan'&&!CP.typing)cpDraw();return;}
+  const tabs=[['plan','Plan de estudios'],['preguntas','Preguntas'],['cerebro','Cerebro']];
+  main.replaceChildren(h('h1',{style:'font-size:26px'},'Copiloto Ruta 500'),
+    h('div',{class:'row tabs',role:'tablist',id:'cpTabs'},tabs.map(t=>h('button',{'data-t':t[0],'aria-pressed':String(CP.tab===t[0]),onclick:()=>{CP.tab=t[0];document.querySelectorAll('#cpTabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===CP.tab)));cpDraw();}},t[1]))),
+    h('div',{id:'cpBody',style:'display:flex;flex-direction:column;gap:14px'}));
+  cpDraw();cpLoad();}
+function cpDraw(){const b=document.getElementById('cpBody');if(!b)return;
+  if(!CP.data){b.replaceChildren(h('p',{class:CP.err?'note':'mute'},CP.err||'Cargando el Copiloto…'));return;}
+  if(CP.data.seed){b.replaceChildren(h('p',{class:'note'},'El Copiloto todavía no tiene cargada su información (metodología y clases).'));return;}
+  ({plan:cpPlanTab,preguntas:cpAskTab,cerebro:cpBrainTab})[CP.tab](b);}
+/* --- plan de estudios --- */
+function cpPlanTab(b){
+  const f=cpFunnel(),admin=S.me.role==='admin';
+  if(!f){b.replaceChildren(h('p',{class:'note'},'El plan de estudios se arma para cada artista del embudo "Clientes Skool", y ese embudo todavía no existe.'),admin&&h('button',{class:'btn pri',style:'align-self:flex-start',onclick:async()=>{if(await save(S.db.collection('funnels').add({name:'Clientes Skool',order:Date.now(),columns:[{id:uid(),name:'Activos'},{id:uid(),name:'En pausa'},{id:uid(),name:'Cancelaron'}]})))toast('Embudo Clientes Skool creado. Agrega o mueve ahí a tus artistas.');}},'Crear el embudo Clientes Skool'));return;}
+  const q=(CP.q||'').trim().toLowerCase(),L=S.leads.filter(l=>l.funnel===f.id&&!l.gid).filter(l=>!q||(l.name||'').toLowerCase().includes(q)).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  const sel=CP.sel&&S.leads.find(l=>l.id===CP.sel&&l.funnel===f.id);
+  const list=h('section',{class:'panel',style:'flex:1 1 260px;max-width:340px'},h('h3',{},'Artistas · '+f.name),
+    h('input',{class:'inp',type:'search','aria-label':'Buscar artista',placeholder:'Buscar artista',value:CP.q||'',style:'min-height:38px',onfocus:()=>CP.typing=true,onblur:()=>CP.typing=false,oninput:e=>{CP.q=e.target.value;const box=document.getElementById('cpList');box&&box.replaceChildren(...rows());}}),
+    h('div',{id:'cpList',style:'display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto'}));
+  function rows(){const q2=(CP.q||'').trim().toLowerCase(),LL=S.leads.filter(l=>l.funnel===f.id&&!l.gid).filter(l=>!q2||(l.name||'').toLowerCase().includes(q2)).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    return LL.length?LL.map(l=>{const m=cpPlan(l),done=m.filter(x=>x.hecho).length;return h('button',{class:'card slim lead','aria-pressed':String(l.id===CP.sel),onclick:()=>{CP.sel=l.id;CP.draft=null;cpDraw();}},ava(l),h('span',{class:'cbody'},h('strong',{},l.name||'Sin nombre'),h('span',{class:'last'},m.length?done+' de '+m.length+' módulos vistos':'Sin plan todavía')));}):[h('span',{class:'mute small'},'No hay artistas en este embudo'+(q2?' con ese nombre':'')+'.')];}
+  list.querySelector('#cpList').replaceChildren(...rows());
+  const right=h('section',{class:'panel',style:'flex:2 1 380px'});
+  if(!sel)right.append(h('h3',{},'Plan de estudios'),h('span',{class:'mute'},'Elige un artista de la lista para armar su plan: qué módulos va a ver y en qué orden.'));
+  else{if(!CP.draft||CP.draft.id!==sel.id)CP.draft={id:sel.id,mods:cpPlan(sel).map(x=>({id:x.id,hecho:!!x.hecho})),nota:(sel.planEstudio||{}).nota||''};
+    const d=CP.draft,on=new Set(d.mods.map(x=>x.id)),redo=()=>cpDraw();
+    right.append(h('div',{class:'row',style:'justify-content:space-between'},h('h3',{style:'font-size:18px'},sel.name||'Sin nombre'),h('button',{class:'btn',style:'min-height:34px;font-size:13px',onclick:()=>goChat(sel.id)},'Abrir su chat')),
+      h('span',{class:'small',style:'color:var(--acctx);font-weight:600'},'1 · Elige los módulos'),
+      h('div',{class:'row',style:'gap:6px'},CP.data.modulos.map(m=>h('button',{class:'fchip','aria-pressed':String(on.has(m.id)),title:m.d,onclick:()=>{const i=d.mods.findIndex(x=>x.id===m.id);i>=0?d.mods.splice(i,1):d.mods.push({id:m.id,hecho:false});redo();}},(m.nuevo?'★ ':'')+m.n))),
+      h('span',{class:'small',style:'color:var(--acctx);font-weight:600'},'2 · Orden del plan'),
+      d.mods.length?h('div',{style:'display:flex;flex-direction:column;gap:6px'},d.mods.map((x,i)=>h('div',{class:'item',style:'padding:8px 12px;flex-wrap:nowrap;gap:10px'},h('input',{type:'checkbox','aria-label':'Ya lo vio: '+cpMod(x.id).n,checked:x.hecho,style:'width:20px;height:20px;flex:0 0 20px',onchange:e=>{x.hecho=e.target.checked;redo();}}),
+        h('span',{style:'flex:1 1 auto;min-width:0;'+(x.hecho?'text-decoration:line-through;color:var(--mute)':'')},(i+1)+'. '+cpMod(x.id).n),
+        h('button',{class:'colbtn','aria-label':'Subir',disabled:i===0,onclick:()=>{[d.mods[i-1],d.mods[i]]=[d.mods[i],d.mods[i-1]];redo();}},'↑'),h('button',{class:'colbtn','aria-label':'Bajar',disabled:i===d.mods.length-1,onclick:()=>{[d.mods[i+1],d.mods[i]]=[d.mods[i],d.mods[i+1]];redo();}},'↓')))):h('span',{class:'mute small'},'Todavía no has elegido módulos.'),
+      h('div',{class:'row'},h('button',{class:'btn pri',onclick:async()=>{if(await save(S.db.doc('leads/'+sel.id).update({planEstudio:{modulos:d.mods.map(x=>({id:x.id,hecho:!!x.hecho})),nota:d.nota,at:Date.now(),by:S.me.email}})))toast('Plan de estudios guardado.');}},'Guardar plan'),
+        h('button',{class:'btn',disabled:!d.mods.length,onclick:e=>cpPlanImg(sel,d,e.currentTarget)},'Descargar plan (imagen)')),
+      h('span',{class:'mute small'},'Marca la casilla de un módulo cuando el artista ya lo vio. La imagen es para enviársela al artista.'));}
+  b.replaceChildren(h('div',{class:'row',style:'align-items:flex-start'},list,right));}
+let h2cP=null;const cpH2C=()=>h2cP||(h2cP=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';s.onload=()=>ok(window.html2canvas);s.onerror=()=>{h2cP=null;ko(new Error('x'));};document.head.append(s);}));
+async function cpPlanImg(l,d,btn){btn.disabled=true;const t0=btn.textContent;btn.textContent='Preparando…';
+  const coord=(CP.data.cfg.coord||'').trim()||'tu coordinadora',done=d.mods.filter(x=>x.hecho).length;
+  const box=h('div',{style:'position:fixed;left:-10000px;top:0;width:760px;background:#fff;padding:22px;font-family:Inter,Arial,sans-serif;color:#13202A;line-height:1.45'},
+    h('div',{style:'background:#081423;color:#fff;border-radius:14px;padding:36px 38px 30px'},h('div',{style:'font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#22D3FF;font-weight:700'},'Creando Sueños · Ruta 500'),h('div',{style:"font-family:'Space Grotesk',Arial,sans-serif;font-size:40px;font-weight:700;line-height:1.05;margin:10px 0 8px"},'Tu plan de estudio'),h('div',{style:'font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#93AEC6;font-weight:600'},'Preparado para'),h('div',{style:'font-size:20px;font-weight:600'},l.name||''),
+      h('div',{style:'margin-top:18px;font-size:13px;font-weight:600;color:#C3D8EA'},d.mods.length+(d.mods.length===1?' módulo':' módulos')+(done?' · '+done+' ya visto'+(done===1?'':'s'):''))),
+    h('div',{style:'padding:26px 14px 6px'},h('div',{style:'font-size:15px;color:#5A6A77;margin-bottom:22px'},'Esta es tu ruta dentro de la comunidad: los módulos que vas a ver, en el orden en que te recomendamos avanzar. Ve paso a paso, sin saltarte ninguno.'),
+      d.mods.map((x,i)=>{const m=cpMod(x.id);return h('div',{style:'display:flex;gap:16px;align-items:flex-start;margin-bottom:14px'},h('div',{style:'flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:'+(x.hecho?'#2B8A5A':'#1E86D6')+';color:#fff;font-weight:700;font-size:18px;text-align:center;line-height:44px'},x.hecho?'✓':String(i+1)),
+        h('div',{style:'flex:1 1 auto;border:1px solid #D6DEE4;border-left:4px solid '+(x.hecho?'#2B8A5A':'#1E86D6')+';border-radius:12px;padding:12px 16px;background:'+(x.hecho?'#F4FAF7':'#fff')},h('div',{style:'font-size:17px;font-weight:700'},m.n+(x.hecho?'  · Completado':'')),h('div',{style:'font-size:14px;color:#5A6A77;margin-top:3px'},m.d||'')));}),
+      h('div',{style:'margin-top:14px;background:#F1F4F6;border-radius:12px;padding:16px 20px;font-size:14px'},h('div',{style:'font-weight:700;font-size:16px;margin-bottom:6px'},'Cómo aprovechar tu plan'),h('div',{},'• Encuentras cada módulo en la sección Cursos de Skool.'),h('div',{},'• Lo que veas en cada clase, aplícalo antes de pasar a la siguiente.'),h('div',{},'• Si tienes una duda, escríbele a '+coord+' por el chat de Skool o llévala a las sesiones en vivo del Calendario.')),
+      h('div',{style:'margin-top:20px;padding-top:12px;border-top:1px solid #D6DEE4;font-size:12px;color:#5A6A77;display:flex;justify-content:space-between'},h('b',{style:'color:#13202A'},'Creando Sueños · Ruta 500'),h('span',{},'De artista con talento a artista con estrategia'))));
+  document.body.append(box);
+  try{const h2c=await cpH2C(),cv=await h2c(box,{scale:2,backgroundColor:'#ffffff',logging:false}),blob=await new Promise(r=>cv.toBlob(r,'image/png')),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Plan de estudio - '+String(l.name||'artista').replace(/[^\p{L}\p{N} _-]/gu,'').trim()+'.png';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Imagen descargada.');}
+  catch(e){toast('No se pudo crear la imagen. Revisa la conexión e intenta de nuevo.');}
+  box.remove();btn.disabled=false;btn.textContent=t0;}
+/* --- preguntas --- */
+function cpAskTab(b){
+  const admin=S.me.role==='admin',D=CP.data;
+  const msgs=h('div',{id:'cpMsgs',style:'display:flex;flex-direction:column;gap:10px;min-height:160px;max-height:50vh;overflow:auto'},CP.chat.length?CP.chat.map(m=>h('div',{style:'max-width:85%;padding:10px 14px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;'+(m.rol==='tu'?'align-self:flex-end;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#021824':'align-self:flex-start;background:var(--chip);border:1px solid var(--line)')},m.texto)):h('span',{class:'mute'},'Pregunta lo que necesites sobre la comunidad, las clases o la metodología. El Copiloto responde con el material de Ruta 500.'));
+  const inp=h('textarea',{class:'inp',id:'cpIn',rows:2,'aria-label':'Tu pregunta',placeholder:'Escribe tu pregunta…',style:'flex:1 1 320px',onkeydown:e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}});
+  const note=h('span',{class:'mute small',id:'cpNote','aria-live':'polite'},CP.busy?'Pensando…':'');
+  async function send(){const q=inp.value.trim();if(!q||CP.busy)return;CP.chat.push({rol:'tu',texto:q});CP.busy=true;CP.last=null;cpDraw();
+    try{const r=await api('/api/cop/ask',{q,hist:CP.chat.slice(0,-1)});CP.chat.push({rol:'copiloto',texto:r.respuesta});CP.last={pregunta:q,respuesta:r.respuesta};}catch(e){CP.chat.push({rol:'copiloto',texto:'No pude responder: '+e.message});}
+    CP.busy=false;if(S.view==='copiloto'&&CP.tab==='preguntas'){cpDraw();const m=document.getElementById('cpMsgs');if(m)m.scrollTop=m.scrollHeight;}}
+  const keyIn=h('input',{class:'inp',type:'password',id:'cpKey',autocomplete:'off','aria-label':'Llave de Anthropic',placeholder:'Pega aquí la llave (empieza por sk-ant-)',style:'flex:1 1 280px'});
+  const aiBox=!D.ai?h('section',{class:'panel',style:'border-color:var(--warn)'},h('h3',{},'Falta conectar la inteligencia artificial'),h('span',{style:'color:var(--soft)'},'Para que el Copiloto responda preguntas dentro de Vértice necesita una llave de Anthropic (los creadores de Claude). Se paga por uso, directo a Anthropic. Mientras tanto puedes consultar las preguntas frecuentes de abajo.'),
+      admin?h('div',{class:'row'},keyIn,h('button',{class:'btn pri',onclick:async()=>{try{await api('/api/cop/aikey',{key:keyIn.value});toast('Inteligencia artificial conectada.');await cpLoad(true);}catch(e){toast(e.message);}}},'Conectar')):h('span',{class:'mute small'},'Pídele al administrador que la conecte.')):null;
+  const faq=h('section',{class:'panel'},h('h3',{},'Preguntas frecuentes'),D.faq.length?D.faq.map(f=>CP.faqEdit===f.id?h('div',{class:'item',style:'flex-direction:column;align-items:stretch;gap:8px'},h('textarea',{class:'inp',id:'cpFaqEd',rows:3,value:f.pregunta}),h('div',{class:'row'},h('button',{class:'btn pri',onclick:async()=>{try{await api('/api/cop/faq',{op:'edit',id:f.id,pregunta:document.getElementById('cpFaqEd').value});CP.faqEdit=null;await cpLoad(true);}catch(e){toast(e.message);}}},'Guardar'),h('button',{class:'btn',onclick:()=>{CP.faqEdit=null;cpDraw();}},'Cancelar')))
+      :h('details',{class:'checks'},h('summary',{},f.pregunta),h('div',{style:'padding:2px 14px 12px;display:flex;flex-direction:column;gap:8px'},h('span',{style:'white-space:pre-wrap;overflow-wrap:anywhere'},f.respuesta),h('div',{class:'row'},h('button',{class:'btn',style:'min-height:34px',onclick:async()=>{try{await navigator.clipboard.writeText(f.respuesta);toast('Respuesta copiada.');}catch(e){}}},'Copiar respuesta'),h('button',{class:'btn',style:'min-height:34px',onclick:()=>{CP.faqEdit=f.id;cpDraw();}},'Editar pregunta'),h('button',{class:'btn dan',style:'min-height:34px',onclick:async()=>{try{await api('/api/cop/faq',{op:'delete',id:f.id});toast('Pregunta borrada.');await cpLoad(true);}catch(e){toast(e.message);}}},'Borrar'))))):h('span',{class:'mute small'},'Aún no hay preguntas guardadas.'));
+  b.replaceChildren(aiBox,h('section',{class:'panel'},h('h3',{},'Preguntas'),msgs,h('div',{class:'row',style:'align-items:flex-end'},inp,h('button',{class:'btn pri',disabled:CP.busy||!D.ai,onclick:send},'Preguntar')),h('div',{class:'row'},note,CP.last&&h('button',{class:'btn',style:'min-height:34px',onclick:async()=>{try{await api('/api/cop/faq',{op:'add',pregunta:CP.last.pregunta,respuesta:CP.last.respuesta});CP.last=null;toast('Guardada en preguntas frecuentes.');await cpLoad(true);}catch(e){toast(e.message);}}},'Guardar en preguntas frecuentes'))),faq);}
+/* --- cerebro --- */
+function cpBrainTab(b){
+  const D=CP.data,nf=n=>n.toLocaleString('es-CO'),bib=D.clases.reduce((n,c)=>n+(c.resumen||'').length+(c.puntos||[]).join('').length+(c.pasos||[]).join('').length,0);
+  const ta=(id,val,rows)=>h('textarea',{class:'inp',id,rows,value:val||'',style:'font-size:13.5px;line-height:1.45'});
+  const saveCfg=async()=>{const g=id=>document.getElementById(id).value;try{await api('/api/cop/cfg',{metodo:g('cpMet'),reglas:g('cpReg'),extra:g('cpExt'),coord:g('cpCoord')});toast('Cerebro guardado. Se usa desde la próxima pregunta.');await cpLoad(true);}catch(e){toast(e.message);}};
+  const est=D.est.length?D.est:[{id:'central',nombre:'General'}];
+  const form=c=>{const k=c?c.id:'nueva',f=(n,label,node)=>h('label',{for:'cf_'+n+k},label,node),tx=(n,v)=>h('input',{class:'inp',id:'cf_'+n+k,value:v||''}),ar=(n,v,r)=>h('textarea',{class:'inp',id:'cf_'+n+k,rows:r,value:v||''}),g=n=>document.getElementById('cf_'+n+k).value;
+    return h('div',{style:'display:flex;flex-direction:column;gap:10px;padding:6px 14px 14px'},h('div',{class:'row'},f('est','Estación',h('select',{class:'inp',id:'cf_est'+k},est.map(e=>h('option',{value:e.id,selected:(c?c.estacion:'central')===e.id},e.nombre)))),f('ord','Orden',h('input',{class:'inp',id:'cf_ord'+k,type:'number',min:0,value:c&&c.orden?c.orden:''}))),
+      f('mod','Módulo',tx('mod',c&&c.modulo)),f('tit','Título de la clase',tx('tit',c&&c.titulo)),f('prof','Quién la dicta',tx('prof',c&&c.profesor)),f('res','Resumen',ar('res',c&&c.resumen,4)),f('pun','Puntos clave (uno por línea)',ar('pun',((c&&c.puntos)||[]).join('\n'),5)),f('pas','Pasos (uno por línea)',ar('pas',((c&&c.pasos)||[]).join('\n'),3)),f('her','Herramientas (separadas por coma)',tx('her',((c&&c.herramientas)||[]).join(', '))),f('para','Útil cuando (en qué duda sirve)',ar('para',c&&c.paraResponder,2)),
+      h('div',{class:'row'},h('button',{class:'btn pri',onclick:async()=>{try{await api('/api/cop/clase',{id:c?c.id:'',data:{estacion:g('est'),orden:g('ord'),modulo:g('mod'),titulo:g('tit'),profesor:g('prof'),resumen:g('res'),puntos:g('pun'),pasos:g('pas'),herramientas:g('her'),paraResponder:g('para')}});CP.edit=null;toast('Clase guardada.');await cpLoad(true);}catch(e){toast(e.message);}}},'Guardar clase'),h('button',{class:'btn',onclick:()=>{CP.edit=null;cpDraw();}},'Cancelar'),
+        c&&h('button',{class:'btn dan',style:'margin-left:auto',onclick:async e=>{if(e.target.dataset.sure!=='1'){e.target.dataset.sure='1';e.target.textContent='Toca otra vez para eliminar';return;}try{await api('/api/cop/clase',{op:'delete',id:c.id});CP.edit=null;toast('Clase eliminada.');await cpLoad(true);}catch(x){toast(x.message);}}},'Eliminar')));};
+  const groups=est.filter(e=>D.clases.some(c=>c.estacion===e.id)).map(e=>h('details',{class:'checks',open:CP.openEst===e.id,ontoggle:ev=>{if(ev.target.open)CP.openEst=e.id;else if(CP.openEst===e.id)CP.openEst=null;}},h('summary',{},e.nombre+(e.tema?' · '+e.tema:''),h('span',{class:'mute',style:'font-weight:500'},' · '+D.clases.filter(c=>c.estacion===e.id).length+' clases')),
+    h('div',{style:'padding:4px 10px 12px;display:flex;flex-direction:column;gap:6px'},D.clases.filter(c=>c.estacion===e.id).sort((x,y)=>(x.orden||0)-(y.orden||0)||(x.titulo||'').localeCompare(y.titulo||'')).map(c=>CP.edit===c.id?h('div',{class:'item',style:'display:block;padding:0'},form(c)):h('details',{class:'item',style:'display:block;padding:8px 12px'},h('summary',{style:'cursor:pointer;font-weight:600'},(c.orden?c.orden+'. ':'')+c.titulo,h('span',{class:'mute',style:'font-weight:400'},' · '+(c.modulo||'')+(c.profesor?' · '+c.profesor:''))),
+      h('div',{style:'display:flex;flex-direction:column;gap:6px;padding-top:8px;font-size:14px'},c.resumen&&h('span',{},c.resumen),(c.puntos||[]).length>0&&h('ul',{style:'margin:0;padding-left:18px'},c.puntos.map(x=>h('li',{},x))),(c.pasos||[]).length>0&&h('span',{},h('b',{},'Pasos: '),c.pasos.join(' → ')),(c.herramientas||[]).length>0&&h('span',{},h('b',{},'Herramientas: '),c.herramientas.join(', ')),c.paraResponder&&h('span',{class:'mute small'},'Útil cuando: '+c.paraResponder),h('button',{class:'btn',style:'align-self:flex-start;min-height:34px',onclick:()=>{CP.edit=c.id;CP.openEst=e.id;cpDraw();}},'Editar')))))));
+  b.replaceChildren(h('div',{class:'tiles'},[[D.clases.length,'Clases cargadas'],[nf(bib),'Caracteres de biblioteca'],[nf((D.cfg.metodo||'').length+(D.cfg.reglas||'').length),'Metodología y reglas'],[D.faq.length,'Preguntas frecuentes']].map(x=>h('div',{class:'tile'},h('b',{},x[0]),h('span',{},x[1])))),
+    h('section',{class:'panel'},h('div',{class:'row',style:'justify-content:space-between'},h('h3',{},'Biblioteca de clases'),h('button',{class:'btn pri',style:'min-height:36px',onclick:()=>{CP.edit='nueva';cpDraw();}},'Agregar clase')),h('span',{class:'mute small'},'Fichas de cada clase de Skool. El Copiloto las usa para responder dudas y nombrar la clase exacta.'),CP.edit==='nueva'&&h('div',{class:'item',style:'display:block;padding:0'},h('strong',{style:'display:block;padding:12px 14px 0'},'Clase nueva'),form(null)),groups.length?groups:h('span',{class:'mute'},'Todavía no hay clases cargadas.')),
+    h('section',{class:'panel'},h('h3',{},'Metodología que lee el Copiloto'),ta('cpMet',D.cfg.metodo,14),h('h3',{},'Reglas del Copiloto'),h('span',{class:'mute small'},'Una regla por línea.'),ta('cpReg',D.cfg.reglas,12),h('label',{for:'cpCoord'},'Nombre de la coordinadora',h('input',{class:'inp',id:'cpCoord',value:D.cfg.coord||''})),h('label',{for:'cpExt'},'Criterios extra de Juanpa',ta('cpExt',D.cfg.extra,5)),h('div',{class:'row'},h('button',{class:'btn pri',onclick:saveCfg},'Guardar cerebro'))));}
 function viewFinanzas(){
   const sig=((S.me&&S.me.fin)||[]).join(','),old=document.getElementById('finFrame');if(old&&old.dataset.sig===sig)return;
   if(!sig){main.replaceChildren(h('h1',{style:'font-size:26px'},'Finanzas'),h('p',{class:'note'},'Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.'));return;}
@@ -916,7 +1010,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Progreso'],['embudos','Embudos'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas']];
+const SECS=[['resumen','Progreso'],['embudos','Embudos'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas'],['copiloto','Copiloto Ruta 500']];
 
 /* ---------- acceso ---------- */
 function showLogin(){
@@ -941,7 +1035,7 @@ function makeDb(){
 /* ---------- arranque ---------- */
 function render(){
   paintNav();if(S.me&&!can(S.view)){route();}
-  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas','calendario','finanzas'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
+  if(S.me&&!(S.me.perms||[]).some(x=>['resumen','embudos','chat','tareas','calendario','finanzas','copiloto'].includes(x))){main.replaceChildren(h('h1',{style:'font-size:26px'},'Sin acceso'),h('p',{class:'note'},'Tu usuario todavía no tiene secciones activas. Pídele al administrador que te dé acceso.'));return;}
   document.querySelectorAll('#nav a').forEach(a=>a.getAttribute('href')==='#'+S.view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   if(document.getElementById('convDlg')){drawBoard();drawChat();return;}
   if(document.querySelector('dialog[open]:not(#leadDlg)'))return;
@@ -951,10 +1045,10 @@ function render(){
   if((act==='q'||/^fl_/.test(act||''))&&S.view==='embudos'){drawBoard();return;}
   {const ae=document.activeElement;if(S.view==='tareas'&&ae&&ae.tagName==='INPUT'&&ae.closest('#tboard')&&document.getElementById('tboard'))return;}
   if(act==='autoCol'||/^cal_/.test(act||''))return;
-  ({finanzas:viewFinanzas,recursos:viewRecursos,resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
+  ({finanzas:viewFinanzas,recursos:viewRecursos,copiloto:viewCopiloto,resumen:viewResumen,tareas:viewTareas,calendario:viewCalendario,embudos:viewEmbudos,recordatorios:viewRules,respuestas:viewReplies,whatsapp:viewWa,equipo:viewTeam})[S.view]();
 }
 function can(v){return !S.me||v==='recursos'||(S.me.perms||[]).includes(v);}
-function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','tareas','calendario','resumen','finanzas'].find(can)||'embudos');}
+function route(){const v=location.hash.slice(1);S.view=VIEWS.includes(v)&&can(v)?v:(['embudos','tareas','calendario','resumen','finanzas','copiloto'].find(can)||'embudos');}
 function paintNav(){const n=S.me?S.leads.filter(mine).length:0;document.querySelectorAll('#nav a').forEach(a=>{const v=a.getAttribute('href').slice(1);a.style.display=can(v)?'':'none';
     if(v==='embudos'||v==='chat'){let b=a.querySelector('.nb');if(n&&!b){b=document.createElement('span');b.className='nb';a.appendChild(b);}if(b){if(!n)b.remove();else{b.textContent=n>99?'99+':n;b.title=n+(n===1?' lead que te enviaron':' leads que te enviaron');}}}});checkAsg();}
 function checkAsg(){if(!S.me||!S.ready||!S.ready.leads)return;const cur=S.leads.filter(mine),key=l=>'a'+l.id+(l.assignedAt||'');if(!S.asgSeen){S.asgSeen=new Set(cur.map(key));return;}

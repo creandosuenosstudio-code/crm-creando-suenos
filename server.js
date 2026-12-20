@@ -79,7 +79,7 @@ try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
-const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
+const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const settings = () => getDoc('settings', 'main') || {};
@@ -270,6 +270,37 @@ async function resThumb(r) {
     try { fs.writeFileSync(base + '.src', key); fs.writeFileSync(base + '.none', ''); fs.unlinkSync(base + '.img'); } catch {} return false;
   })().finally(() => resBusy.delete(r.id));
   resBusy.set(r.id, job); return job;
+}
+/* Copiloto Ruta 500: cerebro (metodología, reglas, clases), preguntas con IA y preguntas frecuentes */
+const AI_API = process.env.AI_API || 'https://api.anthropic.com/v1/messages', AI_MODEL = process.env.AI_MODEL || 'claude-sonnet-5-5';
+const copCfg = () => getDoc('cop_cfg', 'main') || { metodo: '', reglas: '', extra: '', coord: '', est: [], modulos: [] };
+const copTxt = (x, n) => String(x == null ? '' : x).slice(0, n);
+const copList = (x, n) => (Array.isArray(x) ? x : String(x || '').split('\n')).map(y => String(y).trim()).filter(Boolean).slice(0, 60).map(y => y.slice(0, n));
+function copImport(keyHex) {
+  const f = path.join(__dirname, 'seed', 'copiloto.enc'); if (!fs.existsSync(f)) throw new Error('No hay archivo para importar');
+  const raw = fs.readFileSync(f), key = Buffer.from(String(keyHex), 'hex'); if (key.length !== 32) throw new Error('La llave no es válida');
+  const d = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12)); d.setAuthTag(raw.subarray(12, 28));
+  let seed; try { seed = JSON.parse(require('zlib').gunzipSync(Buffer.concat([d.update(raw.subarray(28)), d.final()])).toString('utf8')); } catch { throw new Error('La llave no abre el archivo'); }
+  const old = copCfg();
+  setDoc('cop_cfg', 'main', { metodo: old.metodo || copTxt(seed.cfg.metodo, 60000), reglas: old.reglas || copTxt(seed.cfg.reglas, 60000), extra: old.extra || copTxt(seed.cfg.extra, 60000), coord: old.coord || copTxt(seed.cfg.coord, 60), est: seed.est || [], modulos: seed.modulos || [], at: Date.now() });
+  let nc = 0, nf = 0;
+  if (!all('cop_clases').length) for (const c of seed.clases || []) { setDoc('cop_clases', /^[\w-]{1,40}$/.test(c.id) ? c.id : newId(), { estacion: copTxt(c.estacion, 20), modulo: copTxt(c.modulo, 200), titulo: copTxt(c.titulo, 300), profesor: copTxt(c.profesor, 120), orden: Number(c.orden) || 0, resumen: copTxt(c.resumen, 8000), puntos: copList(c.puntos, 1200), pasos: copList(c.pasos, 1200), herramientas: copList(c.herramientas, 200), paraResponder: copTxt(c.paraResponder, 2000) }); nc++; }
+  if (!all('cop_faq').length) for (const q0 of seed.faq || []) { setDoc('cop_faq', newId(), { pregunta: copTxt(q0.pregunta, 2000), respuesta: copTxt(q0.respuesta, 6000), at: Date.parse(q0.creado) || Date.now() }); nf++; }
+  return { clases: nc, faq: nf };
+}
+function copRelevant(qs) {
+  const est = Object.fromEntries((copCfg().est || []).map(e => [e.id, e.nombre])), pal = [...new Set(String(qs).toLowerCase().match(/[a-zñáéíóúü0-9]{4,}/g) || [])];
+  const blocks = all('cop_clases').map(({ data: c }) => { const p = ['[' + (est[c.estacion] || c.estacion) + ' · módulo ' + (c.modulo || '') + ' · clase «' + c.titulo + '»]']; if (c.resumen) p.push(c.resumen); if ((c.puntos || []).length) p.push('Puntos clave: ' + c.puntos.join('; ')); if ((c.pasos || []).length) p.push('Pasos: ' + c.pasos.join('; ')); if (c.paraResponder) p.push('Útil cuando: ' + c.paraResponder); const t = p.join(' '), n = t.toLowerCase(); let sc = pal.filter(w => n.includes(w)).length; if (/Guía de respuestas/.test(c.modulo || '')) sc += 1000; return { t, sc }; }).sort((a, b) => b.sc - a.sc);
+  let out = '', tot = 0; for (const b of blocks) { if (tot + b.t.length > 60000) break; out += b.t + '\n'; tot += b.t.length; } return out || '(sin clases relevantes)';
+}
+async function copAsk(qs, hist) {
+  const key = meta('aiKey'); if (!key) throw new Error('La inteligencia artificial todavía no está conectada.');
+  const c = copCfg(), conv = (Array.isArray(hist) ? hist : []).slice(-12).map(m => (m.rol === 'tu' ? 'Pregunta' : 'Copiloto') + ': ' + copTxt(m.texto, 3000)).join('\n');
+  const prompt = 'Eres el copiloto de Ruta 500, la comunidad de Juanpa (Creando Sueños Studio) para artistas cristianos. Te hacen una pregunta sobre la comunidad, Skool, las clases o la metodología. Responde con la metodología, la biblioteca de clases y la guía del chat interno. Si la respuesta no está en el material, dilo y sugiere decir «déjame averiguo y te confirmo». Lenguaje claro, español latino, tuteo, cálido y de fe. Máximo 200 palabras. Responde solo con el texto de la respuesta, sin títulos ni formato.\n\nMETODOLOGÍA:\n' + c.metodo + '\n\nREGLAS:\n' + c.reglas + '\n\nBIBLIOTECA DE CLASES Y GUÍA DEL CHAT INTERNO:\n' + copRelevant(qs) + '\n\nCRITERIOS EXTRA DE JUANPA:\n' + (String(c.extra || '').trim() || '(ninguno)') + '\n\nCONVERSACIÓN HASTA AHORA:\n' + conv + '\nPregunta: ' + qs;
+  const r = await fetch(AI_API, { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: AI_MODEL, max_tokens: 900, messages: [{ role: 'user', content: prompt }] }), signal: AbortSignal.timeout(60000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 401 ? 'La llave de la inteligencia artificial no es válida.' : r.status === 429 ? 'Se alcanzó el límite de uso por ahora. Intenta en unos minutos.' : r.status === 400 && /credit|billing/i.test(JSON.stringify(j)) ? 'La cuenta de inteligencia artificial no tiene saldo.' : 'La inteligencia artificial respondió ' + r.status);
+  const t = ((j.content || []).find(x => x && x.type === 'text') || {}).text || ''; if (!t.trim()) throw new Error('No llegó respuesta. Intenta de nuevo.'); return t.trim();
 }
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
@@ -493,6 +524,21 @@ http.createServer(async (req, res) => {
         const buf = Buffer.from(m[2], 'base64'); if (buf.length < 80 || buf.length > 1.5e6) return send(res, 400, { error: 'La imagen está vacía o pesa demasiado' });
         fs.writeFileSync(base + '.img', buf); fs.writeFileSync(base + '.type', m[1]); fs.writeFileSync(base + '.up', ''); try { fs.unlinkSync(base + '.none'); } catch {}
         return send(res, 200, { ok: true });
+      }
+      if (p.startsWith('/api/cop/')) {
+        if (!me.perms.includes('copiloto')) return send(res, 403, { error: 'No tienes acceso al Copiloto' });
+        if (p === '/api/cop/data') { const c = copCfg(); return send(res, 200, { cfg: { metodo: c.metodo, reglas: c.reglas, extra: c.extra, coord: c.coord }, est: c.est || [], modulos: c.modulos || [], clases: all('cop_clases').map(x => ({ id: x.id, ...x.data })), faq: all('cop_faq').map(x => ({ id: x.id, ...x.data })).sort((a, b) => (b.at || 0) - (a.at || 0)), ai: !!meta('aiKey'), seed: admin && !all('cop_clases').length && fs.existsSync(path.join(__dirname, 'seed', 'copiloto.enc')) }); }
+        if (p === '/api/cop/cfg') { const c = copCfg(); setDoc('cop_cfg', 'main', { ...c, metodo: copTxt(b.metodo, 60000), reglas: copTxt(b.reglas, 60000), extra: copTxt(b.extra, 60000), coord: copTxt(b.coord, 60), at: Date.now() }); return send(res, 200, { ok: true }); }
+        if (p === '/api/cop/clase') { const id = String(b.id || ''); if (b.op === 'delete') { if (!getDoc('cop_clases', id)) return send(res, 404, { error: 'Esa clase ya no existe' }); delDoc('cop_clases', id); return send(res, 200, { ok: true }); }
+          const d = b.data || {}, titulo = copTxt(d.titulo, 300).trim(); if (!titulo) return send(res, 400, { error: 'Escribe el título de la clase' }); if (id && !getDoc('cop_clases', id)) return send(res, 404, { error: 'Esa clase ya no existe' });
+          const nid = id || newId(); setDoc('cop_clases', nid, { estacion: copTxt(d.estacion, 20) || 'central', modulo: copTxt(d.modulo, 200), titulo, profesor: copTxt(d.profesor, 120), orden: Number(d.orden) || 0, resumen: copTxt(d.resumen, 8000), puntos: copList(d.puntos, 1200), pasos: copList(d.pasos, 1200), herramientas: copList(Array.isArray(d.herramientas) ? d.herramientas : String(d.herramientas || '').split(','), 200), paraResponder: copTxt(d.paraResponder, 2000) }); return send(res, 200, { ok: true, id: nid }); }
+        if (p === '/api/cop/faq') { const id = String(b.id || ''); if (b.op === 'delete') { delDoc('cop_faq', id); return send(res, 200, { ok: true }); } const pr = copTxt(b.pregunta, 2000).trim(); if (!pr) return send(res, 400, { error: 'La pregunta no puede quedar vacía' });
+          if (b.op === 'edit') { const f = getDoc('cop_faq', id); if (!f) return send(res, 404, { error: 'Esa pregunta ya no existe' }); setDoc('cop_faq', id, { ...f, pregunta: pr }); return send(res, 200, { ok: true }); }
+          const rs = copTxt(b.respuesta, 6000).trim(); if (!rs) return send(res, 400, { error: 'Falta la respuesta' }); setDoc('cop_faq', newId(), { pregunta: pr, respuesta: rs, at: Date.now(), by: me.email }); return send(res, 200, { ok: true }); }
+        if (p === '/api/cop/ask') { const qs = copTxt(b.q, 3000).trim(); if (!qs) return send(res, 400, { error: 'Escribe la pregunta' }); try { return send(res, 200, { respuesta: await copAsk(qs, b.hist) }); } catch (e) { return send(res, 400, { error: e.name === 'TimeoutError' ? 'La respuesta tardó demasiado. Intenta de nuevo.' : e.message }); } }
+        if (p === '/api/cop/aikey') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const k = String(b.key || '').trim(); if (b.remove) { setMeta('aiKey', ''); version++; return send(res, 200, { ok: true }); } if (!/^sk-ant-[\w-]{20,300}$/.test(k)) return send(res, 400, { error: 'Eso no parece una llave de Anthropic (empieza por sk-ant-).' }); setMeta('aiKey', k); version++; return send(res, 200, { ok: true }); }
+        if (p === '/api/cop/import') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); try { return send(res, 200, { ok: true, ...copImport(b.key) }); } catch (e) { return send(res, 400, { error: e.message }); } }
+        return send(res, 404, { error: 'No existe' });
       }
       if (p === '/api/week') {
         const r = weekRange(), mine = await weekStats(q('SELECT email,name,role,cal FROM users WHERE email=?', me.email)[0], r), out = { from: r.from, to: r.to, me: mine, mailReady: mailReady() };
