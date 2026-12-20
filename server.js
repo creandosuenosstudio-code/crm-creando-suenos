@@ -206,6 +206,45 @@ function finSkin(html, me) {
   let i = html.indexOf('</head>'); if (i < 0) return html; html = html.slice(0, i) + add + html.slice(i);
   i = html.lastIndexOf('</body>'); return i < 0 ? html + js : html.slice(0, i) + js + html.slice(i);
 }
+/* productividad semanal (lunes a domingo, hora de Colombia) */
+const BOG = -5 * 3600e3, WEEK_DAY = 6, WEEK_HOUR = 17;
+function weekRange(now = Date.now()) { const d = new Date(now + BOG), dow = (d.getUTCDay() + 6) % 7, from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow) - BOG; return { from, to: from + 7 * 864e5, key: new Date(from + BOG).toISOString().slice(0, 10) }; }
+const weekLevel = p => p == null ? 'Sin tareas' : p >= 90 ? 'Destacado' : p >= 70 ? 'Bueno' : p >= 40 ? 'En progreso' : 'Bajo';
+async function weekStats(u, r) {
+  const b = all('boards').find(x => x.data.owner === u.email), cards = b ? (b.data.lists || []).flatMap(l => l.cards || []) : [];
+  const done = cards.filter(c => c.done).length, pend = cards.filter(c => !c.done).map(c => String(c.text || '').slice(0, 120));
+  let citas = null, hechas = null; const cid = calOf(u);
+  if (cid && calKey()) { try { const ev = (await calEvents(cid, r.from, r.to)).filter(e => !e.allDay); citas = ev.length; hechas = ev.filter(e => new Date(e.end).getTime() <= Date.now()).length; } catch {} }
+  const pct = cards.length ? Math.round(done / cards.length * 100) : null;
+  return { email: u.email, name: u.name || u.email, total: cards.length, done, pend, citas, hechas, pct, level: weekLevel(pct) };
+}
+const weekUsers = () => q('SELECT email,name,role,cal FROM users WHERE hash IS NOT NULL');
+const weekHist = () => { try { const a = JSON.parse(meta('weekHist') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const weekColor = p => p == null ? '#6b7d90' : p >= 90 ? '#0a8f5a' : p >= 70 ? '#1E86D6' : p >= 40 ? '#b7791f' : '#c0392b';
+function weekMailOne(x, r) {
+  const d = t => new Date(t + BOG).toISOString().slice(8, 10) + '/' + new Date(t + BOG).toISOString().slice(5, 7);
+  return '<p>Hola ' + esc(String(x.name).split(' ')[0]) + ',</p><p>Así te fue en la semana del ' + d(r.from) + ' al ' + d(r.to - 864e5) + ':</p>'
+    + (x.total ? '<p style="font-size:30px;font-weight:bold;margin:8px 0;color:' + weekColor(x.pct) + '">' + x.pct + '% · ' + esc(x.level) + '</p><p><b>Tareas:</b> hiciste ' + x.done + ' de ' + x.total + '.</p>' : '<p>Esta semana no tuviste tareas en tu tablero.</p>')
+    + (x.citas != null ? '<p><b>Citas en tu calendario:</b> ' + x.citas + '.</p>' : '')
+    + (x.pend.length ? '<p><b>Te faltó:</b></p><ul>' + x.pend.slice(0, 20).map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + (x.pend.length > 20 ? '<p>Y ' + (x.pend.length - 20) + ' más.</p>' : '') : (x.total ? '<p>No te quedó nada pendiente. ¡Semana completa!</p>' : ''))
+    + '<p><a href="' + esc(SELF) + '">Abrir Vértice</a></p>';
+}
+function weekMailTeam(rows, r) {
+  const d = t => new Date(t + BOG).toISOString().slice(8, 10) + '/' + new Date(t + BOG).toISOString().slice(5, 7), td = 'style="padding:6px 10px;border-bottom:1px solid #d5dde6;text-align:left"';
+  return '<p>Resumen del equipo, semana del ' + d(r.from) + ' al ' + d(r.to - 864e5) + ':</p><table style="border-collapse:collapse;font-size:14px"><tr><th ' + td + '>Persona</th><th ' + td + '>Tareas</th><th ' + td + '>Avance</th><th ' + td + '>Citas</th><th ' + td + '>Nivel</th></tr>'
+    + rows.map(x => '<tr><td ' + td + '>' + esc(x.name) + '</td><td ' + td + '>' + x.done + ' de ' + x.total + '</td><td ' + td + '>' + (x.pct == null ? '—' : x.pct + '%') + '</td><td ' + td + '>' + (x.citas == null ? '—' : x.citas) + '</td><td ' + td + '><b style="color:' + weekColor(x.pct) + '">' + esc(x.level) + '</b></td></tr>').join('') + '</table><p><a href="' + esc(SELF) + '">Abrir Vértice</a></p>';
+}
+async function weekReport(onlyTo) {
+  const r = weekRange(), us = weekUsers(), rows = []; for (const u of us) rows.push(await weekStats(u, r));
+  rows.sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct));
+  if (!onlyTo) { const hist = weekHist().filter(h => h.week !== r.key); hist.push({ week: r.key, at: Date.now(), rows: rows.map(x => ({ email: x.email, name: x.name, total: x.total, done: x.done, pct: x.pct, citas: x.citas, level: x.level, pend: x.pend.slice(0, 20) })) }); setMeta('weekHist', JSON.stringify(hist.slice(-12))); version++; }
+  let sent = 0; const fail = [];
+  for (const u of us) { const x = rows.find(y => y.email === u.email), to = onlyTo || u.email; if (onlyTo && u.email !== onlyTo) continue; try { await sendMail(to, 'Tu semana en Vértice: ' + (x.pct == null ? 'sin tareas' : x.pct + '% · ' + x.level), weekMailOne(x, r)); sent++; } catch (e) { fail.push(e.message); } }
+  for (const u of us.filter(u => u.role === 'admin')) { if (onlyTo && u.email !== onlyTo) continue; try { await sendMail(u.email, 'Productividad del equipo esta semana', weekMailTeam(rows, r)); sent++; } catch (e) { fail.push(e.message); } }
+  return { sent, fail: fail.slice(0, 3) };
+}
+{ const d = new Date(Date.now() + BOG); if (!meta('weekSent')) setMeta('weekSent', d.getUTCDay() === WEEK_DAY && d.getUTCHours() >= WEEK_HOUR ? weekRange().key : '-'); }
+setInterval(() => { try { const d = new Date(Date.now() + BOG), r = weekRange(); if (d.getUTCDay() !== WEEK_DAY || d.getUTCHours() < WEEK_HOUR || meta('weekSent') === r.key || !mailReady()) return; setMeta('weekSent', r.key); weekReport().catch(() => {}); } catch {} }, 60000);
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
@@ -412,6 +451,16 @@ http.createServer(async (req, res) => {
         if (!b.key && !meta('mailKey')) return send(res, 400, { error: 'Falta la clave de Brevo' });
         setMeta('mailFrom', from); setMeta('mailName', String(b.name || 'Vértice · Creando Sueños').slice(0, 60)); if (b.key) setMeta('mailKey', String(b.key).trim()); version++;
         return send(res, 200, { ok: true });
+      }
+      if (p === '/api/week') {
+        const r = weekRange(), mine = await weekStats(q('SELECT email,name,role,cal FROM users WHERE email=?', me.email)[0], r), out = { from: r.from, to: r.to, me: mine, mailReady: mailReady() };
+        const last = weekHist().filter(h => h.week !== r.key).pop(); if (last) { const lr = last.rows.find(x => x.email === me.email); out.last = lr ? { week: last.week, ...lr } : null; if (admin) out.lastTeam = { week: last.week, rows: last.rows }; }
+        if (admin) { out.team = []; for (const u of weekUsers()) out.team.push(u.email === me.email ? mine : await weekStats(u, r)); out.team.sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct)); }
+        return send(res, 200, out);
+      }
+      if (p === '/api/week/test') {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' }); if (!mailReady()) return send(res, 400, { error: 'El correo no está conectado' });
+        const r = await weekReport(me.email); if (!r.sent) return send(res, 500, { error: r.fail[0] || 'No se pudo enviar' }); return send(res, 200, { ok: true, sent: r.sent });
       }
       if (p === '/api/mail/test') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
