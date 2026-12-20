@@ -99,6 +99,12 @@ button{cursor:pointer}
  #convDlg .emop{width:min(340px,92vw)}#convDlg .slashp{left:8px!important;width:calc(100vw - 16px)!important;position:fixed;bottom:74px}
 }
 .colhead.grab{cursor:grab}.colhead.grab:active{cursor:grabbing}.col.dragging{opacity:.45}.col.insL{box-shadow:-5px 0 0 0 var(--acc)}.col.insR{box-shadow:5px 0 0 0 var(--acc)}
+@media (min-width:761px){
+#board{min-height:0;align-items:stretch;padding-bottom:6px;scrollbar-width:auto;scrollbar-color:#6FB6F2 #0B2340}
+#board .col{overflow-y:auto;overflow-x:hidden;max-height:100%;scrollbar-width:auto;scrollbar-color:#6FB6F2 #0B2340;overscroll-behavior:contain}
+#board .col .colhead{position:sticky;top:-12px;z-index:2}
+#board .grpside{max-height:100%}
+}
 .colhead{margin:-12px -12px 0;padding:4px 4px 4px 12px;border-radius:11px 11px 0 0;background:linear-gradient(180deg,#123E66,#0B2A47);border-bottom:2px solid var(--acc);justify-content:space-between;flex-wrap:nowrap}
 .card.tcard{display:flex;flex-direction:row;gap:8px;align-items:flex-start;flex-wrap:nowrap}
 .tcard .ck{flex:0 0 22px;width:22px;height:22px;min-height:22px;border-radius:50%;border:2px solid #6C8BAA;background:#fff;color:#fff;font-size:13px;line-height:1;padding:0}
@@ -731,6 +737,8 @@ function drawFound(q){
         h('div',{class:'row',style:'margin-top:6px;gap:6px;flex-wrap:nowrap;justify-content:space-between'},h('span',{class:'chip',style:'white-space:normal;text-align:left',title:'Embudo y etapa donde está'},fn[l.funnel]+' › '+(cn[l.funnel+'|'+l.column]||'Sin etapa')),
           here?h('span',{class:'mute',style:'font-size:11px;white-space:nowrap'},'Este embudo'):h('button',{class:'btn',style:'padding:4px 10px;font-size:11.5px;white-space:nowrap;background:#12509a;color:#fff;border:0;box-shadow:none;opacity:1',title:'Ir al embudo donde está',onclick:()=>{S.funnel=l.funnel;render();}},'Ir al embudo')));})):null,
     all.length>show.length?h('p',{class:'mute',style:'margin:8px 0 0;font-size:12px'},'Se muestran los 60 más recientes de '+all.length+'. Escribe más letras para afinar.'):null));}
+function fitBoard(){const b=document.getElementById('board');if(!b)return;if(isPhone()){b.style.height='';return;}const top=b.getBoundingClientRect().top+window.scrollY;b.style.height=Math.max(380,window.innerHeight-top-10)+'px';}
+window.addEventListener('resize',fitBoard);
 function drawBoard(){
   const board=document.getElementById('board');const f=curFunnel();if(!board||!f)return;
   if(S.dragCol&&Date.now()-S.dragCol.at<30000&&board.querySelector('.col.dragging'))return;
@@ -758,7 +766,9 @@ function drawBoard(){
         per.map(x=>h('div',{class:'sub'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},x.c.name),h('b',{},x.L.length))),
         h('span',{class:'mute small'},r.cols.length+(r.cols.length===1?' columna plegada':' columnas plegadas'))));}
     else{out.push(h('div',{class:'grpside'},h('button',{class:'colbtn','aria-label':'Editar o deshacer el grupo '+r.g,title:'Editar o deshacer el grupo',onclick:()=>groupDlg(f,r.g)},'⋯'),h('button',{class:'grpbar','aria-expanded':'true','aria-label':'Plegar el grupo '+r.g,title:'Plegar las columnas de '+r.g,onclick:tog},r.g+' ▾')));r.cols.forEach(c=>out.push(colEl(c,true)));}}
-  board.replaceChildren(...out);
+  const keep={};board.querySelectorAll('.col[data-col]').forEach(x=>{if(x.scrollTop)keep[x.dataset.col]=x.scrollTop;});
+  board.replaceChildren(...out);fitBoard();
+  board.querySelectorAll('.col[data-col]').forEach(x=>{if(keep[x.dataset.col])x.scrollTop=keep[x.dataset.col];});
 }
 function moveCol(id,refId,after){const f=curFunnel();if(!f)return;const cols=f.columns||[],m=cols.find(x=>x.id===id);if(!m||!refId||id===refId){drawBoard();return;}
   const rest=cols.filter(x=>x.id!==id);let i=rest.findIndex(x=>x.id===refId);if(i<0){drawBoard();return;}if(after)i++;
