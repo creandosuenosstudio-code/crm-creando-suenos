@@ -632,6 +632,22 @@ http.createServer(async (req, res) => {
         try { await instances(); } catch (e) { return send(res, 400, { error: e.message }); }
         return send(res, 200, { ok: true });
       }
+      if (p === '/api/geo/tz') { const c = String(b.c || '').toUpperCase(), city = String(b.city || '').trim(); if (!/^[A-Z]{2}$/.test(c)) return send(res, 400, { error: 'País inválido' });
+        if (!GEO.tz) { try { GEO.tz = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'seed', 'tz.json.gz'))).toString('utf8')); } catch { GEO.tz = { def: {}, city: {} }; } }
+        const multi = GEO.tz.city[c] || null; let tz = GEO.tz.def[c] || '';
+        if (multi && city) { const nrm = x => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(), k = nrm(city); for (const z in multi) { if (multi[z].some(n => n === city || nrm(n) === k)) { tz = z; break; } } }
+        return send(res, 200, { tz, multi: !!multi }); }
+      if (p === '/api/leads/bulk') {
+        if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' });
+        const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].filter(x => /^[\w-]{1,40}$/.test(x)); if (!ids.length || ids.length > 3000) return send(res, 400, { error: 'Elige los leads' });
+        const docs = ids.map(id => ({ id, d: getDoc('leads', id) })).filter(x => x.d); if (docs.some(x => !fOk(me, x.d.funnel))) return send(res, 403, { error: 'No tienes acceso a ese embudo' });
+        if (b.op === 'move') {
+          const f = getDoc('funnels', String(b.funnel || '')), col = String(b.column || ''); if (!f || !fOk(me, b.funnel) || !(f.columns || []).some(c => c.id === col)) return send(res, 400, { error: 'Elige el embudo y la columna de destino' });
+          let n = 0; for (const x of docs) { if (x.d.funnel === String(b.funnel) && x.d.column === col) continue; setDoc('leads', x.id, { ...x.d, funnel: String(b.funnel), column: col }); n++; } return send(res, 200, { ok: true, n });
+        }
+        if (b.op === 'delete') { if (b.sure !== docs.length) return send(res, 400, { error: 'La lista cambió. Vuelve a seleccionar los leads.' }); for (const x of docs) delDoc('leads', x.id); return send(res, 200, { ok: true, n: docs.length }); }
+        return send(res, 400, { error: 'Acción inválida' });
+      }
       if (p === '/api/geo/cities') { const c = String(b.c || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) return send(res, 400, { error: 'País inválido' }); if (!GEO.d) { try { GEO.d = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'seed', 'cities.json.gz'))).toString('utf8')); } catch { GEO.d = {}; } } return send(res, 200, { cities: GEO.d[c] || [] }); }
       if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
       if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
