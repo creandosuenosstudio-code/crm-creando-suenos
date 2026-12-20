@@ -332,12 +332,12 @@ function viewCalendario(){
 const T_DEF=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Tareas próxima semana','Tareas sin fecha','Ideas'];
 function viewTareas(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
-  const admin=S.me&&S.me.role==='admin';const who=(admin&&S.tWho&&S.users.some(u=>u.email===S.tWho))?S.tWho:S.me.email;
+  const admin=S.me&&S.me.role==='admin';const who=(S.tWho&&S.users.some(u=>u.email===S.tWho))?S.tWho:S.me.email;
   const b=S.boards.find(x=>x.owner===who);const own=who===S.me.email;
   const saveB=lists=>{if(b){b.lists=lists;viewTareas();return save(S.db.doc('boards/'+b.id).update({lists}));}return Promise.resolve(false);};
   const ob=document.getElementById('tboard'),sx=ob?ob.scrollLeft:0;
   const head=h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 180px'},'Tareas'),
-    admin&&h('label',{for:'t_who',class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 220px'},'Ver tablero de',h('select',{class:'inp',id:'t_who',style:'min-height:38px;padding:6px 10px',onchange:e=>{S.tWho=e.target.value;viewTareas();}},S.users.map(u=>h('option',{value:u.email,selected:u.email===who},(u.name||u.email)+(u.email===S.me.email?' (yo)':''))))),
+    S.users.length>1&&h('label',{for:'t_who',class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 220px'},'Ver tablero de',h('select',{class:'inp',id:'t_who',style:'min-height:38px;padding:6px 10px',onchange:e=>{S.tWho=e.target.value;viewTareas();}},S.users.map(u=>h('option',{value:u.email,selected:u.email===who},(u.name||u.email)+(u.email===S.me.email?' (yo)':''))))),
     b&&h('button',{class:'btn',onclick:()=>editList(null)},'Nueva lista'));
   if(!b){main.replaceChildren(head,h('p',{class:'note'},S.ready.boards?(own?'Todavía no tienes tablero de tareas.':uname(who)+' todavía no tiene tablero de tareas.'):'Cargando…'),
     S.ready.boards&&h('button',{class:'btn pri',style:'align-self:flex-start',onclick:()=>save(S.db.collection('boards').add({owner:who,lists:T_DEF.map(n=>({id:uid(),name:n,cards:[]}))}))},own?'Crear mi tablero':'Crear su tablero'));return;}
@@ -432,7 +432,7 @@ async function pickGroup(f){
   const q=h('input',{class:'inp',id:'g_q',type:'search',placeholder:'Buscar grupo',oninput:()=>draw()}),col=h('select',{class:'inp',id:'g_col'},(f.columns||[]).map(c=>h('option',{value:c.id},c.name))),list=h('div',{style:'display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto'});
   function draw(){const t=q.value.trim().toLowerCase(),have=new Set(S.leads.map(l=>l.gid).filter(Boolean));const gs=groups.filter(g=>!t||g.name.toLowerCase().includes(t));
     list.replaceChildren(...(gs.length?gs.map(g=>h('div',{class:'item',style:'padding:8px 12px;flex-wrap:nowrap'},h('div',{style:'flex:1 1 auto;min-width:0'},h('strong',{style:'overflow-wrap:anywhere'},g.name),g.size?h('div',{class:'mute small'},g.size+' participantes'):null),
-      have.has(g.id)?h('span',{class:'chip ok',style:'flex:0 0 auto'},'Ya está en Vértice'):h('button',{class:'btn pri',style:'flex:0 0 auto;min-height:36px',onclick:async()=>{if(await save(S.db.collection('leads').add({name:g.name,gid:g.id,phone:'',place:'',funnel:f.id,column:col.value,tags:['Grupo'],note:'',last:'',log:[],sched:[],updatedAt:Date.now()}))){toast('Grupo agregado. Desde ahora sus mensajes llegan aquí.');draw();}}},'Agregar'))):[h('span',{class:'mute'},groups.length?'Ningún grupo con ese nombre.':'Este WhatsApp no tiene grupos.')]));}
+      have.has(g.id)?h('span',{class:'chip ok',style:'flex:0 0 auto'},'Ya está en Vértice'):h('button',{class:'btn pri',style:'flex:0 0 auto;min-height:36px',onclick:async()=>{if(await save(S.db.collection('leads').add({name:g.name,gid:g.id,phone:'',place:'',funnel:f.id,column:col.value,tags:[],note:'',last:'',log:[],sched:[],updatedAt:Date.now()}))){toast('Grupo agregado. Desde ahora sus mensajes llegan aquí.');draw();}}},'Agregar'))):[h('span',{class:'mute'},groups.length?'Ningún grupo con ese nombre.':'Este WhatsApp no tiene grupos.')]));}
   body.replaceChildren(h('div',{class:'row',style:'justify-content:space-between'},h('h2',{},'Agregar grupo de WhatsApp'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
     h('p',{class:'note small',style:'margin:0'},'Solo entran a Vértice los grupos que agregues aquí. Los demás grupos del WhatsApp conectado se ignoran. Llegan los mensajes desde que lo agregas, no el historial anterior.'),
     h('div',{class:'two'},h('label',{for:'g_q'},'Buscar',q),h('label',{for:'g_col'},'Ponerlo en la columna',col)),list);draw();
@@ -537,8 +537,8 @@ function drawChat(){
   const list=document.getElementById('c_list');if(!document.getElementById('c_thread'))return;
   const q=(S.cq||'').trim().toLowerCase();
   const items=S.leads.filter(l=>(l.log||[]).length||l.phone||l.gid).filter(l=>!q||((l.name||'')+' '+(l.phone||'')).toLowerCase().includes(q)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
-  if(list)list.replaceChildren(...(items.length?items.map(l=>h('button',{class:'card'+(mine(l)?' mine':''),style:l.id===S.chatId?'border-color:var(--acc)':'','aria-pressed':String(l.id===S.chatId),onclick:()=>{S.chatId=l.id;resetPane();drawChat();}},
-    h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('strong',{},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'mute small',style:'white-space:nowrap'},when(l.updatedAt))),
+  if(list)list.replaceChildren(...(items.length?items.map(l=>h('button',{class:'card slim'+(mine(l)?' mine':''),style:l.id===S.chatId?'border-color:var(--acc)':'','aria-pressed':String(l.id===S.chatId),onclick:()=>{S.chatId=l.id;resetPane();drawChat();}},
+    h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap'},h('strong',{},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'mute',style:'font-size:11px;white-space:nowrap;flex:0 0 auto'},whenShort(l.updatedAt))),
     h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('span',{style:'color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},l.last||'Sin mensajes'),l.unread>0&&h('span',{class:'chip ok'},l.unread)),asgChip(l))):[h('p',{class:'note'},S.ready.leads?'Aún no hay chats. Cuando alguien escriba al WhatsApp conectado, aparece aquí y en Primer Contacto.':'Cargando…')]));
   const l=S.leads.find(x=>x.id===S.chatId),head=document.getElementById('c_head'),th=document.getElementById('c_thread'),qk=document.getElementById('c_quick');
   if(!l){head.replaceChildren(h('span',{class:'mute'},'Elige un chat de la lista.'));th.replaceChildren();S.headSig='';S.chatSig='';S.fichaFor='';document.getElementById('c_ficha').style.display='none';return;}

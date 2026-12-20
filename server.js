@@ -122,6 +122,7 @@ async function sendText(phone, text) {
 }
 function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') lead.unread = (lead.unread || 0) + 1; lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
 const HOOKDBG = [];
+try { for (const l of all('leads')) if (l.data.gid && (l.data.tags || []).includes('Grupo')) { l.data.tags = l.data.tags.filter(t => t !== 'Grupo'); setDoc('leads', l.id, l.data); } } catch {}
 try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
 const mergeLogs = (a, b) => { const seen = new Set(), out = []; for (const e of [...(a || []), ...(b || [])].sort((x, y) => (x.at || 0) - (y.at || 0))) { const key = e.wid ? 'w' + e.wid : 'x' + e.at + e.from + e.text; if (seen.has(key)) continue; seen.add(key); out.push(e); } return out.slice(-200); };
 function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); setDoc('leads', intoId, b); delDoc('leads', fromId); return true; }
@@ -147,7 +148,7 @@ function onHook(body) {
     let hit, newGroup = false;
     if (isGroup) {
       hit = all('leads').find(l => l.data.gid === jid);
-      if (!hit) { if (!st.autoGroups) continue; hit = { id: newId(), data: { name: 'Grupo de WhatsApp', gid: jid, phone: '', place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: ['Grupo'], note: '', log: [], sched: [] } }; newGroup = true; }
+      if (!hit) { if (!st.autoGroups) continue; hit = { id: newId(), data: { name: 'Grupo de WhatsApp', gid: jid, phone: '', place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: '', log: [], sched: [] } }; newGroup = true; }
     }
     else {
       if (!jid && lid) { hit = all('leads').find(l => l.data.lid === lid); if (!hit) { dbg('lid-sin-numero', d); if (!st.autoLead || k.fromMe) continue; hit = { id: newId(), data: { name: String(d.pushName || 'Contacto sin número').slice(0, 60), phone: '', lid, place: '', funnel: st.autoFunnel, column: st.autoColumn, tags: [], note: 'WhatsApp no entregó el número de este contacto.', log: [], sched: [] } }; } }
@@ -226,7 +227,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/logout') { run('DELETE FROM sessions WHERE email=?', me.email); return send(res, 200, { ok: true }, { 'set-cookie': 'sid=; Path=/; Max-Age=0' }); }
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
-        const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin) data.boards = data.boards.filter(x => x.data.owner === me.email); if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
+        const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin && !me.perms.includes('tareas')) data.boards = []; if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
         return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined })) });
       }
       if (req.method === 'GET' && p.startsWith('/api/media/')) {
@@ -245,7 +246,7 @@ http.createServer(async (req, res) => {
       const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file') ? 35e6 : 2e6);
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
-        if (b.coll === 'boards' && !admin) { const cur = b.op === 'add' ? null : getDoc('boards', String(b.id || '')); if (b.op === 'delete' || (cur ? cur.owner !== me.email : (b.op !== 'add' && b.op !== 'set')) || (b.data && b.data.owner !== undefined && b.data.owner !== me.email) || (!cur && (!b.data || b.data.owner !== me.email))) return send(res, 403, { error: 'Ese tablero es de otra persona' }); }
+        if (b.coll === 'boards' && !admin) { const cur = b.op === 'add' ? null : getDoc('boards', String(b.id || '')); if (b.op === 'delete' || (!cur && b.op !== 'add') || (cur && b.data && b.data.owner !== undefined && b.data.owner !== cur.owner) || (b.op === 'add' && (!b.data || !q('SELECT 1 FROM users WHERE email=?', String(b.data.owner || ''))[0] || all('boards').some(x => x.data.owner === b.data.owner)))) return send(res, 403, { error: 'No se puede hacer ese cambio en el tablero' }); }
         { const need = { replies: ['respuestas', 'embudos', 'chat'], rules: ['recordatorios'], funnels: ['embudos'], leads: ['embudos', 'chat'], boards: ['tareas'] }[b.coll]; if (need && !need.some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a esta sección' }); }
         if (me.funnels && (b.coll === 'leads' || b.coll === 'funnels')) {
           const cur = b.op === 'add' ? null : getDoc(b.coll, String(b.id || ''));
