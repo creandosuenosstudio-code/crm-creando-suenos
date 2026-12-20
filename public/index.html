@@ -59,6 +59,11 @@ button{cursor:pointer}
 .calhead{padding:6px 4px;text-align:center;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line)}
 .calhead b{display:block;font-size:15px;color:var(--text);font-family:inherit}
 .calhead.today b{color:var(--acc)}
+.calmonth{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.calcell{min-height:104px;padding:4px;border-left:1px solid var(--line);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px;cursor:cell;min-width:0}
+.calcell:nth-child(7n+1){border-left:0}.calcell.out{background:rgba(0,0,0,.22)}.calcell.out .calnum{color:var(--mute)}.calcell.today{background:rgba(34,211,255,.08)}
+.calnum{align-self:flex-start;min-width:26px;height:24px;padding:0 6px;border-radius:12px;border:0;background:none;color:var(--text);font-weight:700;font-size:13px}.calnum:hover,.calnum:focus-visible{background:rgba(34,211,255,.25)}.calcell.today .calnum{background:var(--acc);color:#021824}
+.calmore{border:0;background:none;color:var(--acctx);font-size:11.5px;text-align:left;padding:0 4px;font-weight:600}.calmore:hover{text-decoration:underline}
 .calday{position:relative;border-left:1px solid var(--line)}
 .calday.today{background:rgba(34,211,255,.05)}
 .calev{position:absolute;overflow:hidden;text-align:left;padding:2px 5px;border-radius:6px;border:0;border-left:3px solid;color:var(--text);font-size:11.5px;line-height:1.25;box-shadow:0 0 0 1px var(--bg)}
@@ -258,7 +263,7 @@ function dueCls(d){const t=new Date(d).getTime(),e=new Date();e.setHours(23,59,5
 function dueTxt(c){const t=new Date(c.due).getTime();return (c.done?'':t<Date.now()?'Vencida · ':'')+when(t);}
 /* ---------- calendario ---------- */
 const CAL_PAL=['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
-function calRange(){const a=new Date(S.calAt||Date.now());a.setHours(0,0,0,0);if(S.calMode!=='day')a.setDate(a.getDate()-((a.getDay()+6)%7));const n=S.calMode==='day'?1:7,b=new Date(a);b.setDate(b.getDate()+n);return{from:a.getTime(),to:b.getTime(),days:n};}
+function calRange(){const a=new Date(S.calAt||Date.now());a.setHours(0,0,0,0);if(S.calMode==='month'){a.setDate(1);const m=a.getMonth();a.setDate(1-((a.getDay()+6)%7));const b=new Date(a);b.setDate(b.getDate()+35);if(b.getMonth()===m)b.setDate(b.getDate()+7);return{from:a.getTime(),to:b.getTime(),days:Math.round((b-a)/864e5),month:m};}if(S.calMode!=='day')a.setDate(a.getDate()-((a.getDay()+6)%7));const n=S.calMode==='day'?1:7,b=new Date(a);b.setDate(b.getDate()+n);return{from:a.getTime(),to:b.getTime(),days:n};}
 function calOff(){if(!S.calOffSet){let a=[];try{a=JSON.parse(localStorage.getItem('calOff')||'[]');}catch(e){}S.calOffSet=new Set(Array.isArray(a)?a:[]);}return S.calOffSet;}
 async function loadCal(force){
   const r=calRange(),key=r.from+'|'+r.to;if(!(S.cal||{}).ready||!((cfg().calendars||[]).length))return;
@@ -298,11 +303,14 @@ function calEdit(e,c){
   const st=e.allDay?new Date(e.start+'T09:00').getTime():new Date(e.start).getTime(),en=e.allDay?st+36e5:new Date(e.end).getTime();let armed=false;
   const fields=[{key:'title',label:'Título',required:true,value:e.title==='(Sin título)'?'':e.title},{key:'date',label:'Fecha',type:'date',required:true,value:e.allDay?e.start:dLocal(st)},{key:'from',label:'Hora de inicio',type:'time',value:tLocal(st)},{key:'to',label:'Hora de fin',type:'time',value:tLocal(en)},{key:'allDay',label:'Todo el día (ignora las horas)',type:'check',value:e.allDay},{key:'where',label:'Lugar o enlace (opcional)',value:e.where||''}];
   if(!e.descLong)fields.push({key:'desc',label:'Descripción (opcional)',type:'area',value:e.desc||''});
+  const others=(cfg().calendars||[]).filter(x=>x.id!==c.id);others.forEach((x,i)=>fields.push({key:'cp_'+i,label:'Copiar también al calendario de '+x.name,type:'check'}));
   const done=(msg,date)=>{S.myEvAt=0;S.calData=null;toast(msg);if(date)S.calAt=new Date(date+'T12:00').getTime();setTimeout(()=>{if(S.view==='calendario')viewCalendario();},50);};
   openForm('Editar evento · '+c.name+(e.rec?' (solo este día de la serie)':''),fields,
     async o=>{const body={cal:c.id,id:e.id,title:o.title};if(o.where!==(e.where||'').trim())body.where=o.where;if(!e.descLong&&o.desc!==(e.desc||'').trim())body.desc=o.desc;
       if(o.allDay){body.allDay=true;body.date=o.date;}else{if(!o.from||!o.to){toast('Pon la hora de inicio y de fin.');return false;}const a=new Date(o.date+'T'+o.from).getTime();let z=new Date(o.date+'T'+o.to).getTime();if(z<=a)z+=864e5;body.start=a;body.end=z;}
-      try{await api('/api/cal/update',body);}catch(x){toast(x.message);return false;}done('Evento actualizado en el calendario de '+c.name+'.',o.date);},
+      try{await api('/api/cal/update',body);}catch(x){toast(x.message);return false;}
+      const okN=[],bad=[];for(const[i,x]of others.entries()){if(!o['cp_'+i])continue;const nb={cal:x.id,title:o.title,where:o.where,desc:e.descLong?(e.desc||''):o.desc};if(o.allDay){nb.allDay=true;nb.date=o.date;}else{nb.start=body.start;nb.end=body.end;}try{await api('/api/cal/create',nb);okN.push(x.name);}catch(z){bad.push(x.name+': '+z.message);}}
+      done('Evento actualizado en el calendario de '+c.name+'.'+(okN.length?' Copiado a '+okN.join(', ')+'.':'')+(bad.length?' No se pudo copiar a '+bad.join('; '):''),o.date);},
     async()=>{if(!armed){armed=true;toast('Toca Eliminar otra vez para borrar este evento del calendario de '+c.name+'.');setTimeout(()=>armed=false,6000);return false;}try{await api('/api/cal/delete',{cal:c.id,id:e.id});}catch(x){toast(x.message);return false;}done('Evento eliminado del calendario de '+c.name+'.');});
 }
 function calNew(at){
@@ -343,16 +351,28 @@ function viewCalendario(){
   if(S.calDrag)return;
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const admin=S.me.role==='admin',cals=cfg().calendars||[],ready=(S.cal||{}).ready,r=calRange(),off=calOff(),D=S.calData&&S.calData.key===r.from+'|'+r.to?S.calData:{events:[],errors:{},loading:true};
-  const move=n=>{const a=new Date(S.calAt||Date.now());a.setDate(a.getDate()+n*(S.calMode==='day'?1:7));S.calAt=a.getTime();viewCalendario();};
-  const f=new Date(r.from),l=new Date(r.to-1),label=S.calMode==='day'?f.toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):f.toLocaleDateString('es-CO',{day:'numeric',month:'short'})+' – '+l.toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'numeric'});
+  const move=n=>{const a=new Date(S.calAt||Date.now());if(S.calMode==='month'){a.setDate(1);a.setMonth(a.getMonth()+n);}else a.setDate(a.getDate()+n*(S.calMode==='day'?1:7));S.calAt=a.getTime();viewCalendario();};
+  const f=new Date(r.from),l=new Date(r.to-1),label=S.calMode==='month'?new Date(S.calAt||Date.now()).toLocaleDateString('es-CO',{month:'long',year:'numeric'}):S.calMode==='day'?f.toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):f.toLocaleDateString('es-CO',{day:'numeric',month:'short'})+' – '+l.toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'numeric'});
   const head=h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 160px'},'Calendario'),
     h('button',{class:'btn',onclick:()=>{S.calAt=Date.now();viewCalendario();}},'Hoy'),h('button',{class:'btn','aria-label':'Anterior',onclick:()=>move(-1)},'‹'),h('button',{class:'btn','aria-label':'Siguiente',onclick:()=>move(1)},'›'),
-    h('div',{class:'row tabs',role:'group','aria-label':'Vista',style:'gap:4px'},h('button',{'aria-pressed':String(S.calMode!=='day'),style:'min-height:38px',onclick:()=>{S.calMode='week';viewCalendario();}},'Semana'),h('button',{'aria-pressed':String(S.calMode==='day'),style:'min-height:38px',onclick:()=>{S.calMode='day';viewCalendario();}},'Día')),
+    h('div',{class:'row tabs',role:'group','aria-label':'Vista',style:'gap:4px'},h('button',{'aria-pressed':String(S.calMode==='day'),style:'min-height:38px',onclick:()=>{S.calMode='day';viewCalendario();}},'Día'),h('button',{'aria-pressed':String(S.calMode!=='day'&&S.calMode!=='month'),style:'min-height:38px',onclick:()=>{S.calMode='week';viewCalendario();}},'Semana'),h('button',{'aria-pressed':String(S.calMode==='month'),style:'min-height:38px',onclick:()=>{S.calMode='month';viewCalendario();}},'Mes')),
     ready&&cals.length>0&&h('button',{class:'btn pri',onclick:()=>calNew()},'Nuevo evento'),ready&&h('button',{class:'btn',onclick:()=>loadCal(true)},D.loading?'Cargando…':'Actualizar'),admin&&h('button',{class:'btn',onclick:calSetup},'Configurar'));
   if(!ready||!cals.length){main.replaceChildren(head,h('p',{class:'note'},admin?(ready?'Google ya está conectado. Falta agregar los calendarios en "Configurar".':'Falta conectar Google Calendar. Pulsa "Configurar" y sigue los dos pasos.'):'El calendario todavía no está conectado. Pídele al administrador que lo configure.'));return;}
   const legend=h('div',{class:'row',role:'group','aria-label':'Calendarios',style:'gap:6px 16px'},cals.map(c=>h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:500'},h('input',{type:'checkbox',checked:!off.has(c.id),style:'width:18px;height:18px',onchange:e=>{e.target.checked?off.delete(c.id):off.add(c.id);try{localStorage.setItem('calOff',JSON.stringify([...off]));}catch(x){}viewCalendario();}}),h('span',{class:'dot',style:'background:'+c.color}),c.name,D.errors[c.id]&&h('span',{class:'chip warn',title:D.errors[c.id]},'Sin acceso'))));
   const H=40,H0=6,H1=22,byId=Object.fromEntries(cals.map(c=>[c.id,c])),evs=D.events.filter(e=>byId[e.cal]&&!off.has(e.cal)),today=new Date();today.setHours(0,0,0,0);
   const days=Array.from({length:r.days},(_,i)=>{const a=new Date(r.from);a.setDate(a.getDate()+i);return a;});
+  const dkey=dy=>dy.getFullYear()+'-'+String(dy.getMonth()+1).padStart(2,'0')+'-'+String(dy.getDate()).padStart(2,'0');
+  const labelRow=h('div',{class:'row',style:'justify-content:space-between'},h('strong',{style:'text-transform:capitalize'},label),D.err&&h('span',{class:'chip warn'},D.err),!D.loading&&!D.err&&h('span',{class:'mute small'},evs.length+(evs.length===1?' evento':' eventos')));
+  if(S.calMode==='month'){
+    const goDay=dy=>{S.calAt=dy.getTime()+12*36e5;S.calMode='day';viewCalendario();};
+    const grid=h('div',{class:'calmonth'},['lun','mar','mié','jue','vie','sáb','dom'].map(n=>h('div',{class:'calhead'},n)),
+      days.map(dy=>{const k=dkey(dy),a=dy.getTime(),b=a+864e5;
+        const list=evs.filter(e=>e.allDay?(e.start<=k&&k<e.end):(new Date(e.start).getTime()<b&&new Date(e.end).getTime()>a)).sort((x,y)=>(y.allDay-x.allDay)||(new Date(x.start)-new Date(y.start)));
+        return h('div',{class:'calcell'+(dy.getMonth()!==r.month?' out':'')+(a===today.getTime()?' today':''),title:'Clic en un espacio vacío para crear un evento este día',onclick:e=>{if(e.target!==e.currentTarget)return;calNew(a+9*36e5);}},
+          h('button',{class:'calnum','aria-label':'Ver el día '+dy.toLocaleDateString('es-CO',{day:'numeric',month:'long'}),onclick:()=>goDay(dy)},dy.getDate()),
+          list.slice(0,3).map(e=>{const c=byId[e.cal];return h('button',{class:'calev',style:'position:static;display:block;width:100%;white-space:nowrap;text-overflow:ellipsis;border-color:'+c.color+';background:'+c.color+'33',title:e.title+' · '+c.name+(e.allDay?'':' · '+hm(e.start)+' a '+hm(e.end)),onclick:()=>calEventDlg(e,c)},(e.allDay?'':hm(e.start).replace(/\s?([ap])\.\s?m\./,'$1')+' ')+e.title);}),
+          list.length>3&&h('button',{class:'calmore',onclick:()=>goDay(dy)},'+'+(list.length-3)+' más'));}));
+    main.replaceChildren(head,labelRow,legend,h('div',{id:'calScroll',style:'overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--side)'},h('div',{style:'min-width:700px'},grid)));loadCal();return;}
   const cols='52px repeat('+r.days+',minmax('+(r.days>1?104:200)+'px,1fr))';
   const allday=days.map(dy=>{const k=dy.getFullYear()+'-'+String(dy.getMonth()+1).padStart(2,'0')+'-'+String(dy.getDate()).padStart(2,'0');return evs.filter(e=>e.allDay&&e.start<=k&&k<e.end);});
   const top=h('div',{class:'calgrid',style:'grid-template-columns:'+cols},h('div',{class:'calhead'}),days.map((dy,i)=>h('div',{class:'calhead'+(dy.getTime()===today.getTime()?' today':'')},dy.toLocaleDateString('es-CO',{weekday:'short'}),h('b',{},dy.getDate()),
