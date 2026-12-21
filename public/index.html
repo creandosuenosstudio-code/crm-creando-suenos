@@ -466,13 +466,15 @@ function cpDraw(){const b=document.getElementById('cpBody');if(!b)return;
 function cpPlanTab(b){
   const f=cpFunnel(),admin=S.me.role==='admin';
   if(!f){b.replaceChildren(h('p',{class:'note'},'El plan de estudios se arma para cada artista del embudo "Clientes Skool", y ese embudo todavía no existe.'),admin&&h('button',{class:'btn pri',style:'align-self:flex-start',onclick:async()=>{if(await save(S.db.collection('funnels').add({name:'Clientes Skool',order:Date.now(),columns:[{id:uid(),name:'Activos'},{id:uid(),name:'En pausa'},{id:uid(),name:'Cancelaron'}]})))toast('Embudo Clientes Skool creado. Agrega o mueve ahí a tus artistas.');}},'Crear el embudo Clientes Skool'));return;}
+  const cols=f.columns||[];if(CP.col&&!cols.some(c=>c.id===CP.col))CP.col='';
   const q=(CP.q||'').trim().toLowerCase(),L=S.leads.filter(l=>l.funnel===f.id&&!l.gid).filter(l=>!q||(l.name||'').toLowerCase().includes(q)).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
   const sel=CP.sel&&S.leads.find(l=>l.id===CP.sel&&l.funnel===f.id);
   const list=h('section',{class:'panel',style:'flex:1 1 260px;max-width:340px'},h('h3',{},'Artistas · '+f.name),
     h('input',{class:'inp',type:'search','aria-label':'Buscar artista',placeholder:'Buscar artista',value:CP.q||'',style:'min-height:38px',onfocus:()=>CP.typing=true,onblur:()=>CP.typing=false,oninput:e=>{CP.q=e.target.value;const box=document.getElementById('cpList');box&&box.replaceChildren(...rows());}}),
+    cols.length>1&&h('select',{class:'inp','aria-label':'Filtrar por columna',style:'min-height:38px',onchange:e=>{CP.col=e.target.value;const box=document.getElementById('cpList');box&&box.replaceChildren(...rows());}},h('option',{value:''},'Todas las columnas ('+S.leads.filter(l=>l.funnel===f.id&&!l.gid).length+')'),cols.map(c=>{const o=h('option',{value:c.id},c.name+' ('+S.leads.filter(l=>l.funnel===f.id&&!l.gid&&l.column===c.id).length+')');if(c.id===CP.col)o.selected=true;return o;})),
     h('div',{id:'cpList',style:'display:flex;flex-direction:column;gap:8px;max-height:64vh;overflow:auto;padding:3px 4px 3px 3px'}));
-  function rows(){const q2=(CP.q||'').trim().toLowerCase(),LL=S.leads.filter(l=>l.funnel===f.id&&!l.gid).filter(l=>!q2||(l.name||'').toLowerCase().includes(q2)).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
-    return LL.length?LL.map(l=>{const m=cpPlan(l),done=m.filter(x=>x.hecho).length;return h('button',{class:'card slim lead',style:'flex:0 0 auto;width:100%;box-sizing:border-box;text-align:left;font:inherit;cursor:pointer'+(l.id===CP.sel?';outline:2px solid var(--acc);outline-offset:1px':''),'aria-pressed':String(l.id===CP.sel),onclick:()=>{CP.sel=l.id;CP.draft=null;cpDraw();}},ava(l),h('span',{class:'cbody'},h('strong',{},l.name||'Sin nombre'),h('span',{class:'last'},m.length?done+' de '+m.length+' módulos vistos':'Sin plan todavía')));}):[h('span',{class:'mute small'},'No hay artistas en este embudo'+(q2?' con ese nombre':'')+'.')];}
+  function rows(){const q2=(CP.q||'').trim().toLowerCase(),LL=S.leads.filter(l=>l.funnel===f.id&&!l.gid&&(!CP.col||l.column===CP.col)).filter(l=>!q2||(l.name||'').toLowerCase().includes(q2)).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+    return LL.length?LL.map(l=>{const m=cpPlan(l),done=m.filter(x=>x.hecho).length;return h('button',{class:'card slim lead',style:'flex:0 0 auto;width:100%;box-sizing:border-box;text-align:left;font:inherit;cursor:pointer'+(l.id===CP.sel?';outline:2px solid var(--acc);outline-offset:1px':''),'aria-pressed':String(l.id===CP.sel),onclick:()=>{CP.sel=l.id;CP.draft=null;cpDraw();}},ava(l),h('span',{class:'cbody'},h('strong',{},l.name||'Sin nombre'),h('span',{class:'last'},m.length?done+' de '+m.length+' módulos vistos':'Sin plan todavía')));}):[h('span',{class:'mute small'},'No hay artistas en '+(CP.col?'esta columna':'este embudo')+(q2?' con ese nombre':'')+'.')];}
   list.querySelector('#cpList').replaceChildren(...rows());
   const right=h('section',{class:'panel',style:'flex:2 1 380px'});
   if(!sel)right.append(h('h3',{},'Plan de estudios'),h('span',{class:'mute'},'Elige un artista de la lista para armar su plan: qué módulos va a ver y en qué orden.'));
@@ -983,6 +985,7 @@ function chatPane(tall){
           h('button',{role:'menuitem',onclick:()=>{togglePlus(false);document.getElementById('c_img').click();}},'Subir imagen o video'),
           h('button',{role:'menuitem',onclick:()=>{togglePlus(false);document.getElementById('c_file').click();}},'Subir archivo'),
           h('button',{role:'menuitem',onclick:()=>{togglePlus(false);pickReply();}},'Respuestas rápidas'),
+          h('button',{role:'menuitem',onclick:()=>{togglePlus(false);pickRes();}},'Enviar recurso'),
           h('button',{role:'menuitem',onclick:()=>{togglePlus(false);schedMsg();}},'Programar mensaje')),
         h('input',{type:'file',id:'c_img',accept:'image/*,video/*','aria-label':'Imagen o video para enviar',style:'display:none',onchange:sendFile}),h('input',{type:'file',id:'c_file','aria-label':'Archivo para enviar',style:'display:none',onchange:sendFile})),
       h('span',{style:'position:relative;flex:0 0 auto'},h('button',{class:'btn',id:'c_emo','aria-label':'Emojis','aria-expanded':'false',title:'Emojis',style:'font-size:20px;min-width:44px;padding:0 8px',onclick:toggleEmo},'😊'),h('div',{id:'c_emoP',class:'emop',role:'dialog','aria-label':'Emojis',style:'display:none'})),
@@ -1117,6 +1120,16 @@ function pickReply(){
     rs.length?rs.map(r=>h('div',{class:'row',style:'flex-wrap:nowrap;align-items:stretch'},
       h('button',{class:'item',disabled:!r.text,style:'text-align:left;flex-direction:column;align-items:flex-start;gap:4px;flex:1 1 auto;min-width:0',onclick:()=>{const t=document.getElementById('c_msg');d.close();if(t){t.value=r.text;t.focus();}}},h('strong',{},r.name),h('span',{class:'mute small',style:'white-space:pre-line'},r.text?r.text.slice(0,160):'Sin texto todavía. Pulsa Editar para escribirlo.')),
       h('button',{class:'btn','aria-label':'Editar '+r.name,onclick:()=>edit(r)},'Editar'))):h('span',{class:'mute'},'No hay respuestas rápidas. Crea la primera con "Nueva respuesta".')));
+  d.addEventListener('click',e=>{if(e.target===d)d.close();});d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
+}
+function pickRes(){
+  const list=resList().filter(x=>/^https?:\/\//i.test(x.url||''));const d=h('dialog',{'aria-label':'Enviar recurso'});
+  d.append(h('div',{class:'dbody'},h('div',{class:'row',style:'justify-content:space-between'},h('h2',{style:'flex:1 1 160px'},'Enviar recurso'),h('button',{class:'btn',onclick:()=>d.close()},'Cerrar')),
+    h('p',{class:'note small',style:'margin:0'},'Toca un recurso y su link queda escrito en el cuadro de mensaje para que lo revises y lo envíes.'),
+    list.length?list.map(x=>{let host='';try{host=new URL(x.url).host.replace(/^www\./,'');}catch(e){}
+      return h('button',{class:'item',style:'text-align:left;gap:12px;flex-wrap:nowrap;align-items:center',onclick:()=>{const m=document.getElementById('c_msg');d.close();if(m){const v=m.value.replace(/\s+$/,'');m.value=(v?v+'\n':'')+x.url;m.dispatchEvent(new Event('input',{bubbles:true}));m.focus();m.setSelectionRange(m.value.length,m.value.length);}}},
+        resThumbEl(x),h('span',{style:'display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto'},h('strong',{style:'overflow-wrap:anywhere'},x.name),h('span',{class:'mute small',style:'overflow-wrap:anywhere'},x.desc||host)));})
+    :h('span',{class:'mute'},'Todavía no hay recursos. Agrégalos en la sección Recursos.')));
   d.addEventListener('click',e=>{if(e.target===d)d.close();});d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
 }
 function schedMsg(){
