@@ -135,7 +135,7 @@ async function setHook(name) {
 }
 async function sendText(phone, text) {
   const inst = settings().instance; if (!inst) throw new Error('Elige primero el número de WhatsApp en la pantalla WhatsApp por QR');
-  return await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: /@(g\.us|lid)$/.test(String(phone)) ? String(phone) : digits(phone), text });
+  return await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: /@(g\.us|lid)$/.test(String(phone)) ? String(phone) : digits(phone), text, linkPreview: false });
 }
 function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') { lead.unread = (lead.um ? 0 : (lead.unread || 0)) + 1; lead.um = false; } else if (entry.from === 'me') { lead.unread = 0; lead.um = false; } lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
 const HOOKDBG = [];
