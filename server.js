@@ -21,7 +21,10 @@ const COLLS = ['funnels', 'leads', 'replies', 'rules', 'settings', 'boards'];
 let version = Date.now();
 const q = (s, ...a) => db.prepare(s).all(...a), run = (s, ...a) => db.prepare(s).run(...a);
 const getDoc = (c, id) => { const r = q('SELECT data FROM docs WHERE coll=? AND id=?', c, id)[0]; return r ? JSON.parse(r.data) : null; };
-const setDoc = (c, id, d) => { run('INSERT INTO docs(coll,id,data) VALUES(?,?,?) ON CONFLICT(coll,id) DO UPDATE SET data=excluded.data', c, id, JSON.stringify(d)); version++; };
+db.exec('CREATE TABLE IF NOT EXISTS moves(at INTEGER, lead TEXT, f0 TEXT, c0 TEXT, f1 TEXT, c1 TEXT); CREATE INDEX IF NOT EXISTS moves_at ON moves(at);');
+/* cada cambio de embudo o columna de un lead queda anotado con su fecha: de ahí sale el tablero de ventas */
+const noteMove = (id, d) => { try { if (!d || d.gid) return; const p = q("SELECT json_extract(data,'$.funnel') f, json_extract(data,'$.column') c FROM docs WHERE coll='leads' AND id=?", id)[0]; if (!p || p.f !== d.funnel || p.c !== d.column) run('INSERT INTO moves(at,lead,f0,c0,f1,c1) VALUES(?,?,?,?,?,?)', Date.now(), id, p ? p.f || '' : '', p ? p.c || '' : '', d.funnel || '', d.column || ''); } catch {} };
+const setDoc = (c, id, d) => { if (c === 'leads') noteMove(id, d); run('INSERT INTO docs(coll,id,data) VALUES(?,?,?) ON CONFLICT(coll,id) DO UPDATE SET data=excluded.data', c, id, JSON.stringify(d)); version++; };
 const delDoc = (c, id) => { run('DELETE FROM docs WHERE coll=? AND id=?', c, id); version++; };
 const all = c => q('SELECT id,data FROM docs WHERE coll=?', c).map(r => ({ id: r.id, data: JSON.parse(r.data) }));
 const newId = () => crypto.randomBytes(8).toString('hex');
@@ -93,7 +96,7 @@ try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
-const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
+const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email', 'ventas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const settings = () => getDoc('settings', 'main') || {};
@@ -461,6 +464,30 @@ function citaNueva(leadId, d, colId, text, msgAt) {
   setMeta('citas', JSON.stringify([...L.filter(x => x.lead !== leadId && x.at + 3600e3 > now), j].slice(-800)));
 }
 const CITA_FAST = process.env.CITA_FAST === '1';
+/* tablero de ventas */
+const VDIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+function ventasMap() {
+  const st = settings(), home = st.autoFunnel || 'ventas', first = st.autoColumn || 'primer', F = all('funnels'), col = {}, skool = new Set(F.filter(f => /skool/i.test(f.data.name || '')).map(f => f.id)), hf = F.find(f => f.id === home);
+  for (const c of (hf && hf.data.columns) || []) { const k = colKey(c.name), m = /^(lunes|martes|miercoles|jueves|viernes|sabado|domingo)(\d{1,2})(am|pm)/.exec(k); col[c.id] = c.id === first ? { s: 'nuevo' } : m ? { s: 'agenda', wd: VDIAS.indexOf(m[1]), h: (+m[2] % 12) + (m[3] === 'pm' ? 12 : 0), name: c.name } : /^noasistio/.test(k) ? { s: 'noasistio' } : /^asistio/.test(k) ? { s: 'asistio' } : /fechadepago|pagaen|paga24/.test(k) ? { s: 'pago' } : { s: 'otro' }; }
+  return { home, stage: (f, c) => skool.has(f) ? { s: 'compro' } : f === home ? (col[c] || { s: 'otro' }) : { s: '' } };
+}
+function ventasSeed() { try { if (q('SELECT 1 FROM moves LIMIT 1')[0]) return; const M = ventasMap(), now = Date.now(); for (const l of all('leads')) { const d = l.data; if (d.gid || d.funnel !== M.home) continue; if (M.stage(d.funnel, d.column).s === 'agenda') run('INSERT INTO moves(at,lead,f0,c0,f1,c1) VALUES(?,?,?,?,?,?)', now, l.id, M.home, '', d.funnel, d.column); } setMeta('movesDesde', String(now)); } catch {} }
+setTimeout(ventasSeed, 4000);
+function ventasStats(range) {
+  const M = ventasMap(), nb = new Date(Date.now() + BOG), iso = d => d.toISOString().slice(0, 10), y = nb.getUTCFullYear(), mo = nb.getUTCMonth(); let from, to = iso(nb);
+  if (range === 'pasado') { from = iso(new Date(Date.UTC(y, mo - 1, 1))); to = iso(new Date(Date.UTC(y, mo, 0))); } else if (range === 'mes') from = iso(new Date(Date.UTC(y, mo, 1))); else if (range === 'hoy') from = to; else from = iso(new Date(nb.getTime() - 6 * 864e5));
+  const t0 = Date.parse(from + 'T00:00:00Z') - BOG, t1 = Date.parse(to + 'T00:00:00Z') - BOG + 864e5, E = q('SELECT at,lead,f0,c0,f1,c1 FROM moves WHERE at>=? ORDER BY at', t0 - 12 * 864e5), K = ['nuevo', 'agenda', 'asistio', 'noasistio', 'pago', 'compro'], days = {}, tot = {}; for (const k of K) tot[k] = new Set();
+  const byLead = new Map(); for (const e of E) { e.st = M.stage(e.f1, e.c1); e.s0 = e.f0 ? M.stage(e.f0, e.c0).s : ''; if (!byLead.has(e.lead)) byLead.set(e.lead, []); byLead.get(e.lead).push(e); }
+  for (const e of E) { if (e.at < t0 || e.at >= t1) continue; let k = e.st.s; if (!e.f0 && e.f1 === M.home) k = e.st.s === 'agenda' ? 'agenda' : 'nuevo'; if (k === 'compro' && e.s0 === 'compro') continue; if (k === 'nuevo' && e.f0) continue; if (!K.includes(k)) continue; const day = iso(new Date(e.at + BOG)); days[day] = days[day] || Object.fromEntries(K.map(x => [x, new Set()])); days[day][k].add(e.lead); tot[k].add(e.lead); if (!e.f0 && e.f1 === M.home && k === 'agenda') { days[day].nuevo.add(e.lead); tot.nuevo.add(e.lead); } }
+  const ses = new Map();
+  for (const [lead, L] of byLead) for (let i = 0; i < L.length; i++) { const e = L[i]; if (e.st.s !== 'agenda') continue; const b = new Date(e.at + BOG - 30 * 60e3); let add = (e.st.wd - b.getUTCDay() + 7) % 7, S = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate() + add, e.st.h) - BOG; if (S < e.at - 30 * 60e3) S += 7 * 864e5;
+      const nx = L[i + 1]; if (nx && nx.st.s === 'agenda' && nx.at < S + 3600e3) continue; if (S < t0 || S >= t1 + 3 * 864e5) continue;
+      if (!ses.has(S)) ses.set(S, { at: S, name: e.st.name, agendados: 0, asistieron: 0, noasistieron: 0, otros: 0, pendientes: 0, pago: 0, compraron: 0 }); const o = ses.get(S); o.agendados++;
+      const rest = L.slice(i + 1), f = rest[0] ? rest[0].st.s : ''; if (!f) o.pendientes++; else if (f === 'noasistio') o.noasistieron++; else if (f === 'asistio' || f === 'pago' || f === 'compro') o.asistieron++; else o.otros++;
+      if (rest.some(x => x.st.s === 'pago')) o.pago++; if (rest.some(x => x.st.s === 'compro')) o.compraron++; }
+  const dl = Object.keys(days).sort().map(d => ({ date: d, ...Object.fromEntries(K.map(k => [k, days[d][k].size])) }));
+  return { from, to, desde: +meta('movesDesde') || (q('SELECT MIN(at) m FROM moves')[0] || {}).m || 0, total: Object.fromEntries(K.map(k => [k, tot[k].size])), days: dl, sesiones: [...ses.values()].sort((a, c) => a.at - c.at) };
+}
 let citaBusy = false, citaNext = 0; const citaLastV = {};
 async function citaWorker() {
   if (citaBusy) return; const st = settings(), now = Date.now(); if (!st.resAuto) { if (meta('citas') && meta('citas') !== '[]') setMeta('citas', '[]'); return; } if (!st.instance || !/^https:\/\/\S+$/.test(String(st.resLink || '')) || now < citaNext) return; citaBusy = true;
@@ -914,6 +941,7 @@ http.createServer(async (req, res) => {
       if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
       if (p === '/api/citas') { if (!admin) return send(res, 403, { error: 'No permitido' }); return send(res, 200, { list: citas().map(j => ({ ...j, leadName: (getDoc('leads', j.lead) || {}).name || '' })) }); }
+      if (p === '/api/ventas/stats') { if (!me.perms.includes('ventas')) return send(res, 403, { error: 'No tienes acceso a Ventas' }); return send(res, 200, ventasStats(String(b.range || '7'))); }
       if (p === '/api/wa/send') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
