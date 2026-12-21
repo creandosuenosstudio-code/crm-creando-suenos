@@ -198,7 +198,7 @@ function onHook(body) {
     if (isGroup && !k.fromMe) entry.who = String(d.pushName || '').slice(0, 40) || ('+' + digits(String(k.participantPn || k.participantAlt || k.participant || '').split('@')[0]).slice(-10));
     if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
     addLog(hit.id, hit.data, entry);
-    if (!k.fromMe && !isGroup) { try { reservaMatch(hit.id, entry.text); } catch {} }
+    if (!k.fromMe && !isGroup) { try { reservaMatch(hit.id, entry.text); } catch {} try { reservaMove(hit.id, entry.text); } catch {} }
     if (newGroup) nameGroup(hit.id, jid);
     if (picDue(hit.data)) fetchPic(hit.id);
   }
@@ -407,6 +407,17 @@ function reservaNueva(o) {
   const hit = all('leads').filter(l => !l.data.gid && !l.data.email && (l.data.log || []).some(m => m.from === 'lead' && m.at > since && (RES_RE.exec(m.text || '') || [])[1] && rNorm(RES_RE.exec(m.text)[1]) === k));
   if (hit.length === 1) { const d = getDoc('leads', hit[0].id); d.email = e; setDoc('leads', hit[0].id, d); r.lead = hit[0].id; }
   setMeta('reservas', JSON.stringify(L.slice(-600))); return true;
+}
+/* reserva de la landing: el lead se mueve solo a la columna del día y la hora (Colombia) que eligió */
+const colKey = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function reservaMove(leadId, text) {
+  const t = String(text || ''); if (!/reserv/i.test(t)) return false;
+  const dm = /(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)/i.exec(t), hm = /(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?\s*,?\s*hora\s+(?:de\s+)?colombia/i.exec(t); if (!dm || !hm) return false;
+  const st = getDoc('settings', 'main') || {}, home = st.autoFunnel || 'ventas', d = getDoc('leads', leadId), f = getDoc('funnels', home); if (!d || !f || d.gid || (d.funnel !== home && d.funnel !== 'rm')) return false;
+  const want = colKey(dm[1]) + (+hm[1]) + (+hm[2] ? hm[2] : '') + hm[3].toLowerCase() + 'm', col = (f.columns || []).find(c => colKey(c.name) === want);
+  if (!col) { d.log = [...(d.log || []), { from: 'note', text: 'Reservó ' + dm[1] + ' ' + hm[0].replace(/\s*,?\s*hora.*$/i, '') + ' pero no existe una columna con ese horario. Muévelo a mano.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); return false; }
+  if (d.funnel === home && d.column === col.id) return true;
+  d.funnel = home; d.column = col.id; d.log = [...(d.log || []), { from: 'note', text: 'Se movió solo a "' + col.name + '" por su reserva.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); return true;
 }
 function reservaMatch(leadId, text) {
   const m = RES_RE.exec(String(text || '')); if (!m) return; const k = rNorm(m[1]), L = reservas(), c = L.filter(x => !x.lead && rNorm(x.n) === k).sort((a, b) => b.at - a.at)[0]; if (!c) return;
