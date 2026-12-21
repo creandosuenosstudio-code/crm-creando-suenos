@@ -228,6 +228,11 @@ button.tile:hover{border-color:var(--acc)}
 .card .chip{color:#2B4259}.card .chip.ok{color:var(--acctx);box-shadow:inset 0 0 0 1px rgba(11,92,173,.25)}.card .chip.warn{color:var(--warn)}
 .card:hover,.card:focus-visible{border-color:#22D3FF;box-shadow:0 0 0 2px #22D3FF,0 0 22px 4px rgba(34,211,255,.75);background:linear-gradient(180deg,#EEF7FF,#E0EEFB)}
 .card.mine:hover,.card.mine:focus-visible{background:linear-gradient(180deg,#FFDADA,#FFC4C4);box-shadow:0 0 0 2px #E5484D,0 0 22px 4px rgba(34,211,255,.75)}
+/* tarjetas de leads: apagadas para no cansar la vista; se encienden cuando el cliente escribe y está sin leer */
+.card.lead:not(.mine){background:linear-gradient(180deg,#AEBFD3,#A1B4CA);border-color:#8FA5BE;box-shadow:0 1px 6px rgba(0,0,0,.22);opacity:.9}
+.card.lead.unr:not(.mine){background:linear-gradient(180deg,#F2F9FF,#E2F0FD);border-color:#22D3FF;box-shadow:0 0 0 1.5px #22D3FF,0 0 14px 2px rgba(34,211,255,.45);opacity:1}
+.card.lead:not(.mine):hover,.card.lead:not(.mine):focus-visible{background:linear-gradient(180deg,#C9D8E9,#BCCDE1);opacity:1}
+.card.lead.unr:not(.mine):hover,.card.lead.unr:not(.mine):focus-visible{background:linear-gradient(180deg,#F7FBFF,#EAF4FE)}
 .card[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc),var(--glow);background:#E8F3FF}
 .item{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 16px;border-radius:12px;background:var(--side);border:1px solid var(--line)}
 .note{padding:12px 16px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
@@ -802,7 +807,7 @@ function drawBoard(){
       selOn&&selBar(f,c,leads),
       leads.map(l=>{const next=(l.sched||[]).filter(s=>!s.done).sort((a,b)=>a.at-b.at)[0];
         const chips=[asgChip(l),next&&h('span',{class:'chip warn'},'Programado · '+when(next.at))].flat().filter(Boolean);
-        const pk=selOn&&S.sel.ids.has(l.id);return h('button',{class:'card slim lead'+(mine(l)?' mine':'')+(pk?' picked':''),draggable:!selOn,'aria-pressed':selOn?String(pk):null,title:(l.name||'')+(l.place?' · '+l.place:''),ondragstart:e=>e.dataTransfer.setData('text/plain',l.id),onclick:()=>{if(selOn){if(S.sel.ids.has(l.id))S.sel.ids.delete(l.id);else S.sel.ids.add(l.id);drawBoard();}else goChat(l.id);}},selOn&&h('span',{class:'pkbox','aria-hidden':'true'},pk?'☑':'☐'),ava(l),h('span',{class:'cbody'},
+        const pk=selOn&&S.sel.ids.has(l.id);return h('button',{class:'card slim lead'+(mine(l)?' mine':'')+(pk?' picked':'')+((l.unread>0||l.um)?' unr':''),draggable:!selOn,'aria-pressed':selOn?String(pk):null,title:(l.name||'')+(l.place?' · '+l.place:''),ondragstart:e=>e.dataTransfer.setData('text/plain',l.id),onclick:()=>{if(selOn){if(S.sel.ids.has(l.id))S.sel.ids.delete(l.id);else S.sel.ids.add(l.id);drawBoard();}else goChat(l.id);}},selOn&&h('span',{class:'pkbox','aria-hidden':'true'},pk?'☑':'☐'),ava(l),h('span',{class:'cbody'},
           h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('strong',{},stEmoji(l)+(l.name||'Sin nombre')),h('span',{class:'mute',style:'font-size:11px;white-space:nowrap;flex:0 0 auto'},whenShort(l.updatedAt))),
           h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('span',{class:'last',style:'min-width:0'},l.last||'Sin mensajes'),ubub(l)),
           chips.length>0&&h('span',{class:'row',style:'gap:4px'},chips)));}),
@@ -1011,7 +1016,7 @@ function drawChat(){
   const list=document.getElementById('c_list');if(!document.getElementById('c_thread'))return;
   const q=(S.cq||'').trim().toLowerCase();
   const items=S.leads.filter(l=>(l.log||[]).length||l.phone||l.gid).filter(l=>!q||((l.name||'')+' '+(l.phone||'')).toLowerCase().includes(q)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
-  if(list)list.replaceChildren(...(items.length?items.map(l=>h('button',{class:'card slim lead'+(mine(l)?' mine':''),style:l.id===S.chatId?'border-color:var(--acc)':'','aria-pressed':String(l.id===S.chatId),onclick:()=>{S.chatId=l.id;resetPane();drawChat();}},ava(l),h('span',{class:'cbody'},
+  if(list)list.replaceChildren(...(items.length?items.map(l=>h('button',{class:'card slim lead'+(mine(l)?' mine':'')+((l.unread>0||l.um)?' unr':''),style:l.id===S.chatId?'border-color:var(--acc)':'','aria-pressed':String(l.id===S.chatId),onclick:()=>{S.chatId=l.id;resetPane();drawChat();}},ava(l),h('span',{class:'cbody'},
     h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('strong',{},stEmoji(l)+(l.name||l.phone||'Sin nombre')),h('span',{class:'mute',style:'font-size:11px;white-space:nowrap;flex:0 0 auto'},whenShort(l.updatedAt))),
     h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('span',{style:'color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0'},l.last||'Sin mensajes'),ubub(l)),asgChip(l)))):[h('p',{class:'note'},S.ready.leads?'Aún no hay chats. Cuando alguien escriba al WhatsApp conectado, aparece aquí y en Primer Contacto.':'Cargando…')]));
   const l=S.leads.find(x=>x.id===S.chatId),head=document.getElementById('c_head'),th=document.getElementById('c_thread'),qk=document.getElementById('c_quick');
