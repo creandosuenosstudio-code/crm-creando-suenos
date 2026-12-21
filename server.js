@@ -151,6 +151,7 @@ const dbg = (why, d) => { const k = (d && d.key) || {}, t = x => { x = String(x 
 const msgText = m => m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video] ' + (m.videoMessage.caption || '') : m.documentMessage ? '[Documento] ' + (m.documentMessage.caption || '') : m.stickerMessage ? '[Sticker]' : m.locationMessage || m.liveLocationMessage ? '[Ubicación]' : m.contactMessage || m.contactsArrayMessage ? '[Contacto] ' + ((m.contactMessage && m.contactMessage.displayName) || '') : m.pollCreationMessage || m.pollCreationMessageV3 ? '[Encuesta] ' + ((m.pollCreationMessage || m.pollCreationMessageV3).name || '') : (m.buttonsResponseMessage && m.buttonsResponseMessage.selectedDisplayText) || (m.listResponseMessage && m.listResponseMessage.title) || (m.templateButtonReplyMessage && m.templateButtonReplyMessage.selectedDisplayText) || '');
 /* responder a un mensaje puntual (la flechita de WhatsApp) */
 function quoteOf(lead, w) { w = String(w || ''); if (!w || w === 'x') return null; const e = ((lead && lead.log) || []).find(x => x.wid === w && x.from !== 'note'); if (!e) return null; const q = { wid: w, text: String(e.text || '').slice(0, 160), me: e.from === 'me' }; if (e.who) q.who = e.who; if (e.kind) q.kind = e.kind; return { quoted: { key: { id: w } }, q }; }
+const FWD_GAP = +process.env.FWD_GAP || 700;
 const quoteSent = (r, w) => !(r && r.message) || JSON.stringify(r).includes(w);
 function unwrap(m) { for (let i = 0; i < 4 && m; i++) { const w = m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension || m.documentWithCaptionMessage || m.editedMessage; if (w && w.message) m = w.message; else break; } return m || {}; }
 /* chulos de WhatsApp: 1 enviado, 2 entregado, 3 leído */
@@ -201,7 +202,7 @@ function onHook(body) {
     }
     const log = hit.data.log || []; if (log.some(e => e.wid && e.wid === k.id)) continue;
     if (k.fromMe) { const twin = log.slice(-6).find(e => e.from === 'me' && !e.wid && Date.now() - e.at < 60000 && (kind ? e.kind === kind : e.text === text)); if (twin) { twin.wid = k.id || 'x'; if (!twin.st) twin.st = 1; setDoc('leads', hit.id, hit.data); continue; } }
-    const entry = { from: k.fromMe ? 'me' : 'lead', text: text.trim(), at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' }; if (k.fromMe) entry.st = 1;
+    const entry = { from: k.fromMe ? 'me' : 'lead', text: text.trim(), at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' }; if (k.fromMe) { entry.st = 1; if (k.remoteJid) entry.rj = String(k.remoteJid); }
     if (isGroup && !k.fromMe) entry.who = String(d.pushName || '').slice(0, 40) || ('+' + digits(String(k.participantPn || k.participantAlt || k.participant || '').split('@')[0]).slice(-10));
     { const ci = (m.extendedTextMessage && m.extendedTextMessage.contextInfo) || (mm && mm.contextInfo) || (d && d.contextInfo); if (ci && ci.stanzaId && ci.quotedMessage) { const o = log.find(e => e.wid === ci.stanzaId), qt = o ? String(o.text || '') : String(msgText(unwrap(ci.quotedMessage)) || '').trim(); if (o || qt) { entry.q = { wid: String(ci.stanzaId), text: qt.slice(0, 160) }; if (o) { entry.q.me = o.from === 'me'; if (o.who) entry.q.who = o.who; if (o.kind) entry.q.kind = o.kind; } } } }
     if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
@@ -967,7 +968,7 @@ http.createServer(async (req, res) => {
         if (it.state === 'open') { try { await evo('DELETE', '/instance/logout/' + encodeURIComponent(name)); } catch {} }
         await evo('DELETE', '/instance/delete/' + encodeURIComponent(name)); return send(res, 200, { ok: true }); }
       if (p === '/api/wa/qr') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const r = await evo('GET', '/instance/connect/' + encodeURIComponent(String(b.name || ''))); return send(res, 200, { base64: r.base64 || '', code: r.pairingCode || '' }); }
-      if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
+      if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/wa/msgdel', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
       if (p === '/api/citas') { if (!admin) return send(res, 403, { error: 'No permitido' }); return send(res, 200, { list: citas().map(j => ({ ...j, leadName: (getDoc('leads', j.lead) || {}).name || '' })) }); }
       if (p === '/api/ventas/stats') { if (!me.perms.includes('ventas')) return send(res, 403, { error: 'No tienes acceso a Análisis comercial' }); return send(res, 200, ventasStats(String(b.range || '7'))); }
@@ -976,29 +977,55 @@ http.createServer(async (req, res) => {
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
         if (!target(lead)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
         const Q = quoteOf(lead, b.q); let noq = false;
-        { const r = await sendText(target(lead), text, Q && Q.quoted); const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; const en = { from: 'me', text, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en); }
+        { const r = await sendText(target(lead), text, Q && Q.quoted); const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; const en = { from: 'me', text, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (rj) en.rj = String(rj); if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en); }
         return send(res, 200, { ok: true, noq });
       }
       if (p === '/api/wa/forward') {
         const from = String(b.from || ''), to = String(b.to || ''), src = getDoc('leads', from), dst = getDoc('leads', to);
         if (!src || !dst || from === to) return send(res, 400, { error: 'Elige a quién reenviarle el mensaje' });
         if (!fOk(me, src.funnel) || !fOk(me, dst.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' });
-        const e = (src.log || []).find(x => x.from !== 'note' && (b.wid ? x.wid === String(b.wid) : x.at === +b.at)); if (!e) return send(res, 400, { error: 'Ese mensaje ya no está en el chat' });
+        const items = Array.isArray(b.items) && b.items.length ? b.items.slice(0, 40) : [{ wid: b.wid, at: b.at }];
+        const found = [...new Set(items.map(it => (src.log || []).find(x => x.from !== 'note' && !x.del && (it && it.wid ? x.wid === String(it.wid) : x.at === +(it && it.at)))).filter(Boolean))].sort((x, y) => (x.at || 0) - (y.at || 0));
+        if (!found.length) return send(res, 400, { error: 'Ese mensaje ya no está en el chat' });
         if (!target(dst)) return send(res, 400, { error: 'Ese lead no tiene número de WhatsApp' });
         const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
-        const num = target(dst), ph = /^\[(Audio|Imagen|Video|Documento|Sticker)\]\s*$/.test(e.text || ''); let r, entry;
-        if (!e.kind) { const text = String(e.text || '').trim(); if (!text) return send(res, 400, { error: 'Ese mensaje no tiene texto' }); r = await sendText(num, text); entry = { from: 'me', text }; }
-        else {
-          if (!e.media && e.wid && e.wid !== 'x') { try { const g = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(inst), { message: { key: { id: e.wid } }, convertToMp4: false }); e.media = saveMedia(g.base64 || '', g.mimetype); if (e.media) setDoc('leads', from, src); } catch {} }
-          const f = e.media && /^[a-f0-9]{20}\.\w+$/.test(e.media) ? path.join(MEDIA, e.media) : ''; if (!f || !fs.existsSync(f)) return send(res, 400, { error: 'No se pudo recuperar ese archivo para reenviarlo' });
-          const ext = e.media.split('.').pop(), mime = MIME[ext] || 'application/octet-stream', b64 = fs.readFileSync(f).toString('base64'), caption = ph ? '' : String(e.text || '').replace(/^\[(Imagen|Video|Documento)\]\s*/, '').trim();
-          if (e.kind === 'audio') r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: num, audio: b64, encoding: true });
-          else r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: num, mediatype: e.kind === 'image' ? 'image' : e.kind === 'video' ? 'video' : 'document', mimetype: mime, caption, media: b64, fileName: e.file || ('archivo.' + ext) });
-          entry = { from: 'me', text: e.text || '[Archivo]', kind: e.kind, media: e.media }; if (e.file) entry.file = e.file;
+        const num = target(dst);
+        const one = async e => {
+          const ph = /^\[(Audio|Imagen|Video|Documento|Sticker)\]\s*$/.test(e.text || ''); let r, entry;
+          if (!e.kind) { const text = String(e.text || '').trim(); if (!text) throw new Error('Ese mensaje no tiene texto'); r = await sendText(num, text); entry = { from: 'me', text }; }
+          else {
+            if (!e.media && e.wid && e.wid !== 'x') { try { const g = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(inst), { message: { key: { id: e.wid } }, convertToMp4: false }); e.media = saveMedia(g.base64 || '', g.mimetype); if (e.media) { const s2 = getDoc('leads', from), e2 = s2 && (s2.log || []).find(x => x.wid === e.wid); if (e2) { e2.media = e.media; setDoc('leads', from, s2); } } } catch {} }
+            const f = e.media && /^[a-f0-9]{20}\.\w+$/.test(e.media) ? path.join(MEDIA, e.media) : ''; if (!f || !fs.existsSync(f)) throw new Error('No se pudo recuperar ese archivo para reenviarlo');
+            const ext = e.media.split('.').pop(), mime = MIME[ext] || 'application/octet-stream', b64 = fs.readFileSync(f).toString('base64'), caption = ph ? '' : String(e.text || '').replace(/^\[(Imagen|Video|Documento)\]\s*/, '').trim();
+            if (e.kind === 'audio') r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: num, audio: b64, encoding: true });
+            else r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: num, mediatype: e.kind === 'image' ? 'image' : e.kind === 'video' ? 'video' : 'document', mimetype: mime, caption, media: b64, fileName: e.file || ('archivo.' + ext) });
+            entry = { from: 'me', text: e.text || '[Archivo]', kind: e.kind, media: e.media }; if (e.file) entry.file = e.file;
+          }
+          const d2 = getDoc('leads', to); const rj = String((r && r.key && r.key.remoteJid) || ''); if (/@lid$/.test(rj) && !d2.gid && d2.lid !== rj) d2.lid = rj;
+          addLog(to, d2, { ...entry, fwd: true, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1, ...(rj ? { rj } : {}) });
+        };
+        let sent = 0, err = '';
+        for (let i = 0; i < found.length; i++) { try { await one(found[i]); sent++; } catch (x) { err = x.message || 'No se pudo reenviar'; } if (i < found.length - 1) await new Promise(r => setTimeout(r, FWD_GAP)); }
+        if (!sent) return send(res, 400, { error: err });
+        return send(res, 200, { ok: true, sent, failed: found.length - sent, error: err });
+      }
+      if (p === '/api/wa/msgdel') {
+        const id = String(b.id || ''), lead = getDoc('leads', id); if (!lead) return send(res, 400, { error: 'Falta el chat' });
+        const items = (Array.isArray(b.items) ? b.items : []).slice(0, 60), pick = L => items.map(it => (L.log || []).find(x => x.from !== 'note' && (it && it.wid ? x.wid === String(it.wid) : x.at === +(it && it.at)))).filter(Boolean);
+        let found = [...new Set(pick(lead))]; if (!found.length) return send(res, 400, { error: 'Ese mensaje ya no está en el chat' });
+        if (b.all) {
+          if (found.some(e => e.from !== 'me' || !e.wid || e.wid === 'x' || e.del)) return send(res, 400, { error: 'Para todos solo se pueden eliminar mensajes enviados desde este número.' });
+          const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
+          const jidOf = e => e.rj || (lead.gid ? lead.gid : digits(lead.phone) ? digits(lead.phone) + '@s.whatsapp.net' : lead.lid || ''), done = []; let err = '';
+          for (const e of found) { try { await evo('DELETE', '/chat/deleteMessageForEveryone/' + encodeURIComponent(inst), { id: e.wid, remoteJid: jidOf(e), fromMe: true }); done.push(e.wid); } catch (x) { err = x.message; } }
+          if (!done.length) return send(res, 400, { error: 'WhatsApp no dejó eliminar: ' + err });
+          const cur = getDoc('leads', id); for (const e of cur.log || []) if (done.includes(e.wid)) { e.del = true; e.text = 'Eliminaste este mensaje'; delete e.kind; delete e.media; delete e.file; delete e.q; delete e.fwd; }
+          const last = (cur.log || []).filter(x => x.from !== 'note').pop(); if (last) cur.last = String(last.text || '').slice(0, 80); setDoc('leads', id, cur);
+          return send(res, 200, { ok: true, n: done.length, failed: found.length - done.length });
         }
-        const d2 = getDoc('leads', to); { const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !d2.gid && d2.lid !== rj) d2.lid = rj; }
-        addLog(to, d2, { ...entry, fwd: true, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 });
-        return send(res, 200, { ok: true });
+        const cur = getDoc('leads', id), gone = new Set(pick(cur)); cur.log = (cur.log || []).filter(e => !gone.has(e));
+        const last = cur.log.filter(x => x.from !== 'note').pop(); cur.last = last ? String(last.text || '').slice(0, 80) : ''; setDoc('leads', id, cur);
+        return send(res, 200, { ok: true, n: gone.size });
       }
       if (p === '/api/wa/audio') {
         const lead = getDoc('leads', String(b.id || '')); if (!lead || !b.data) return send(res, 400, { error: 'Falta el lead o el audio' });
@@ -1006,7 +1033,7 @@ http.createServer(async (req, res) => {
         const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
         const Q = quoteOf(lead, b.q), mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'audio/webm', media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El audio está vacío o es demasiado largo' });
         const r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: target(lead), audio: String(b.data).replace(/^data:[^,]*,/, ''), encoding: true, ...(Q ? { quoted: Q.quoted } : {}) });
-        { const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; } const en = { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en);
+        { const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; } const en = { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (r && r.key && r.key.remoteJid) en.rj = String(r.key.remoteJid); let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en);
         return send(res, 200, { ok: true, noq });
       }
       if (p === '/api/note') {
@@ -1025,7 +1052,7 @@ http.createServer(async (req, res) => {
         const kind = mime.startsWith('image/') && mime !== 'image/svg+xml' ? 'image' : mime.startsWith('video/') ? 'video' : 'document';
         const Q = quoteOf(lead, b.q), media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El archivo está vacío o pesa demasiado' });
         const r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: target(lead), mediatype: kind, mimetype: mime, caption, media: String(b.data).replace(/^data:[^,]*,/, ''), fileName: name, ...(Q ? { quoted: Q.quoted } : {}) });
-        const en = { from: 'me', text: caption || (kind === 'image' ? '[Imagen]' : kind === 'video' ? '[Video]' : '[Documento]'), kind, media, file: name, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en);
+        const en = { from: 'me', text: caption || (kind === 'image' ? '[Imagen]' : kind === 'video' ? '[Video]' : '[Documento]'), kind, media, file: name, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (r && r.key && r.key.remoteJid) en.rj = String(r.key.remoteJid); let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en);
         return send(res, 200, { ok: true, noq });
       }
       return send(res, 404, { error: 'No existe' });
