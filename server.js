@@ -198,7 +198,7 @@ function onHook(body) {
     if (isGroup && !k.fromMe) entry.who = String(d.pushName || '').slice(0, 40) || ('+' + digits(String(k.participantPn || k.participantAlt || k.participant || '').split('@')[0]).slice(-10));
     if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
     addLog(hit.id, hit.data, entry);
-    if (!k.fromMe && !isGroup) { try { reservaMatch(hit.id, entry.text); } catch {} try { reservaMove(hit.id, entry.text); } catch {} }
+    if (!k.fromMe && !isGroup) { try { reservaMatch(hit.id, entry.text); } catch {} try { reservaMove(hit.id, entry.text, entry.at); } catch {} }
     if (newGroup) nameGroup(hit.id, jid);
     if (picDue(hit.data)) fetchPic(hit.id);
   }
@@ -410,14 +410,14 @@ function reservaNueva(o) {
 }
 /* reserva de la landing: el lead se mueve solo a la columna del día y la hora (Colombia) que eligió */
 const colKey = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-function reservaMove(leadId, text) {
+function reservaMove(leadId, text, msgAt) {
   const t = String(text || ''); if (!/reserv/i.test(t)) return false;
   const dm = /(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)/i.exec(t), hm = /(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?\s*,?\s*hora\s+(?:de\s+)?colombia/i.exec(t); if (!dm || !hm) return false;
   const st = getDoc('settings', 'main') || {}, home = st.autoFunnel || 'ventas', d = getDoc('leads', leadId), f = getDoc('funnels', home); if (!d || !f || d.gid || (d.funnel !== home && d.funnel !== 'rm')) return false;
   const want = colKey(dm[1]) + (+hm[1]) + (+hm[2] ? hm[2] : '') + hm[3].toLowerCase() + 'm', col = (f.columns || []).find(c => colKey(c.name) === want);
   if (!col) { d.log = [...(d.log || []), { from: 'note', text: 'Reservó ' + dm[1] + ' ' + hm[0].replace(/\s*,?\s*hora.*$/i, '') + ' pero no existe una columna con ese horario. Muévelo a mano.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); return false; }
-  if (d.funnel === home && d.column === col.id) { try { citaNueva(leadId, d, col.id, t); } catch {} return true; }
-  d.funnel = home; d.column = col.id; d.log = [...(d.log || []), { from: 'note', text: 'Se movió solo a "' + col.name + '" por su reserva.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); try { citaNueva(leadId, d, col.id, t); } catch {} return true;
+  if (d.funnel === home && d.column === col.id) { try { citaNueva(leadId, d, col.id, t, msgAt); } catch {} return true; }
+  d.funnel = home; d.column = col.id; d.log = [...(d.log || []), { from: 'note', text: 'Se movió solo a "' + col.name + '" por su reserva.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); try { citaNueva(leadId, d, col.id, t, msgAt); } catch {} return true;
 }
 /* confirmación y recordatorios de la reserva por WhatsApp: tres textos que se turnan y horas que nunca caen exactas */
 const CITA_TXT = {
@@ -449,12 +449,13 @@ function citaHora(ts, at, off, movible) {
   if (h >= 21) return 0; if (h >= 7) return ts; if (!movible) return 0;
   const seven = Date.UTC(loc.getUTCFullYear(), loc.getUTCMonth(), loc.getUTCDate(), 7, Math.floor(Math.random() * 10)) - BOG - off * 60e3; return seven < at - 50 * 60e3 ? seven : 0;
 }
-function citaNueva(leadId, d, colId, text) {
+function citaNueva(leadId, d, colId, text, msgAt) {
   const c = citaParse(text); if (!c || c.at < Date.now() - 10 * 60e3) return; const now = Date.now(), L = citas(), prev = L.find(x => x.lead === leadId), same = prev && prev.at === c.at && prev.col === colId;
   const nm0 = String(((RES_RE.exec(text) || [])[1]) || d.name || '').replace(/[^\p{L} .'-]/gu, ' ').trim().split(/\s+/)[0] || '', nm = nm0.length > 1 && nm0.length < 25 ? nm0[0].toUpperCase() + (nm0 === nm0.toUpperCase() ? nm0.slice(1).toLowerCase() : nm0.slice(1)) : '';
   const j = { lead: leadId, at: c.at, col: colId, off: c.off, day: c.day, hour: c.hour, local: c.local, name: nm, bk: now, c: now + (CITA_FAST ? 400 : 40000 + Math.random() * 50000) };
   let r3 = c.at - (170 + Math.random() * 15) * 60e3, r30 = c.at - (25 + Math.random() * 8) * 60e3;
   j.r3 = r3 - now > 15 * 60e3 ? citaHora(r3, c.at, c.off, true) : 0; j.r30 = r30 - now > 5 * 60e3 ? citaHora(r30, c.at, c.off, false) : 0; if (j.r3 && j.r3 - now < 15 * 60e3) j.r3 = 0;
+  if (msgAt && now - msgAt > 10 * 60e3) j.cS = 'previo';
   if (same) { j.cS = prev.cS; j.r3S = prev.r3S; j.r30S = prev.r30S; j.c = prev.c; j.bk = prev.bk; j.r3 = prev.r3; j.r30 = prev.r30; }
   setMeta('citas', JSON.stringify([...L.filter(x => x.lead !== leadId && x.at + 3600e3 > now), j].slice(-800)));
 }
@@ -488,6 +489,12 @@ const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
 /* un contacto que WhatsApp entrega sin número (solo "lid") se une solo al lead que ya existe cuando su foto de perfil es exactamente la misma */
 const picHash = buf => buf.length > 2500 ? require('node:crypto').createHash('sha256').update(buf).digest('hex').slice(0, 24) : '';
 const lidOnly = d => !!(d && d.lid && !d.gid && !digits(d.phone));
+/* un lead que sigue en la columna de entrada y ya tiene su mensaje de reserva: lo ubica en su horario (sin confirmación si el mensaje es viejo) */
+function reservaPlace(leadId) {
+  const st = settings(), d = getDoc('leads', leadId); if (!d || d.gid || d.funnel !== (st.autoFunnel || 'ventas') || d.column !== (st.autoColumn || 'primer')) return false;
+  const m = [...(d.log || [])].reverse().find(x => x.from === 'lead' && /reserv/i.test(x.text || '') && /hora\s+(de\s+)?colombia/i.test(x.text || '')); if (!m) return false;
+  const c = citaParse(m.text); if (!c || c.at < Date.now()) return false; return reservaMove(leadId, m.text, m.at);
+}
 function picMatch(id) {
   const me = getDoc('leads', id); if (!me || !me.ph || me.gid) return false;
   const same = all('leads').filter(l => l.id !== id && l.data.ph === me.ph && !l.data.gid);
@@ -496,7 +503,7 @@ function picMatch(id) {
   else if (digits(me.phone)) { if (same.some(l => digits(l.data.phone))) return false; const c = same.filter(l => lidOnly(l.data)); if (c.length !== 1) return false; orphan = c[0].id; keep = { id, data: me }; }
   else return false;
   if (keep.data.lid && keep.data.lid !== (getDoc('leads', orphan) || {}).lid) return false;
-  return mergeLead(orphan, keep.id);
+  const okM = mergeLead(orphan, keep.id); if (okM) { try { reservaPlace(keep.id); } catch {} } return okM;
 }
 async function fetchPic(id) {
   if (picBusy.has(id)) return; picBusy.add(id); let ok = false, asked = false, hash = '';
@@ -681,6 +688,25 @@ http.createServer(async (req, res) => {
             if (pg >= (M.pages || 1)) break; } } catch (e) { out.error = e.message; }
         return send(res, 200, out); }
       if (p === '/api/debug/evo') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const k = String(b.path || ''); if (!['whatsappNumbers', 'findContacts', 'findMessages', 'fetchProfilePictureUrl', 'findChats'].includes(k)) return send(res, 400, { error: 'No permitido' }); try { return send(res, 200, { r: await evo('POST', '/chat/' + k + '/' + encodeURIComponent(settings().instance), b.body || {}) }); } catch (e) { return send(res, 200, { error: e.message }); } }
+      if (p === '/api/admin/backfill') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const inst = settings().instance, st = settings(), pairs = (b.pairs && typeof b.pairs === 'object') ? b.pairs : {}, dry = !!b.dry, out = { msgs: 0, added: 0, leads: 0, created: 0, paired: 0, moved: 0, skipLid: 0, list: [] }, by = new Map(), seenId = new Set();
+        try { for (let pg = 1; pg <= 80; pg++) { const r = await evo('POST', '/chat/findMessages/' + encodeURIComponent(inst), { where: {}, page: pg, offset: 250 }); const M = (r && r.messages) || {}, recs = M.records || []; if (!recs.length) break;
+            for (const x of recs) { const k = x.key || {}, rj = String(k.remoteJid || ''); if (!k.id || seenId.has(k.id) || /@g\.us$|@broadcast$|@newsletter$/.test(rj)) continue; seenId.add(k.id); const m = unwrap(x.message || {});
+              const text = String(m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video] ' + (m.videoMessage.caption || '') : m.documentMessage ? '[Documento] ' + (m.documentMessage.caption || '') : m.stickerMessage ? '[Sticker]' : '')).trim(); if (!text) continue;
+              const alt = [k.remoteJidAlt, k.senderPn, rj].map(v => String(v || '')).find(v => /@s\.whatsapp/.test(v)) || '', key = alt ? 'p' + digits(alt.split('@')[0]) : /@lid$/.test(rj) ? 'l' + rj : ''; if (!key) continue; out.msgs++;
+              if (!by.has(key)) by.set(key, []); by.get(key).push({ from: k.fromMe ? 'me' : 'lead', text, at: (+x.messageTimestamp || 0) * 1000, wid: k.id, ...(k.fromMe ? { st: 2 } : {}) }); }
+            if (pg >= (M.pages || 1)) break; } } catch (e) { return send(res, 200, { error: e.message }); }
+        const L = all('leads'), isRes = t => /reserv/i.test(t) && /hora\s+(de\s+)?colombia/i.test(t);
+        for (const [key, E] of by) { const lid = key[0] === 'l' ? key.slice(1) : '', ph = key[0] === 'p' ? key.slice(1) : ''; let hit = lid ? L.find(l => l.data.lid === lid) : L.find(l => !l.data.gid && samePhone(l.data.phone, ph)), how = 'lead';
+          if (!hit && lid && pairs[lid]) { const d0 = getDoc('leads', String(pairs[lid])); if (d0 && !d0.gid && (!d0.lid || d0.lid === lid)) { hit = { id: String(pairs[lid]), data: d0 }; how = 'par'; } }
+          const book = E.filter(e => e.from === 'lead' && isRes(e.text)).sort((a, c) => c.at - a.at)[0];
+          if (!hit) { if (!lid || !book) { if (lid) out.skipLid++; continue; } const nm = String(((RES_RE.exec(book.text) || [])[1]) || 'Contacto sin número').replace(/\s+/g, ' ').trim().slice(0, 60); hit = { id: newId(), data: { name: nm, phone: '', lid, place: '', funnel: st.autoFunnel || 'ventas', column: st.autoColumn || 'primer', tags: [], note: 'WhatsApp no entregó el número de este contacto.', log: [], sched: [] } }; how = 'nuevo'; }
+          const d = how === 'nuevo' ? hit.data : getDoc('leads', hit.id); if (!d) continue; const have = new Set((d.log || []).map(e => e.wid).filter(Boolean)), fresh = E.filter(e => !have.has(e.wid) && !(d.log || []).some(o => !o.wid && o.from === e.from && o.text === e.text && Math.abs(o.at - e.at) < 120000));
+          if (!fresh.length && how === 'lead') { if (book && !dry && reservaPlace(hit.id)) { out.moved++; out.list.push(['ya', d.name, 'movido']); } continue; }
+          out.added += fresh.length; out.leads++; if (how === 'nuevo') out.created++; if (how === 'par') out.paired++;
+          if (dry) { out.list.push([how, d.name, fresh.length, book ? book.text.replace(/\s+/g, ' ').slice(60, 150) : '']); continue; }
+          d.log = mergeLogs(d.log, fresh); if (how === 'par' && !d.lid) d.lid = lid; const last = [...d.log].reverse().find(e => e.from !== 'note'); if (last && how !== 'lead') d.last = String(last.text || '').slice(0, 80); d.updatedAt = Date.now(); setDoc('leads', hit.id, d);
+          const mv = book ? reservaPlace(hit.id) : false; if (mv) out.moved++; out.list.push([how, d.name, fresh.length, mv ? 'movido' : '']); }
+        return send(res, 200, out); }
       if (p === '/api/debug/hooks') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { list: HOOKDBG, lids: Object.keys((() => { try { return JSON.parse(meta('lidMap') || '{}'); } catch { return {}; } })()).length }); }
       if (p === '/api/lead/doc') {
         if (!admin && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los leads' });
