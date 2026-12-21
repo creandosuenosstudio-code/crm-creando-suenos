@@ -259,7 +259,7 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
     <div style="display:flex;flex-direction:column;gap:4px">
       <a href="#resumen">Progreso</a>
       <a href="#embudos">Embudos</a>
-      <a href="#ventas">Ventas</a>
+      <a href="#ventas">Análisis comercial</a>
       <a href="#tareas">Tareas</a>
       <a href="#calendario">Calendario</a>
       <a href="#finanzas">Finanzas</a>
@@ -1239,7 +1239,7 @@ async function vtLoad(){const el=document.getElementById('vt_body');if(!el)retur
     (r.days||[]).length?h('div',{class:'panel',style:'overflow-x:auto;padding:4px'},h('table',{style:'width:100%;border-collapse:collapse;font-size:13px'},h('thead',{},h('tr',{},th('Día',1),th('Leads nuevos'),th('Agendaron'),th('Asistieron'),th('No asistieron'),th('Van a pagar'),th('Compraron'))),h('tbody',{},...[...r.days].reverse().map(d=>tr(td(fd(d.date),1),td(d.nuevo),td(d.agenda),td(d.asistio),td(d.noasistio),td(d.pago),td(d.compro)))))):h('div',{class:'note'},'Todavía no hay movimientos en este periodo.'),
     h('div',{class:'mute small',style:'margin-top:10px'},'Del '+fd(r.from)+' al '+fd(r.to)+'. Vértice cuenta desde '+(r.desde?new Date(r.desde).toLocaleDateString('es-CO',{day:'numeric',month:'long',timeZone:'America/Bogota'}):'hoy')+', cuando empezó a anotar cada cambio de columna; lo anterior no aparece. Asistió, No asistió y Compró dependen de que el lead se mueva a esa columna o al embudo Clientes Skool.'));}
 function viewVentas(){if(document.getElementById('vt_body'))return;
-  main.replaceChildren(h('div',{class:'row',style:'justify-content:space-between;align-items:center;gap:10px'},h('h1',{style:'font-size:26px;margin:0'},'Ventas'),h('div',{class:'row',style:'gap:8px'},h('select',{class:'inp',id:'vt_r','aria-label':'Periodo',style:'width:auto',onchange:e=>{VT.r=e.target.value;vtLoad();}},...[['hoy','Hoy'],['7','Últimos 7 días'],['mes','Este mes'],['pasado','Mes pasado']].map(([v,l])=>h('option',{value:v,selected:VT.r===v},l))),h('button',{class:'btn',onclick:vtLoad},'Actualizar'))),h('div',{id:'vt_body',style:'margin-top:14px'},'Calculando…'));vtLoad();}
+  main.replaceChildren(h('div',{class:'row',style:'justify-content:space-between;align-items:center;gap:10px'},h('h1',{style:'font-size:26px;margin:0'},'Análisis comercial'),h('div',{class:'row',style:'gap:8px'},h('select',{class:'inp',id:'vt_r','aria-label':'Periodo',style:'width:auto',onchange:e=>{VT.r=e.target.value;vtLoad();}},...[['hoy','Hoy'],['7','Últimos 7 días'],['mes','Este mes'],['pasado','Mes pasado']].map(([v,l])=>h('option',{value:v,selected:VT.r===v},l))),h('button',{class:'btn',onclick:vtLoad},'Actualizar'))),h('div',{id:'vt_body',style:'margin-top:14px'},'Calculando…'));vtLoad();}
 /* estadísticas de los correos (Brevo) */
 async function emStats(){const el=document.getElementById('em_stats');if(!el)return;el.textContent='Consultando…';let r;try{r=await api('/api/mail/stats',{range:EM.sr||'mes'});}catch(e){r={error:e.message};}if(!document.getElementById('em_stats'))return;
   if(r.error){el.replaceChildren(h('div',{class:'note'},r.error));return;}r.days=r.days||[];r.from=r.from||'2000-01-01';r.to=r.to||r.from;const t=r.total||{},pc=(a,b)=>b?Math.round(a*100/b)+'%':'—',reb=d=>(d.softBounces||0)+(d.hardBounces||0)+(d.blocked||0),mx=Math.max(1,...r.days.map(d=>d.requests));
@@ -1411,7 +1411,7 @@ function viewTeam(){
         admin&&!!u.active&&h('button',{class:'btn',onclick:()=>save(api('/api/users',{op:'reset',email:u.email})).then(()=>{toast('Listo. Dale el código de ingreso que aparece junto a su nombre.');S.db.refresh();})},'Reiniciar contraseña'),
         admin&&!main_&&h('button',{class:'btn dan',onclick:()=>save(api('/api/users',{op:'delete',email:u.email})).then(()=>S.db.refresh())},'Quitar'));}));
 }
-const SECS=[['resumen','Progreso'],['embudos','Embudos'],['ventas','Ventas'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas'],['copiloto','Copiloto Ruta 500'],['email','Email marketing']];
+const SECS=[['resumen','Progreso'],['embudos','Embudos'],['ventas','Análisis comercial'],['tareas','Tareas'],['calendario','Calendario'],['finanzas','Finanzas'],['copiloto','Copiloto Ruta 500'],['email','Email marketing']];
 
 /* ---------- acceso ---------- */
 function showLogin(){

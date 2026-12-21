@@ -941,7 +941,7 @@ http.createServer(async (req, res) => {
       if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
       if (p === '/api/citas') { if (!admin) return send(res, 403, { error: 'No permitido' }); return send(res, 200, { list: citas().map(j => ({ ...j, leadName: (getDoc('leads', j.lead) || {}).name || '' })) }); }
-      if (p === '/api/ventas/stats') { if (!me.perms.includes('ventas')) return send(res, 403, { error: 'No tienes acceso a Ventas' }); return send(res, 200, ventasStats(String(b.range || '7'))); }
+      if (p === '/api/ventas/stats') { if (!me.perms.includes('ventas')) return send(res, 403, { error: 'No tienes acceso a Análisis comercial' }); return send(res, 200, ventasStats(String(b.range || '7'))); }
       if (p === '/api/wa/send') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
