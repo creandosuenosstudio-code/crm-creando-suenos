@@ -450,6 +450,7 @@ function citaHora(ts, at, off, movible) {
   const seven = Date.UTC(loc.getUTCFullYear(), loc.getUTCMonth(), loc.getUTCDate(), 7, Math.floor(Math.random() * 10)) - BOG - off * 60e3; return seven < at - 50 * 60e3 ? seven : 0;
 }
 function citaNueva(leadId, d, colId, text, msgAt) {
+  if (!settings().resAuto) return;
   const c = citaParse(text); if (!c || c.at < Date.now() - 10 * 60e3) return; const now = Date.now(), L = citas(), prev = L.find(x => x.lead === leadId), same = prev && prev.at === c.at && prev.col === colId;
   const nm0 = String(((RES_RE.exec(text) || [])[1]) || d.name || '').replace(/[^\p{L} .'-]/gu, ' ').trim().split(/\s+/)[0] || '', nm = nm0.length > 1 && nm0.length < 25 ? nm0[0].toUpperCase() + (nm0 === nm0.toUpperCase() ? nm0.slice(1).toLowerCase() : nm0.slice(1)) : '';
   const j = { lead: leadId, at: c.at, col: colId, off: c.off, day: c.day, hour: c.hour, local: c.local, name: nm, bk: now, c: now + (CITA_FAST ? 400 : 40000 + Math.random() * 50000) };
@@ -462,7 +463,7 @@ function citaNueva(leadId, d, colId, text, msgAt) {
 const CITA_FAST = process.env.CITA_FAST === '1';
 let citaBusy = false, citaNext = 0; const citaLastV = {};
 async function citaWorker() {
-  if (citaBusy) return; const st = settings(), now = Date.now(); if (!st.resAuto || !st.instance || !/^https:\/\/\S+$/.test(String(st.resLink || '')) || now < citaNext) return; citaBusy = true;
+  if (citaBusy) return; const st = settings(), now = Date.now(); if (!st.resAuto) { if (meta('citas') && meta('citas') !== '[]') setMeta('citas', '[]'); return; } if (!st.instance || !/^https:\/\/\S+$/.test(String(st.resLink || '')) || now < citaNext) return; citaBusy = true;
   try {
     const L = citas(), home = st.autoFunnel || 'ventas'; let ch = false, sent = false;
     for (const j of L) { if (sent) break;
