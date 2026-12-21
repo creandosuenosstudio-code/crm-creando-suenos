@@ -670,7 +670,7 @@ http.createServer(async (req, res) => {
         res.writeHead(302, { location: '/api/media/' + entry.media }); return res.end();
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
-      const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file' || p === '/api/lead/doc') ? 35e6 : 2e6);
+      const b = await readBody(req, (p === '/api/wa/audio' || p === '/api/wa/file' || p === '/api/lead/doc' || p === '/api/task/file') ? 35e6 : 2e6);
       if (p === '/api/write') {
         if (!COLLS.includes(b.coll) || (b.coll === 'settings' && !admin)) return send(res, 403, { error: 'No permitido' });
         if (b.coll === 'boards' && !admin) { const cur = b.op === 'add' ? null : getDoc('boards', String(b.id || '')); if (b.op === 'delete' || (!cur && b.op !== 'add') || (cur && b.data && b.data.owner !== undefined && b.data.owner !== cur.owner) || (b.op === 'add' && (!b.data || !q('SELECT 1 FROM users WHERE email=?', String(b.data.owner || ''))[0] || all('boards').some(x => x.data.owner === b.data.owner)))) return send(res, 403, { error: 'No se puede hacer ese cambio en el tablero' }); }
@@ -769,6 +769,12 @@ http.createServer(async (req, res) => {
         const arr = Array.isArray(r) ? r : (r && r.groups) || [];
         return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
       }
+      if (p === '/api/task/file') {
+        if (!admin && !me.perms.includes('tareas')) return send(res, 403, { error: 'No tienes acceso a Tareas' });
+        const mime = ((/^data:([^;,]+)/.exec(String(b.data || '')) || [])[1] || 'application/octet-stream').toLowerCase(); if (mime === 'image/svg+xml' || /html|javascript/.test(mime)) return send(res, 400, { error: 'Ese tipo de archivo no se puede subir' });
+        const media = saveMedia(b.data || '', mime); if (!media) return send(res, 400, { error: 'El archivo está vacío o pesa demasiado' });
+        return send(res, 200, { file: { f: media, n: String(b.name || 'archivo').replace(/[\\/\r\n]/g, ' ').slice(0, 120), k: mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'doc' } });
+      }
       if (p === '/api/cal/config') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
         let k; try { k = JSON.parse(String(b.key || '')); } catch { return send(res, 400, { error: 'Eso no es el archivo de clave completo. Pega todo el contenido, desde { hasta }.' }); }
@@ -783,11 +789,29 @@ http.createServer(async (req, res) => {
         const eid = String(b.id || ''); if (!/^[\w@.-]{1,200}$/.test(eid)) return send(res, 400, { error: 'Falta el evento' });
         const url = G_API + '/calendars/' + encodeURIComponent(c.id) + '/events/' + encodeURIComponent(eid), t = await gToken();
         const fail = st => send(res, 400, { error: st === 403 ? 'Vértice no tiene permiso de cambiar el calendario de ' + c.name + '.' : st === 404 || st === 410 ? 'Ese evento ya no existe en el calendario de ' + c.name + '.' : 'Google respondió ' + st });
+        const gj = async (u, method, body) => { const r = await fetch(u, { method: method || 'GET', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) }); return { ok: r.ok, st: r.status, j: await r.json().catch(() => ({})) }; };
+        let scope = ['all', 'next'].includes(b.scope) ? b.scope : 'one', inst = null, master = null, murl = '';
+        if (scope !== 'one') { const a = await gj(url); if (!a.ok) return fail(a.st); inst = a.j; if (!inst.recurringEventId) scope = 'one'; else { murl = G_API + '/calendars/' + encodeURIComponent(c.id) + '/events/' + encodeURIComponent(inst.recurringEventId); const m = await gj(murl); if (!m.ok) return fail(m.st); master = m.j; } }
+        const tOf = x => x ? (x.dateTime ? new Date(x.dateTime).getTime() : new Date(x.date + 'T00:00:00Z').getTime()) : 0;
+        if (p === '/api/cal/delete' && scope !== 'one') {
+          const ost = inst.originalStartTime || inst.start;
+          if (scope === 'all' || tOf(ost) <= tOf(master.start)) { const r = await gj(murl, 'DELETE'); if (!r.ok && r.st !== 410) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'all' }); }
+          const until = ost.date ? new Date(tOf(ost) - 864e5).toISOString().slice(0, 10).replace(/-/g, '') : new Date(tOf(ost) - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+          const rec = (master.recurrence || []).map(x => /^RRULE:/i.test(x) ? x.replace(/;?(UNTIL|COUNT)=[^;]*/gi, '').replace(/^RRULE:;/i, 'RRULE:') + ';UNTIL=' + until : x); if (!rec.some(x => /^RRULE:/i.test(x))) return send(res, 400, { error: 'No se pudo leer cómo se repite ese evento' });
+          const r = await gj(murl, 'PATCH', { recurrence: rec }); if (!r.ok) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'next' });
+        }
         if (p === '/api/cal/delete') { const r = await fetch(url, { method: 'DELETE', headers: { authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(15000) }); if (!r.ok && r.status !== 410) return fail(r.status); calCache.clear(); return send(res, 200, { ok: true }); }
         const patch = {}; if (b.title !== undefined) { const title = String(b.title || '').trim().slice(0, 200); if (!title) return send(res, 400, { error: 'Escribe el título' }); patch.summary = title; } if (typeof b.where === 'string') patch.location = b.where.slice(0, 200);
         if (typeof b.desc === 'string') patch.description = b.desc.slice(0, 4000);
         if (b.allDay) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return send(res, 400, { error: 'Elige la fecha' }); const d = new Date(b.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); patch.start = { date: b.date, dateTime: null, timeZone: null }; patch.end = { date: d.toISOString().slice(0, 10), dateTime: null, timeZone: null }; }
         else if (b.start != null) { const a = +b.start, z = +b.end; if (!(a > 0 && z > a && z - a <= 24 * 36e5)) return send(res, 400, { error: 'Revisa la hora de inicio y de fin' }); patch.start = { dateTime: new Date(a).toISOString(), date: null }; patch.end = { dateTime: new Date(z).toISOString(), date: null }; }
+        if (scope === 'all') {
+          const mp = {}; for (const k of ['summary', 'location', 'description']) if (patch[k] !== undefined) mp[k] = patch[k];
+          const mixed = () => send(res, 400, { error: 'Para cambiar entre "todo el día" y con hora, hazlo solo en este evento.' });
+          if (b.allDay) { if (!master.start.date || !inst.start.date) return mixed(); const dl = tOf({ date: b.date }) - tOf(inst.start); if (dl) { const dur = tOf(master.end) - tOf(master.start), ns = tOf(master.start) + dl; mp.start = { date: new Date(ns).toISOString().slice(0, 10) }; mp.end = { date: new Date(ns + dur).toISOString().slice(0, 10) }; } }
+          else if (b.start != null) { if (!master.start.dateTime || !inst.start.dateTime) return mixed(); const dl = +b.start - tOf(inst.start), dur = +b.end - +b.start; if (dl || dur !== tOf(inst.end) - tOf(inst.start)) { const ns = tOf(master.start) + dl, tz = master.start.timeZone || 'America/Bogota'; mp.start = { dateTime: new Date(ns).toISOString(), timeZone: tz }; mp.end = { dateTime: new Date(ns + dur).toISOString(), timeZone: (master.end && master.end.timeZone) || tz }; } }
+          const r = await gj(murl, 'PATCH', mp); if (!r.ok) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'all' });
+        }
         const r = await fetch(url, { method: 'PATCH', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(patch), signal: AbortSignal.timeout(15000) });
         if (!r.ok) return fail(r.status);
         calCache.clear(); return send(res, 200, { ok: true });
