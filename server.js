@@ -680,6 +680,7 @@ http.createServer(async (req, res) => {
               const alt = [k.remoteJidAlt, k.senderPn, k.participantPn, rj].map(v => String(v || '')).find(v => /@s\.whatsapp/.test(v)) || ''; out.res.push({ rj, pn: digits(alt.split('@')[0]), name: String(x.pushName || '').slice(0, 40), ts, t: t.slice(0, 260) }); }
             if (pg >= (M.pages || 1)) break; } } catch (e) { out.error = e.message; }
         return send(res, 200, out); }
+      if (p === '/api/debug/evo') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const k = String(b.path || ''); if (!['whatsappNumbers', 'findContacts', 'findMessages', 'fetchProfilePictureUrl', 'findChats'].includes(k)) return send(res, 400, { error: 'No permitido' }); try { return send(res, 200, { r: await evo('POST', '/chat/' + k + '/' + encodeURIComponent(settings().instance), b.body || {}) }); } catch (e) { return send(res, 200, { error: e.message }); } }
       if (p === '/api/debug/hooks') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { list: HOOKDBG, lids: Object.keys((() => { try { return JSON.parse(meta('lidMap') || '{}'); } catch { return {}; } })()).length }); }
       if (p === '/api/lead/doc') {
         if (!admin && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los leads' });
