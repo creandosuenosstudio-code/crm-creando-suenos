@@ -1338,6 +1338,8 @@ function viewWa(){
     sw('Crear un lead con cada chat nuevo','autoLead','Cada persona que escriba y no esté en Vértice entra sola a la columna elegida abajo. Déjalo apagado si el número conectado es personal.'),
     sw('Traer todos los grupos automáticamente','autoGroups','Cada grupo de WhatsApp donde alguien escriba entra solo como un lead más, en la columna elegida abajo, y de ahí lo mueves al embudo que quieras. Apagado, solo entran los grupos que agregues con "Agregar grupo".'),
     admin&&h('label',{for:'autoCol'},'Columna para los leads nuevos',h('select',{class:'inp',id:'autoCol',onchange:e=>{const[f,x]=e.target.value.split('|');setCfg({autoFunnel:f,autoColumn:x});}},colOpts.map(o=>h('option',{value:o.value,selected:o.value===c.autoFunnel+'|'+c.autoColumn},o.label)))),
+    sw('Confirmar y recordar las reservas','resAuto','Cuando llega el mensaje de reserva de la landing, Vértice responde la confirmación con el link (espera de 40 a 90 segundos) y manda dos recordatorios: unas 3 horas antes y unos 30 minutos antes. Tres textos que se turnan, nunca a la hora exacta y nunca antes de las 7 a. m. ni después de las 9 p. m. de la persona. Si aquí está apagado, no sale nada.'),
+    admin&&h('label',{for:'resLink'},'Link de la reunión que va en esos mensajes',h('input',{class:'inp',id:'resLink',type:'url',placeholder:'https://meet.google.com/…',value:c.resLink||'',onchange:e=>{const v=e.target.value.trim();if(v&&!/^https:\/\/\S+$/.test(v)){toast('El link debe empezar por https://');return;}setCfg({resLink:v});}})),
     sw('Envíos automáticos','autoSend','Los mensajes programados en la ficha de cada lead salen solos a su hora, con una pausa de 30 a 60 segundos entre uno y otro.'));
 }
 function waConfig(){

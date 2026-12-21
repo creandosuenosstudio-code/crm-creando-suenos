@@ -416,9 +416,68 @@ function reservaMove(leadId, text) {
   const st = getDoc('settings', 'main') || {}, home = st.autoFunnel || 'ventas', d = getDoc('leads', leadId), f = getDoc('funnels', home); if (!d || !f || d.gid || (d.funnel !== home && d.funnel !== 'rm')) return false;
   const want = colKey(dm[1]) + (+hm[1]) + (+hm[2] ? hm[2] : '') + hm[3].toLowerCase() + 'm', col = (f.columns || []).find(c => colKey(c.name) === want);
   if (!col) { d.log = [...(d.log || []), { from: 'note', text: 'Reservó ' + dm[1] + ' ' + hm[0].replace(/\s*,?\s*hora.*$/i, '') + ' pero no existe una columna con ese horario. Muévelo a mano.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); return false; }
-  if (d.funnel === home && d.column === col.id) return true;
-  d.funnel = home; d.column = col.id; d.log = [...(d.log || []), { from: 'note', text: 'Se movió solo a "' + col.name + '" por su reserva.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); return true;
+  if (d.funnel === home && d.column === col.id) { try { citaNueva(leadId, d, col.id, t); } catch {} return true; }
+  d.funnel = home; d.column = col.id; d.log = [...(d.log || []), { from: 'note', text: 'Se movió solo a "' + col.name + '" por su reserva.', at: Date.now(), by: 'Vértice' }].slice(-200); setDoc('leads', leadId, d); try { citaNueva(leadId, d, col.id, t); } catch {} return true;
 }
+/* confirmación y recordatorios de la reserva por WhatsApp: tres textos que se turnan y horas que nunca caen exactas */
+const CITA_TXT = {
+  c: ['Hola, {nombre} 👋 ¿Cómo estás? Tu cupo quedó confirmado para el {dia} a las {hora} hora Colombia{local}. Este es el link de la reunión: {link}. ¡Te esperamos!',
+    'Saludos, {nombre} 🙌 Ya quedaste agendado: {dia}, {hora} hora Colombia{local}. Ese día entras por aquí: {link}',
+    'Bendiciones, {nombre} ✅ Recibimos tu reserva. Nos vemos el {dia} a las {hora} (hora Colombia){local}. Guarda este link para conectarte: {link}'],
+  r3: ['Hola, {nombre} 👋 ¿Cómo vas? Hoy a las {hora} hora Colombia es la sesión en vivo. Aquí te dejo el link para que lo tengas a la mano: {link}',
+    'Saludos, {nombre} 🙌 Te recuerdo que hoy nos vemos a las {hora} hora Colombia. Entras por este link: {link}',
+    'Bendiciones, {nombre} ✨ Hoy es tu sesión en vivo, a las {hora} hora Colombia. Guarda el link: {link}. ¡Te esperamos!'],
+  r30: ['Hola, {nombre} 👋 Ya casi empezamos: en unos minutos arranca la sesión en vivo. Entra por aquí: {link}',
+    'Saludos, {nombre} 🚀 Falta muy poco para empezar. Te dejo el link para que te vayas conectando: {link}',
+    'Bendiciones, {nombre} 🙌 En un ratico iniciamos la sesión. Conéctate por este link: {link}'] };
+const CITA_MES = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 }, CITA_DIA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const citas = () => { try { const a = JSON.parse(meta('citas') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+const hTxt = (h, m) => ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h >= 12 ? ' p. m.' : ' a. m.');
+function citaParse(t) {
+  const hm = /(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?\s*,?\s*hora\s+(?:de\s+)?colombia/i.exec(t), dm = /(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)(?:\s+(\d{1,2})\s+de\s+([a-záéíóú]+))?/i.exec(t); if (!hm || !dm) return null;
+  const H = (+hm[1] % 12) + (hm[3].toLowerCase() === 'p' ? 12 : 0), M = +(hm[2] || 0), now = Date.now(), nb = new Date(now + BOG); let at = 0;
+  const mo = dm[3] ? CITA_MES[colKey(dm[3])] : undefined;
+  if (dm[2] && mo !== undefined) { at = Date.UTC(nb.getUTCFullYear(), mo, +dm[2], H, M) - BOG; if (at < now - 30 * 864e5) at = Date.UTC(nb.getUTCFullYear() + 1, mo, +dm[2], H, M) - BOG; }
+  else { const wd = CITA_DIA.indexOf(colKey(dm[1])); let add = (wd - nb.getUTCDay() + 7) % 7; at = Date.UTC(nb.getUTCFullYear(), nb.getUTCMonth(), nb.getUTCDate() + add, H, M) - BOG; if (at < now) at += 7 * 864e5; }
+  const lm = /(\d{1,2}):(\d{2})\s*([ap])\.?\s*m\.?\s*hora\s+de\s+mi\s+pa[ií]s/i.exec(t); let off = 0, local = '';
+  if (lm) { const LH = (+lm[1] % 12) + (lm[3].toLowerCase() === 'p' ? 12 : 0); off = (LH * 60 + +lm[2]) - (H * 60 + M); while (off > 14 * 60) off -= 1440; while (off < -12 * 60) off += 1440; if (off) local = ' (' + hTxt(LH, +lm[2]) + ' en tu país)'; }
+  return { at, off, local, hour: hTxt(H, M), day: dm[2] && dm[3] ? dm[1].toLowerCase() + ' ' + (+dm[2]) + ' de ' + dm[3].toLowerCase() : dm[1].toLowerCase() };
+}
+/* hora de envío de un recordatorio: nunca antes de las 7 a. m. ni después de las 9 p. m. en la hora de la persona */
+function citaHora(ts, at, off, movible) {
+  const loc = new Date(ts + BOG + off * 60e3), h = loc.getUTCHours() + loc.getUTCMinutes() / 60;
+  if (h >= 21) return 0; if (h >= 7) return ts; if (!movible) return 0;
+  const seven = Date.UTC(loc.getUTCFullYear(), loc.getUTCMonth(), loc.getUTCDate(), 7, Math.floor(Math.random() * 10)) - BOG - off * 60e3; return seven < at - 50 * 60e3 ? seven : 0;
+}
+function citaNueva(leadId, d, colId, text) {
+  const c = citaParse(text); if (!c || c.at < Date.now() - 10 * 60e3) return; const now = Date.now(), L = citas(), prev = L.find(x => x.lead === leadId), same = prev && prev.at === c.at && prev.col === colId;
+  const nm0 = String(((RES_RE.exec(text) || [])[1]) || d.name || '').replace(/[^\p{L} .'-]/gu, ' ').trim().split(/\s+/)[0] || '', nm = nm0.length > 1 && nm0.length < 25 ? nm0[0].toUpperCase() + (nm0 === nm0.toUpperCase() ? nm0.slice(1).toLowerCase() : nm0.slice(1)) : '';
+  const j = { lead: leadId, at: c.at, col: colId, off: c.off, day: c.day, hour: c.hour, local: c.local, name: nm, bk: now, c: now + (CITA_FAST ? 400 : 40000 + Math.random() * 50000) };
+  let r3 = c.at - (170 + Math.random() * 15) * 60e3, r30 = c.at - (25 + Math.random() * 8) * 60e3;
+  j.r3 = r3 - now > 15 * 60e3 ? citaHora(r3, c.at, c.off, true) : 0; j.r30 = r30 - now > 5 * 60e3 ? citaHora(r30, c.at, c.off, false) : 0; if (j.r3 && j.r3 - now < 15 * 60e3) j.r3 = 0;
+  if (same) { j.cS = prev.cS; j.r3S = prev.r3S; j.r30S = prev.r30S; j.c = prev.c; j.bk = prev.bk; j.r3 = prev.r3; j.r30 = prev.r30; }
+  setMeta('citas', JSON.stringify([...L.filter(x => x.lead !== leadId && x.at + 3600e3 > now), j].slice(-800)));
+}
+const CITA_FAST = process.env.CITA_FAST === '1';
+let citaBusy = false, citaNext = 0; const citaLastV = {};
+async function citaWorker() {
+  if (citaBusy) return; const st = settings(), now = Date.now(); if (!st.resAuto || !st.instance || !/^https:\/\/\S+$/.test(String(st.resLink || '')) || now < citaNext) return; citaBusy = true;
+  try {
+    const L = citas(), home = st.autoFunnel || 'ventas'; let ch = false, sent = false;
+    for (const j of L) { if (sent) break;
+      for (const k of ['c', 'r3', 'r30']) { if (j[k + 'S'] || !j[k] || j[k] > now) continue;
+        if (now - j[k] > (k === 'c' ? 15 : 10) * 60e3) { j[k + 'S'] = 'tarde'; ch = true; continue; }
+        const lead = getDoc('leads', j.lead); if (!lead || !target(lead) || lead.funnel !== home || lead.column !== j.col) { j.cS = j.r3S = j.r30S = 'cancelado'; ch = true; break; }
+        if (k === 'c' && (lead.log || []).some(m => m.from === 'me' && m.at > j.bk - 5000)) { j.cS = 'equipo'; ch = true; continue; }
+        let v = Math.floor(Math.random() * 3); if (v === citaLastV[k]) v = (v + 1) % 3; citaLastV[k] = v;
+        let text = CITA_TXT[k][v]; if (!j.name) text = text.replace(', {nombre}', ''); text = text.replace('{nombre}', j.name).replace('{dia}', j.day).replace('{hora}', j.hour).replace('{local}', j.local || '').replace('{link}', st.resLink);
+        j[k + 'S'] = 'ok'; ch = true; sent = true; setMeta('citas', JSON.stringify(L));
+        try { const r = await sendText(target(lead), text); const cur = getDoc('leads', j.lead) || lead, u = cur.unread, um = cur.um; addLog(j.lead, cur, { from: 'me', text, at: Date.now(), auto: true, wid: (r && r.key && r.key.id) || '', st: 1 }); cur.unread = u; cur.um = um; setDoc('leads', j.lead, cur); } catch (e) { j[k + 'S'] = 'error'; }
+        citaNext = Date.now() + (CITA_FAST ? 300 : 20000 + Math.random() * 20000); break; } }
+    if (ch) { const cur = citas(), byKey = new Map(L.map(x => [x.lead + '|' + x.at, x])); setMeta('citas', JSON.stringify(cur.map(x => { const o = byKey.get(x.lead + '|' + x.at); return o ? { ...x, cS: o.cS, r3S: o.r3S, r30S: o.r30S } : x; }).filter(x => x.at + 3600e3 > Date.now()))); }
+  } catch {} citaBusy = false;
+}
+setInterval(citaWorker, CITA_FAST ? 300 : 10000);
 function reservaMatch(leadId, text) {
   const m = RES_RE.exec(String(text || '')); if (!m) return; const k = rNorm(m[1]), L = reservas(), c = L.filter(x => !x.lead && rNorm(x.n) === k).sort((a, b) => b.at - a.at)[0]; if (!c) return;
   const d = getDoc('leads', leadId); if (!d) return; if (!d.email) { d.email = c.e; setDoc('leads', leadId, d); } c.lead = leadId; setMeta('reservas', JSON.stringify(L));
@@ -808,6 +867,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/wa/qr') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const r = await evo('GET', '/instance/connect/' + encodeURIComponent(String(b.name || ''))); return send(res, 200, { base64: r.base64 || '', code: r.pairingCode || '' }); }
       if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
+      if (p === '/api/citas') { if (!admin) return send(res, 403, { error: 'No permitido' }); return send(res, 200, { list: citas().map(j => ({ ...j, leadName: (getDoc('leads', j.lead) || {}).name || '' })) }); }
       if (p === '/api/wa/send') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
