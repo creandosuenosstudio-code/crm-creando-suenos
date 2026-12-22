@@ -119,6 +119,7 @@ button{cursor:pointer}
 @media (min-width:1px){
 #board{min-height:0;align-items:stretch;padding-bottom:6px;scrollbar-width:auto;scrollbar-color:#6FB6F2 #0B2340}
 #board .col{overflow-y:auto;overflow-x:hidden;max-height:100%;scrollbar-width:auto;scrollbar-color:#6FB6F2 #0B2340;overscroll-behavior-x:auto;overscroll-behavior-y:contain}
+.cpaint{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:46vh;overflow:auto;padding:2px}.cpc{min-height:42px;padding:6px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:13.5px;font-weight:600;text-align:left;cursor:pointer;overflow-wrap:anywhere}.cpc.tint{color:#06131F}.cpg{grid-column:1/-1;justify-self:start;padding:6px 0 0;border:0;background:none;color:var(--acctx);font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-decoration:underline}
 #board .col .colhead{position:sticky;top:-12px;z-index:2}
 #board .col>*{flex-shrink:0}
 #board .grpside{max-height:100%}
@@ -331,7 +332,7 @@ function uid(){return 'c'+Date.now().toString(36)+Math.random().toString(36).sli
 
 /* ---------- formulario genérico ---------- */
 const TCOL=[['','Sin color'],['#E5484D','Rojo'],['#F2994A','Naranja'],['#F5C56B','Amarillo'],['#2FBF71','Verde'],['#3B9EFF','Azul'],['#9B6DFF','Morado'],['#F06BB5','Rosado']],tcol=v=>TCOL.some(o=>o[0]&&o[0]===v)?v:'';
-window.TCOL0=TCOL;
+window.TCOL0=TCOL;const tintSt=v=>tcol(v)?'background:'+tcol(v)+';border-bottom-color:'+tcol(v):null;
 const GCOL=[['','El del calendario',''],['11','Rojo','#D50000'],['4','Rosado','#E67C73'],['6','Naranja','#F4511E'],['5','Amarillo','#F6BF26'],['2','Verde claro','#33B679'],['10','Verde','#0B8043'],['7','Azul','#039BE5'],['9','Azul oscuro','#3F51B5'],['1','Lavanda','#7986CB'],['3','Morado','#8E24AA'],['8','Gris','#616161']];
 function evSty(e,c){const g=(GCOL.find(o=>o[0]&&o[0]===e.color)||[])[2];return g?'border-color:'+g+';background:'+g+'99':'border-color:'+c.color+';background:'+c.color+'33';}
 /* pregunta corta con botones: devuelve el valor elegido o null */
@@ -860,7 +861,8 @@ function viewEmbudos(){
       fs.map(x=>h('option',{value:x.id,selected:!!(f&&x.id===f.id)},x.name)),h('option',{value:'__new'},'＋ Nuevo embudo…'))),
     f&&h('button',{class:'btn',onclick:()=>editFunnel(f)},'Editar embudo'),
     f&&h('button',{class:'btn',onclick:()=>editColumn(f,null)},'Nueva columna'),
-    f&&(f.columns||[]).length>1&&h('button',{class:'btn',onclick:()=>groupDlg(f,'')},'Agrupar columnas'));
+    f&&(f.columns||[]).length>1&&h('button',{class:'btn',onclick:()=>groupDlg(f,'')},'Agrupar columnas'),
+    f&&(f.columns||[]).length>0&&h('button',{class:'btn',title:'Poner colores a las columnas',onclick:()=>colorDlg(f)},'🎨 Colores'));
   const ob=document.getElementById('board'),sx=ob?ob.scrollLeft:0;
   const allTags=[...new Set(S.leads.flatMap(l=>l.tags||[]))].sort((a,b)=>a.localeCompare(b));S.fTag='';
   const allCountries=[...new Set(S.leads.map(l=>l.country).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));if(S.fCountry&&!allCountries.includes(S.fCountry)){S.fCountry='';S.fCity='';}
@@ -928,8 +930,8 @@ function drawBoard(){
     const leads=S.leads.filter(l=>l.funnel===f.id&&l.column===c.id&&(!q||leadHas(l,q))&&(!S.fRead||(S.fRead==='mine'?mine(l):S.fRead!=='unread'||l.unread>0))&&(S.fStatus==null||S.fStatus==='all'||(l.status||'')===S.fStatus)&&(!S.fTag||(l.tags||[]).includes(S.fTag))&&(!S.fCountry||l.country===S.fCountry)&&(!S.fCity||l.city===S.fCity)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
     if(ing==='count')return leads;
     const selOn=!!(S.sel&&S.sel.f===f.id&&S.sel.col===c.id);if(selOn){const ok=new Set(leads.map(l=>l.id));[...S.sel.ids].forEach(id=>{if(!ok.has(id))S.sel.ids.delete(id);});}
-    const col=h('section',{class:'col'+(ing?' ing':''),'aria-label':c.name,'data-col':c.id},
-      h('div',{class:'row colhead grab',draggable:true,title:'Arrastra para cambiar el orden de la columna',ondragstart:e=>{e.stopPropagation();e.dataTransfer.setData('text/plain','col:'+c.id);e.dataTransfer.effectAllowed='move';S.dragCol={id:c.id,at:Date.now()};col.classList.add('dragging');},ondragend:()=>{S.dragCol=null;col.classList.remove('dragging');document.querySelectorAll('#board .insL,#board .insR').forEach(x=>x.classList.remove('insL','insR'));}},h('h3',{},c.name),
+    const col=h('section',{class:'col'+(ing?' ing':''),'aria-label':c.name,'data-col':c.id,style:tcol(c.color)?'border-color:'+tcol(c.color)+'99':null},
+      h('div',{class:'row colhead grab'+(tcol(c.color)?' tint':''),style:tintSt(c.color),draggable:true,title:'Arrastra para cambiar el orden de la columna',ondragstart:e=>{e.stopPropagation();e.dataTransfer.setData('text/plain','col:'+c.id);e.dataTransfer.effectAllowed='move';S.dragCol={id:c.id,at:Date.now()};col.classList.add('dragging');},ondragend:()=>{S.dragCol=null;col.classList.remove('dragging');document.querySelectorAll('#board .insL,#board .insR').forEach(x=>x.classList.remove('insL','insR'));}},h('h3',{},c.name),
         h('span',{class:'row',style:'gap:2px;flex-wrap:nowrap'},h('span',{class:'chip'},leads.length),h('button',{class:'colbtn'+(selOn?' on':''),'aria-label':'Seleccionar varios leads de '+c.name,title:'Seleccionar varios leads para moverlos o eliminarlos',onclick:()=>{S.sel=selOn?null:{f:f.id,col:c.id,ids:new Set()};drawBoard();}},'☑'),h('button',{class:'colbtn','aria-label':'Editar columna '+c.name,onclick:()=>editColumn(f,c)},'⋯'))),
       selOn&&selBar(f,c,leads),
       leads.map(l=>{const next=(l.sched||[]).filter(s=>!s.done).sort((a,b)=>a.at-b.at)[0];
@@ -942,10 +944,11 @@ function drawBoard(){
     return col;};
   const out=[];for(const r of runs){if(!r.g||r.cols.length<1){out.push(colEl(r.cols[0]));continue;}
     const key=f.id+'|'+r.g,tog=()=>{closed.has(key)?closed.delete(key):closed.add(key);try{localStorage.setItem('grpClosed',JSON.stringify([...closed]));}catch(e){}drawBoard();};
+    const gcol=r.cols.every(c=>tcol(c.color)===tcol(r.cols[0].color))?tcol(r.cols[0].color):'';
     if(closed.has(key)){const per=r.cols.map(c=>({c,L:colEl(c,'count')})),tot=per.reduce((n,x)=>n+x.L.length,0),un=per.reduce((n,x)=>n+x.L.filter(l=>l.unread>0).length,0);
       out.push(h('section',{class:'col grp','data-gfirst':r.cols[0].id,'data-glast':r.cols[r.cols.length-1].id,tabindex:'0',role:'button','aria-label':'Grupo '+r.g+', plegado. Abrir','aria-expanded':'false',title:'Clic para desplegar las columnas de '+r.g,onclick:tog,onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tog();}}},
-        h('div',{class:'row colhead'},h('h3',{},'▸ '+r.g),h('span',{class:'row',style:'gap:4px;flex-wrap:nowrap'},un>0&&h('span',{class:'ub',title:un+' chats sin leer'},un),h('span',{class:'chip'},tot),h('button',{class:'colbtn','aria-label':'Editar o deshacer el grupo '+r.g,title:'Editar o deshacer el grupo',onclick:e=>{e.stopPropagation();groupDlg(f,r.g);}},'⋯'))),
-        per.map(x=>h('div',{class:'sub'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},x.c.name),h('b',{},x.L.length))),
+        h('div',{class:'row colhead'+(gcol?' tint':''),style:tintSt(gcol)},h('h3',{},'▸ '+r.g),h('span',{class:'row',style:'gap:4px;flex-wrap:nowrap'},un>0&&h('span',{class:'ub',title:un+' chats sin leer'},un),h('span',{class:'chip'},tot),h('button',{class:'colbtn','aria-label':'Editar o deshacer el grupo '+r.g,title:'Editar o deshacer el grupo',onclick:e=>{e.stopPropagation();groupDlg(f,r.g);}},'⋯'))),
+        per.map(x=>h('div',{class:'sub',style:tcol(x.c.color)?'border-left:4px solid '+tcol(x.c.color):null},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},x.c.name),h('b',{},x.L.length))),
         h('span',{class:'mute small'},r.cols.length+(r.cols.length===1?' columna plegada':' columnas plegadas'))));}
     else{out.push(h('div',{class:'grpside'},h('button',{class:'colbtn','aria-label':'Editar o deshacer el grupo '+r.g,title:'Editar o deshacer el grupo',onclick:()=>groupDlg(f,r.g)},'⋯'),h('button',{class:'grpbar','aria-expanded':'true','aria-label':'Plegar el grupo '+r.g,title:'Plegar las columnas de '+r.g,onclick:tog},r.g+' ▾')));r.cols.forEach(c=>out.push(colEl(c,true)));}}
   const keep=COLY[f.id]||(COLY[f.id]={});COLY.lock=true;
@@ -1043,13 +1046,25 @@ function groupDlg(f,g){
       rest.splice(at,0,...members);return save(S.db.doc('funnels/'+f.id).update({columns:rest})).then(ok=>{if(ok)toast('Grupo '+name+' listo. Tócalo en el tablero para plegarlo o desplegarlo.');return ok;});},
     g?Object.assign(()=>save(S.db.doc('funnels/'+f.id).update({columns:cols.map(c=>c.group===g?{...c,group:''}:c)})).then(ok=>{if(ok)toast('Grupo '+g+' deshecho. Las columnas y sus leads siguen igual.');return ok;}),{label:'Deshacer grupo'}):null);
 }
+/* pintar varias columnas de una vez: eliges el color y tocas las columnas */
+function colorDlg(f){
+  const cur=new Map((f.columns||[]).map(c=>[c.id,tcol(c.color)]));let v=TCOL[1][0];
+  const sw=h('div',{class:'swatches',role:'radiogroup','aria-label':'Color'}),list=h('div',{class:'cpaint'});
+  const paint=()=>{sw.replaceChildren(...TCOL.map(o=>h('button',{type:'button',class:'sw'+(o[0]===v?' on':''),role:'radio','aria-checked':String(o[0]===v),'aria-label':o[1],title:o[1],style:o[0]?'background:'+o[0]:'',onclick:()=>{v=o[0];paint();}},o[0]?'':'∅')));
+    const put=ids=>{const all=ids.every(i=>cur.get(i)===v);ids.forEach(i=>cur.set(i,all?'':v));paint();},out=[];let g='';
+    for(const c of (f.columns||[])){if((c.group||'')!==g){g=c.group||'';if(g){const ids=f.columns.filter(x=>x.group===g).map(x=>x.id);out.push(h('button',{type:'button',class:'cpg',onclick:()=>put(ids)},'Todo el grupo '+g));}}
+      const k=cur.get(c.id),nm=(TCOL.find(o=>o[0]===k)||TCOL[0])[1];out.push(h('button',{type:'button',class:'cpc'+(k?' tint':''),style:k?'background:'+k+';border-color:'+k:null,'aria-label':c.name+', '+nm,onclick:()=>put([c.id])},c.name));}
+    const y=list.scrollTop;list.replaceChildren(...out);list.scrollTop=y;};paint();
+  openForm('Colores de '+f.name,[{key:'c',label:'1 · Elige un color',type:'node',node:sw},{key:'l',label:'2 · Toca las columnas que van de ese color',type:'node',node:list}],
+    ()=>{const now=(S.funnels.find(x=>x.id===f.id)||f).columns||[];return save(S.db.doc('funnels/'+f.id).update({columns:now.map(c=>cur.has(c.id)?{...c,color:cur.get(c.id)}:c)})).then(ok=>{if(ok)toast('Colores guardados.');return ok;});});
+}
 function editColumn(f,c){
   const cols=f.columns||[];
   const grupos=[...new Set(cols.map(x=>x.group).filter(Boolean))];
   openForm(c?'Editar columna':'Nueva columna',[{key:'name',label:'Nombre de la columna',required:true,value:c&&c.name},
-
+    {key:'color',label:'Color de la columna',type:'colors',value:c&&c.color},
     {key:'pos',label:'Posición',type:'select',value:String(c?cols.indexOf(c):cols.length),options:Array.from({length:cols.length+(c?0:1)},(_,i)=>({value:String(i),label:'Lugar '+(i+1)}))}],
-    o=>{const rest=cols.filter(x=>!c||x.id!==c.id);rest.splice(+o.pos,0,{...(c||{}),id:c?c.id:uid(),name:o.name});return save(S.db.doc('funnels/'+f.id).update({columns:rest}));},
+    o=>{const rest=cols.filter(x=>!c||x.id!==c.id);rest.splice(+o.pos,0,{...(c||{}),id:c?c.id:uid(),name:o.name,color:o.color});return save(S.db.doc('funnels/'+f.id).update({columns:rest}));},
     c&&(()=>{if(S.leads.some(l=>l.funnel===f.id&&l.column===c.id)){toast('La columna tiene leads. Muévelos antes de eliminarla.');return false;}return save(S.db.doc('funnels/'+f.id).update({columns:cols.filter(x=>x.id!==c.id)}));}));
 }
 
