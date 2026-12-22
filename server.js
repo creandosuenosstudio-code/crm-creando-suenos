@@ -642,10 +642,16 @@ setInterval(async () => {
 }, 30000);
 
 /* ---------- HTTP ---------- */
-const send = (res, code, obj, headers) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
+/* respuestas comprimidas (los datos completos pesan más de 1 MB sin comprimir) */
+const sendZ = (res, code, head, body) => {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(body); if (!res.gz || buf.length < 2000) { res.writeHead(code, head); return res.end(buf); }
+  zlib.gzip(buf, { level: 5 }, (e, z) => { if (res.destroyed) return; if (e) { res.writeHead(code, head); return res.end(buf); } res.writeHead(code, { ...head, 'content-encoding': 'gzip', vary: 'accept-encoding' }); res.end(z); });
+};
+const send = (res, code, obj, headers) => sendZ(res, code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }, JSON.stringify(obj));
 const readBody = (req, max = 2e6) => new Promise((ok, no) => { let b = ''; req.on('data', c => { b += c; if (b.length > max) { no(new Error('grande')); req.destroy(); } }); req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch { no(new Error('json')); } }); });
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 http.createServer(async (req, res) => {
+  res.gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress);
     if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req, 45e6)); } catch {} return send(res, 200, { ok: true }); }
@@ -1131,7 +1137,8 @@ http.createServer(async (req, res) => {
     }
     const file = path.join(__dirname, 'public', p === '/' ? 'index.html' : path.normalize(p).replace(/^(\.\.[\/\\])+/, ''));
     if (!file.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('No encontrado'); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }); fs.createReadStream(file).pipe(res);
+    const type = TYPES[path.extname(file)] || 'application/octet-stream'; if (/^text\/|javascript|json/.test(type)) return sendZ(res, 200, { 'content-type': type, 'cache-control': 'no-store' }, fs.readFileSync(file));
+    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); fs.createReadStream(file).pipe(res);
   } catch (e) { send(res, 500, { error: e.message || 'Error' }); }
 }).listen(PORT, () => { console.log('CRM escuchando en ' + PORT); const i = settings().instance; if (i) setHook(i).catch(() => {}); });
 
