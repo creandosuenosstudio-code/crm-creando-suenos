@@ -46,6 +46,17 @@ button{cursor:pointer}
 #nav a .nb{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#E5484D;color:#fff;font-size:11.5px;font-weight:700;line-height:20px;text-align:center;box-shadow:0 0 10px rgba(229,72,77,.7)}
 #nav a[aria-current=page]{background:linear-gradient(90deg,rgba(34,211,255,.18),rgba(76,141,255,.04));color:var(--acctx);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
 #wa{margin-top:auto;padding:12px;border:1px solid var(--line);border-radius:10px}
+#navT{display:none}
+@media (min-width:761px){
+#nav{position:relative}
+#navT{display:flex;align-items:center;justify-content:center;position:absolute;top:12px;right:4px;width:30px;height:36px;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--acctx);font-size:20px;line-height:1;cursor:pointer}
+#navT:hover{border-color:var(--acc);box-shadow:var(--glow)}
+.navoff #app{flex-wrap:nowrap}
+.navoff #nav{flex:0 0 38px;box-sizing:border-box;width:38px;padding:12px 3px}
+.navoff #nav>:not(#navT){display:none!important}
+.navoff #navT{position:sticky;top:12px;right:auto}
+.navoff #nav:has(a .nb) #navT::after{content:"";position:absolute;top:-4px;right:-3px;width:10px;height:10px;border-radius:50%;background:#E5484D}
+}
 #main{flex:999 1 560px;min-width:0;padding:24px 28px;display:flex;flex-direction:column;gap:16px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .tabs button{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid #1D4468;background:var(--panel);color:var(--soft);font-weight:600}
@@ -287,11 +298,16 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
       <a href="#whatsapp">WhatsApp por QR</a>
     </div>
     <div id="wa"><div id="waState" style="font-weight:600;color:var(--warn)">WhatsApp sin elegir</div><div id="waNum" class="mute small"></div><div id="who" class="mute small" style="margin-top:8px"></div><button id="out" class="btn" style="margin-top:8px;min-height:36px;width:100%">Cerrar sesión</button></div>
+    <button id="navT" type="button" aria-controls="nav" aria-expanded="true" aria-label="Esconder el menú" title="Esconder el menú">‹</button>
   </nav>
   <main id="main"><p class="mute">Cargando Vértice…</p></main>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
+/* esconder o sacar el menú izquierdo; se recuerda en este computador */
+(()=>{const b=document.getElementById('navT'),put=off=>{document.documentElement.classList.toggle('navoff',off);const t=off?'Mostrar el menú':'Esconder el menú';b.textContent=off?'›':'‹';b.title=t;b.setAttribute('aria-label',t);b.setAttribute('aria-expanded',String(!off));};
+  let off=false;try{off=localStorage.getItem('navOff')==='1';}catch(e){}put(off);
+  b.onclick=()=>{off=!off;put(off);try{localStorage.setItem('navOff',off?'1':'0');}catch(e){}window.dispatchEvent(new Event('resize'));};})();
 const S={boards:[],view:'embudos',funnel:null,funnels:[],leads:[],replies:[],rules:[],settings:[],users:[],me:null,wa:[],ready:{},db:null,lead:null,q:'',slow:false,nodb:false};
 const VIEWS=['resumen','embudos','ventas','tareas','calendario','finanzas','recursos','copiloto','email','whatsapp','equipo'];
 const main=document.getElementById('main');
