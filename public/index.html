@@ -1654,9 +1654,13 @@ function showLogin(){
 function makeDb(){
   const subs={};let v=-1,cache={},pend=0,gen=0;
   const snap=c=>({docs:(cache[c]||[]).map(d=>({id:d.id,data:()=>d.data})),metadata:{fromCache:false}});
-  async function refresh(){try{const g=gen;const r=await fetch('/api/state?v='+v);if(r.status===401){showLogin();return;}const j=await r.json();if(g!==gen||j.same)return;v=j.v;pageNew(j.page);cache=j.data;S.me=j.me;S.mail=j.mail||{};S.cal=j.cal||{};S.users=j.users||[];S.waCfg=j.wa||{};document.getElementById('who').textContent=j.me.email;for(const c in subs)subs[c].forEach(f=>f(snap(c)));paintWa();}catch(e){}}
+  /* una sola descarga a la vez: si la conexión está lenta, no se pide otra encima; un cambio propio cancela la anterior y pide la nueva */
+  let fly=null;
+  function refresh(auto){if(fly){if(auto===true&&Date.now()-fly.at<120000)return fly.p;fly.ctl.abort();}
+    const f={ctl:new AbortController(),at:Date.now()};fly=f;f.p=load(f.ctl.signal).then(()=>{if(fly===f){fly=null;return;}return fly&&fly.p;});return f.p;}
+  async function load(signal){try{const g=gen;const r=await fetch('/api/state?v='+v,{signal});if(r.status===401){showLogin();return;}const j=await r.json();if(g!==gen||j.same)return;v=j.v;pageNew(j.page);cache=j.data;S.me=j.me;S.mail=j.mail||{};S.cal=j.cal||{};S.users=j.users||[];S.waCfg=j.wa||{};document.getElementById('who').textContent=j.me.email;for(const c in subs)subs[c].forEach(f=>f(snap(c)));paintWa();}catch(e){}}
   const w=async b=>{pend++;gen++;try{await api('/api/write',b);}finally{pend--;gen++;}await refresh();};
-  setInterval(()=>{if(!pend)refresh();},3000);
+  setInterval(()=>{if(!pend)refresh(true);},3000);
   return{refresh,collection:c=>({onSnapshot:f=>{(subs[c]=subs[c]||[]).push(f);},add:d=>w({op:'add',coll:c,data:d})}),doc:p=>{const[c,id]=p.split('/');return{update:d=>w({op:'update',coll:c,id,data:d}),set:d=>w({op:'set',coll:c,id,data:d}),delete:()=>w({op:'delete',coll:c,id})};}};
 }
 
