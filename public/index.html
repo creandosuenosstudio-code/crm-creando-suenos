@@ -1592,6 +1592,18 @@ function showQr(name){
 }
 
 /* ---------- equipo ---------- */
+/* aviso de versión nueva: cada persona recarga cuando termine lo que está haciendo */
+function pageNew(p){if(!p)return;if(!S.page){S.page=p;return;}if(p===S.page||document.getElementById('newVer'))return;
+  document.body.append(h('div',{id:'newVer',role:'status',style:'position:fixed;right:18px;top:14px;z-index:70;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:12px;background:#0B1E33;border:1px solid var(--acc);box-shadow:var(--glow)'},'Hay una versión nueva de Vértice',h('button',{class:'btn pri',style:'min-height:34px',onclick:()=>location.reload()},'Recargar')));}
+function updPanel(){
+  const out=h('div',{style:'display:flex;flex-direction:column;gap:10px'}),say=(t,...k)=>out.replaceChildren(h('span',{class:'mute small'},t),...k);
+  const wait=async()=>{const t0=Date.now();await new Promise(r=>setTimeout(r,4000));while(Date.now()-t0<180000){try{const r=await fetch('/',{cache:'no-store'});if(r.ok){location.reload();return;}}catch(e){}await new Promise(r=>setTimeout(r,2000));}say('Vértice está tardando más de lo normal. Recarga la página en un momento.');};
+  const btn=h('button',{class:'btn',style:'align-self:flex-start',onclick:async()=>{btn.disabled=true;say('Buscando…');try{const c=await api('/api/admin/update',{op:'check'});
+      if(!c.ready)say('Vértice ya está en la última versión.');
+      else say(c.restart?'Esta actualización necesita un reinicio corto: Vértice se cae un momento para todo el equipo y vuelve solo. No se borra nada.':'Esta actualización no necesita reinicio: nadie se sale de Vértice.',h('ul',{style:'margin:0;padding-left:18px'},(c.log||[]).map(x=>h('li',{},x))),
+        h('button',{class:'btn pri',style:'align-self:flex-start',onclick:async e=>{e.currentTarget.disabled=true;try{const r=await api('/api/admin/update',{op:'apply',next:c.next});if(r.restart){say('Reiniciando Vértice… esta página se recarga sola.');wait();}else location.reload();}catch(x){say(x.message);}}},c.restart?'Actualizar y reiniciar':'Actualizar ahora'));
+    }catch(e){say(e.message);}btn.disabled=false;}},'Buscar actualización');
+  return h('section',{class:'panel',style:'flex:0 0 auto'},h('h3',{},'Actualizar Vértice'),btn,out);}
 function viewTeam(){
   const admin=S.me&&S.me.role==='admin';
   main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Equipo'),admin&&h('button',{class:'btn pri',onclick:()=>openForm('Agregar persona',[{key:'name',label:'Nombre',required:true},{key:'email',label:'Correo',type:'email',required:true}],async o=>{try{const r=await api('/api/users',o);toast(r.mailed?'Le enviamos la invitación a '+o.email+'.':r.mailError?'Persona agregada, pero el correo no salió: '+r.mailError:'Persona agregada. Pásale el enlace y su código de ingreso.');S.db.refresh();}catch(e){toast(e.message);return false;}})},'Agregar persona')),
@@ -1599,6 +1611,7 @@ function viewTeam(){
       h('span',{class:'chip '+((S.mail||{}).ready?'ok':'warn')},(S.mail||{}).ready?'Conectado':'Sin conectar'),
       (S.mail||{}).ready&&h('button',{class:'btn',onclick:()=>save(api('/api/mail/test',{})).then(ok=>ok&&toast('Correo de prueba enviado a '+S.me.email+'.'))},'Enviar correo de prueba'),
       h('button',{class:'btn'+((S.mail||{}).ready?'':' pri'),onclick:()=>openForm('Conectar correo (Brevo)',[{key:'key',label:(S.mail||{}).ready?'Clave API de Brevo (déjala vacía para no cambiarla)':'Clave API de Brevo',type:'password',placeholder:'xkeysib-…'},{key:'from',label:'Correo remitente (el que verificaste en Brevo)',type:'email',required:true,value:(S.mail||{}).from||S.me.email},{key:'name',label:'Nombre que verá quien recibe',value:(S.mail||{}).name||'Vértice · Creando Sueños'}],o=>save(api('/api/mail/config',o)).then(ok=>{if(ok){toast('Correo conectado. Envía uno de prueba.');S.db.refresh();}return ok;}))},(S.mail||{}).ready?'Cambiar':'Conectar correo')),
+    admin&&(S.updNode||(S.updNode=updPanel())),
     h('p',{class:'note',style:'margin:0'},'Cada persona entra con su correo y el código de ingreso que aparece aquí junto a su nombre; con eso crea su propia contraseña. Si alguien la olvida, pulsa "Olvidé mi contraseña" al entrar y tú le das "Reiniciar contraseña".'),
     admin&&h('p',{class:'note',style:'margin:0'},'Marca a qué secciones entra cada persona. El cambio se aplica de inmediato. "WhatsApp por QR" y "Equipo" son solo para administradores.'),
     ...S.users.map(u=>{const allF=[...S.funnels].sort(byOrder),isAdm=u.role==='admin',main_=u.email===S.me.email,perms=u.perms||[];
@@ -1637,7 +1650,7 @@ function showLogin(){
 function makeDb(){
   const subs={};let v=-1,cache={},pend=0,gen=0;
   const snap=c=>({docs:(cache[c]||[]).map(d=>({id:d.id,data:()=>d.data})),metadata:{fromCache:false}});
-  async function refresh(){try{const g=gen;const r=await fetch('/api/state?v='+v);if(r.status===401){showLogin();return;}const j=await r.json();if(g!==gen||j.same)return;v=j.v;cache=j.data;S.me=j.me;S.mail=j.mail||{};S.cal=j.cal||{};S.users=j.users||[];S.waCfg=j.wa||{};document.getElementById('who').textContent=j.me.email;for(const c in subs)subs[c].forEach(f=>f(snap(c)));paintWa();}catch(e){}}
+  async function refresh(){try{const g=gen;const r=await fetch('/api/state?v='+v);if(r.status===401){showLogin();return;}const j=await r.json();if(g!==gen||j.same)return;v=j.v;pageNew(j.page);cache=j.data;S.me=j.me;S.mail=j.mail||{};S.cal=j.cal||{};S.users=j.users||[];S.waCfg=j.wa||{};document.getElementById('who').textContent=j.me.email;for(const c in subs)subs[c].forEach(f=>f(snap(c)));paintWa();}catch(e){}}
   const w=async b=>{pend++;gen++;try{await api('/api/write',b);}finally{pend--;gen++;}await refresh();};
   setInterval(()=>{if(!pend)refresh();},3000);
   return{refresh,collection:c=>({onSnapshot:f=>{(subs[c]=subs[c]||[]).push(f);},add:d=>w({op:'add',coll:c,data:d})}),doc:p=>{const[c,id]=p.split('/');return{update:d=>w({op:'update',coll:c,id,data:d}),set:d=>w({op:'set',coll:c,id,data:d}),delete:()=>w({op:'delete',coll:c,id})};}};

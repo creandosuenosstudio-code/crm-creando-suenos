@@ -347,6 +347,20 @@ function fichaOp(id, b, me) {
   }
   f.at = Date.now(); f.by = me.email; putFicha(id, f); return f;
 }
+/* actualizar Vértice sin entrar a Hostinger: trae la versión nueva de este mismo repositorio; las pantallas cambian al instante y solo se reinicia si cambió el servidor */
+const execFile = (cmd, args) => new Promise((ok, ko) => require('child_process').execFile(cmd, args, { cwd: __dirname, timeout: 60000, maxBuffer: 5e6 }, (e, out, er) => e ? ko(new Error(String(er || e.message).trim().slice(0, 300))) : ok(String(out).trim())));
+const pageVer = () => { try { return crypto.createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'public', 'index.html'))).digest('hex').slice(0, 12); } catch { return ''; } };
+let PAGE_VER = pageVer(), updBusy = false;
+async function updCheck() {
+  await execFile('git', ['fetch', '--depth', '50', 'origin', 'main']); const cur = await execFile('git', ['rev-parse', 'HEAD']), next = await execFile('git', ['rev-parse', 'FETCH_HEAD']); if (cur === next) return { ready: false };
+  const files = (await execFile('git', ['diff', '--name-only', 'HEAD', 'FETCH_HEAD'])).split('\n').filter(Boolean), log = (await execFile('git', ['log', '--format=%s', '-20', 'HEAD..FETCH_HEAD'])).split('\n').filter(Boolean);
+  return { ready: true, next, log, restart: files.some(f => !f.startsWith('public/')) };
+}
+async function updApply(next) {
+  const c = await updCheck(); if (!c.ready) return c; if (c.next !== next) throw new Error('Salió otra versión más nueva. Vuelve a buscar.');
+  if (c.restart) { const t = path.join(require('os').tmpdir(), 'vertice-check.js'); fs.writeFileSync(t, await execFile('git', ['show', 'FETCH_HEAD:server.js'])); await execFile(process.execPath, ['--check', t]).catch(() => { throw new Error('La versión nueva tiene un error y no se instaló. Vértice sigue igual.'); }); }
+  await execFile('git', ['reset', '--hard', 'FETCH_HEAD']); PAGE_VER = pageVer(); version++; return c;
+}
 function copImport(keyHex) {
   const f = path.join(__dirname, 'seed', 'copiloto.enc'); if (!fs.existsSync(f)) throw new Error('No hay archivo para importar');
   const raw = fs.readFileSync(f), key = Buffer.from(String(keyHex), 'hex'); if (key.length !== 32) throw new Error('La llave no es válida');
@@ -665,7 +679,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin && !me.perms.includes('tareas')) data.boards = []; if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
-        return send(res, 200, { v: version, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,fin,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined, fin: admin ? finOf(u) : undefined })) });
+        return send(res, 200, { v: version, page: PAGE_VER, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,fin,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined, fin: admin ? finOf(u) : undefined })) });
       }
       if (req.method === 'GET' && p === '/api/fin/app') {
         if (!me.perms.includes('finanzas') || !me.fin.length) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#C3D8EA">Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.</p>'); }
@@ -752,6 +766,8 @@ http.createServer(async (req, res) => {
               const alt = [k.remoteJidAlt, k.senderPn, k.participantPn, rj].map(v => String(v || '')).find(v => /@s\.whatsapp/.test(v)) || ''; out.res.push({ rj, pn: digits(alt.split('@')[0]), name: String(x.pushName || '').slice(0, 40), ts, t: t.slice(0, 260) }); }
             if (pg >= (M.pages || 1)) break; } } catch (e) { out.error = e.message; }
         return send(res, 200, out); }
+      if (p === '/api/admin/update') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); if (updBusy) return send(res, 400, { error: 'Ya se está actualizando.' }); updBusy = true;
+        try { const c = b.op === 'apply' ? await updApply(String(b.next || '')) : await updCheck(); send(res, 200, c); if (b.op === 'apply' && c.restart) setTimeout(() => process.exit(0), 800); } catch (e) { send(res, 400, { error: 'No se pudo actualizar: ' + e.message }); } finally { updBusy = false; } return; }
       if (p === '/api/debug/evo') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const k = String(b.path || ''); if (!['whatsappNumbers', 'findContacts', 'findMessages', 'fetchProfilePictureUrl', 'findChats'].includes(k)) return send(res, 400, { error: 'No permitido' }); try { return send(res, 200, { r: await evo('POST', '/chat/' + k + '/' + encodeURIComponent(settings().instance), b.body || {}) }); } catch (e) { return send(res, 200, { error: e.message }); } }
       if (p === '/api/admin/backfill') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const inst = settings().instance, st = settings(), pairs = (b.pairs && typeof b.pairs === 'object') ? b.pairs : {}, dry = !!b.dry, out = { msgs: 0, added: 0, leads: 0, created: 0, paired: 0, moved: 0, skipLid: 0, list: [] }, by = new Map(), seenId = new Set();
         try { for (let pg = 1; pg <= 80; pg++) { const r = await evo('POST', '/chat/findMessages/' + encodeURIComponent(inst), { where: {}, page: pg, offset: 250 }); const M = (r && r.messages) || {}, recs = M.records || []; if (!recs.length) break;
