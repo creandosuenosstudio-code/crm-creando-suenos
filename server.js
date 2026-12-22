@@ -145,7 +145,7 @@ const HOOKDBG = [];
 try { for (const l of all('leads')) if (l.data.gid && (l.data.tags || []).includes('Grupo')) { l.data.tags = l.data.tags.filter(t => t !== 'Grupo'); setDoc('leads', l.id, l.data); } } catch {}
 try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
 const mergeLogs = (a, b) => { const seen = new Set(), out = []; for (const e of [...(a || []), ...(b || [])].sort((x, y) => (x.at || 0) - (y.at || 0))) { const key = e.wid ? 'w' + e.wid : 'x' + e.at + e.from + e.text; if (seen.has(key)) continue; seen.add(key); out.push(e); } return out.slice(-200); };
-function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); setDoc('leads', intoId, b); delDoc('leads', fromId); return true; }
+function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); setDoc('leads', intoId, b); { const fa = getDoc('cop_fichas', fromId); if (fa && !getDoc('cop_fichas', intoId)) putFicha(intoId, fa); } delDoc('leads', fromId); return true; }
 async function nameGroup(id, gid) { try { const inst = settings().instance; const r = await evo('GET', '/group/findGroupInfos/' + encodeURIComponent(inst) + '?groupJid=' + encodeURIComponent(gid)); const nm = String((r && r.subject) || '').trim().slice(0, 80); const l = getDoc('leads', id); if (nm && l && (l.name === 'Grupo de WhatsApp' || !l.name)) { l.name = nm; setDoc('leads', id, l); } } catch {} }
 const dbg = (why, d) => { const k = (d && d.key) || {}, t = x => { x = String(x || ''); return x ? x.replace(/^[^@]*/, n => n.length + 'c') : ''; }; HOOKDBG.push({ at: Date.now(), why, fromMe: !!k.fromMe, rj: t(k.remoteJid), alt: t(k.remoteJidAlt), spn: t(k.senderPn), part: t(k.participant), keyKeys: Object.keys(k).join(','), dKeys: Object.keys(d || {}).join(','), msgKeys: Object.keys((d && d.message) || {}).join(','), type: (d && d.messageType) || '' }); if (HOOKDBG.length > 40) HOOKDBG.shift(); };
 const msgText = m => m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video] ' + (m.videoMessage.caption || '') : m.documentMessage ? '[Documento] ' + (m.documentMessage.caption || '') : m.stickerMessage ? '[Sticker]' : m.locationMessage || m.liveLocationMessage ? '[Ubicación]' : m.contactMessage || m.contactsArrayMessage ? '[Contacto] ' + ((m.contactMessage && m.contactMessage.displayName) || '') : m.pollCreationMessage || m.pollCreationMessageV3 ? '[Encuesta] ' + ((m.pollCreationMessage || m.pollCreationMessageV3).name || '') : (m.buttonsResponseMessage && m.buttonsResponseMessage.selectedDisplayText) || (m.listResponseMessage && m.listResponseMessage.title) || (m.templateButtonReplyMessage && m.templateButtonReplyMessage.selectedDisplayText) || '');
@@ -316,6 +316,26 @@ const AI_API = process.env.AI_API || 'https://api.anthropic.com/v1/messages', AI
 const copCfg = () => getDoc('cop_cfg', 'main') || { metodo: '', reglas: '', extra: '', coord: '', est: [], modulos: [] };
 const copTxt = (x, n) => String(x == null ? '' : x).slice(0, n);
 const copList = (x, n) => (Array.isArray(x) ? x : String(x || '').split('\n')).map(y => String(y).trim()).filter(Boolean).slice(0, 60).map(y => y.slice(0, n));
+/* Ficha del artista en el Copiloto: va aparte del lead para no cargarla en cada refresco (por eso no sube "version") */
+const FICHA_TXT = { artistico: 200, genero: 200, estacion: 40, horas: 60, redes: 3000, sobre: 60000, meta: 60000, frena: 60000 };
+const FICHA_ITEM = { reuniones: { tipo: 60, fecha: 10, link: 1000, texto: 60000 }, plan: { t: 2000, fecha: 10, hecho: 0 }, proceso: { t: 20000, at: 0 } };
+const putFicha = (id, d) => run('INSERT INTO docs(coll,id,data) VALUES(?,?,?) ON CONFLICT(coll,id) DO UPDATE SET data=excluded.data', 'cop_fichas', id, JSON.stringify(d));
+function fichaOp(id, b, me) {
+  const f = getDoc('cop_fichas', id) || {}, txt = (v, n, k) => { v = String(v == null ? '' : v); if (v.length > n) throw new Error('El texto es demasiado largo (máximo ' + n + ' caracteres)'); return v; };
+  if (b.op === 'set') { const d = b.data || {}; for (const k in FICHA_TXT) if (d[k] !== undefined) f[k] = txt(d[k], FICHA_TXT[k]); }
+  else {
+    const k = String(b.k || ''), F = Object.hasOwn(FICHA_ITEM, k) && FICHA_ITEM[k], it = b.item || {}, iid = String(it.id || ''); if (!F || !/^[\w-]{1,40}$/.test(iid)) throw new Error('Dato inválido');
+    let L = Array.isArray(f[k]) ? f[k] : [];
+    if (b.op === 'del') L = L.filter(x => x.id !== iid);
+    else if (b.op === 'item') {
+      const cur = L.find(x => x.id === iid), n = cur || { id: iid, at: Date.now(), by: me.email };
+      for (const c in F) if (it[c] !== undefined) { if (c === 'hecho') n.hecho = !!it.hecho; else if (c === 'at') { if (!cur && +it.at > 0) n.at = Math.min(+it.at, Date.now()); } else n[c] = txt(it[c], F[c]); }
+      if (!cur) { if (L.length >= 300) throw new Error('Ya hay demasiados registros en esta ficha'); L = [...L, n]; }
+    } else throw new Error('Operación inválida');
+    f[k] = L;
+  }
+  f.at = Date.now(); f.by = me.email; putFicha(id, f); return f;
+}
 function copImport(keyHex) {
   const f = path.join(__dirname, 'seed', 'copiloto.enc'); if (!fs.existsSync(f)) throw new Error('No hay archivo para importar');
   const raw = fs.readFileSync(f), key = Buffer.from(String(keyHex), 'hex'); if (key.length !== 32) throw new Error('La llave no es válida');
@@ -883,7 +903,10 @@ http.createServer(async (req, res) => {
       }
       if (p.startsWith('/api/cop/')) {
         if (!me.perms.includes('copiloto')) return send(res, 403, { error: 'No tienes acceso al Copiloto' });
-        if (p === '/api/cop/data') { const c = copCfg(); return send(res, 200, { cfg: { metodo: c.metodo, reglas: c.reglas, extra: c.extra, coord: c.coord }, est: c.est || [], modulos: c.modulos || [], clases: all('cop_clases').map(x => ({ id: x.id, ...x.data })), faq: all('cop_faq').map(x => ({ id: x.id, ...x.data })).sort((a, b) => (b.at || 0) - (a.at || 0)), ai: !!meta('aiKey'), seed: admin && !all('cop_clases').length && fs.existsSync(path.join(__dirname, 'seed', 'copiloto.enc')) }); }
+        if (p === '/api/cop/data') { const c = copCfg(); return send(res, 200, { cfg: { metodo: c.metodo, reglas: c.reglas, extra: c.extra, coord: c.coord }, est: c.est || [], modulos: c.modulos || [], clases: all('cop_clases').map(x => ({ id: x.id, ...x.data })), faq: all('cop_faq').map(x => ({ id: x.id, ...x.data })).sort((a, b) => (b.at || 0) - (a.at || 0)), ai: !!meta('aiKey'), fichas: q('SELECT id FROM docs WHERE coll=?', 'cop_fichas').map(x => x.id), seed: admin && !all('cop_clases').length && fs.existsSync(path.join(__dirname, 'seed', 'copiloto.enc')) }); }
+        if (p === '/api/cop/ficha') { const id = String(b.id || ''), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id); if (!l || !fOk(me, l.funnel)) return send(res, 404, { error: 'Ese artista ya no existe' });
+          if (b.op === 'get') return send(res, 200, { ficha: getDoc('cop_fichas', id) || {} });
+          try { const f = fichaOp(id, b, me); return send(res, 200, { ok: true, at: f.at, by: f.by }); } catch (e) { return send(res, 400, { error: e.message }); } }
         if (p === '/api/cop/cfg') { const c = copCfg(); setDoc('cop_cfg', 'main', { ...c, metodo: copTxt(b.metodo, 60000), reglas: copTxt(b.reglas, 60000), extra: copTxt(b.extra, 60000), coord: copTxt(b.coord, 60), at: Date.now() }); return send(res, 200, { ok: true }); }
         if (p === '/api/cop/clase') { const id = String(b.id || ''); if (b.op === 'delete') { if (!getDoc('cop_clases', id)) return send(res, 404, { error: 'Esa clase ya no existe' }); delDoc('cop_clases', id); return send(res, 200, { ok: true }); }
           const d = b.data || {}, titulo = copTxt(d.titulo, 300).trim(); if (!titulo) return send(res, 400, { error: 'Escribe el título de la clase' }); if (id && !getDoc('cop_clases', id)) return send(res, 404, { error: 'Esa clase ya no existe' });
