@@ -168,6 +168,16 @@ function onAck(data) {
     e.st = n; setDoc('leads', hit.id, lead);
   }
 }
+/* reacciones: e.rx = [{ k: quién, e: emoji, me, who }]; una por persona, vacía = la quitó */
+const REACT = /^(?=.{1,24}$)(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}])[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f]+$/u;
+function setRx(e, k, emoji, who) { const L = (e.rx || []).filter(x => x.k !== k); if (emoji) L.push({ k, e: emoji, ...(k === 'me' ? { me: true } : {}), ...(who ? { who } : {}) }); if (L.length) e.rx = L; else delete e.rx; }
+function onReact(d, r) {
+  const wid = String((r.key && r.key.id) || ''), emoji = String(r.text || ''), k = d.key || {}; if (!wid || (emoji && !REACT.test(emoji))) return;
+  const jids = [k.remoteJid, k.remoteJidAlt, k.senderPn].filter(Boolean).map(String), has = l => (l.data.log || []).some(e => e.wid === wid), L = all('leads').filter(has);
+  const hit = L.find(l => jids.some(j => l.data.gid === j || l.data.lid === j || (/@s\.whatsapp\.net$/.test(j) && !l.data.gid && samePhone(l.data.phone, j.split('@')[0])))) || (L.length === 1 ? L[0] : null); if (!hit) return;
+  const e = hit.data.log.find(x => x.wid === wid), grp = /@g\.us$/.test(k.remoteJid || ''); if (e.from === 'note' || e.del) return;
+  setRx(e, k.fromMe ? 'me' : grp ? 'p' + String(k.participant || k.participantAlt || k.participantPn || '').split('@')[0].split(':')[0] : 'lead', emoji, k.fromMe ? '' : String(d.pushName || '').slice(0, 40)); setDoc('leads', hit.id, hit.data);
+}
 function onHook(body) {
   const st = settings(); if (!st.instance || body.instance !== st.instance) return;
   if (/messages[._]update/i.test(body.event || '')) return onAck(body.data);
@@ -183,6 +193,7 @@ function onHook(body) {
     if (!jid && lid) { try { jid = JSON.parse(meta('lidMap') || '{}')[lid]; } catch {} }
     const m = unwrap(d && d.message); const mm = m.audioMessage || m.imageMessage || m.videoMessage || m.documentMessage || m.stickerMessage;
     const kind = m.audioMessage ? 'audio' : m.imageMessage || m.stickerMessage ? 'image' : m.videoMessage ? 'video' : m.documentMessage ? 'doc' : '';
+    if (m.reactionMessage) { try { onReact(d, m.reactionMessage); } catch {} continue; }
     const text = msgText(m);
     if (!text) { if (!m.reactionMessage && !m.protocolMessage) dbg('sin-texto', d); continue; }
     let hit, newGroup = false;
@@ -202,7 +213,7 @@ function onHook(body) {
     }
     const log = hit.data.log || []; if (log.some(e => e.wid && e.wid === k.id)) continue;
     if (k.fromMe) { const twin = log.slice(-6).find(e => e.from === 'me' && !e.wid && Date.now() - e.at < 60000 && (kind ? e.kind === kind : e.text === text)); if (twin) { twin.wid = k.id || 'x'; if (!twin.st) twin.st = 1; setDoc('leads', hit.id, hit.data); continue; } }
-    const entry = { from: k.fromMe ? 'me' : 'lead', text: text.trim(), at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' }; if (k.fromMe) { entry.st = 1; if (k.remoteJid) entry.rj = String(k.remoteJid); }
+    const entry = { from: k.fromMe ? 'me' : 'lead', text: text.trim(), at: (+d.messageTimestamp || Date.now() / 1000) * 1000, wid: k.id || '' }; if (k.fromMe) entry.st = 1; if (k.remoteJid) entry.rj = String(k.remoteJid);
     if (isGroup && !k.fromMe) entry.who = String(d.pushName || '').slice(0, 40) || ('+' + digits(String(k.participantPn || k.participantAlt || k.participant || '').split('@')[0]).slice(-10));
     { const ci = (m.extendedTextMessage && m.extendedTextMessage.contextInfo) || (mm && mm.contextInfo) || (d && d.contextInfo); if (ci && ci.stanzaId && ci.quotedMessage) { const o = log.find(e => e.wid === ci.stanzaId), qt = o ? String(o.text || '') : String(msgText(unwrap(ci.quotedMessage)) || '').trim(); if (o || qt) { entry.q = { wid: String(ci.stanzaId), text: qt.slice(0, 160) }; if (o) { entry.q.me = o.from === 'me'; if (o.who) entry.q.who = o.who; if (o.kind) entry.q.kind = o.kind; } } } }
     if (kind) { entry.kind = kind; const b64 = m.base64 || d.base64 || (d.message && d.message.base64) || (mm && mm.base64); if (b64) { try { entry.media = saveMedia(b64, mm && mm.mimetype); } catch {} } if (m.documentMessage && m.documentMessage.fileName) entry.file = String(m.documentMessage.fileName).slice(0, 120); }
@@ -992,7 +1003,7 @@ http.createServer(async (req, res) => {
         if (it.state === 'open') { try { await evo('DELETE', '/instance/logout/' + encodeURIComponent(name)); } catch {} }
         await evo('DELETE', '/instance/delete/' + encodeURIComponent(name)); return send(res, 200, { ok: true }); }
       if (p === '/api/wa/qr') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const r = await evo('GET', '/instance/connect/' + encodeURIComponent(String(b.name || ''))); return send(res, 200, { base64: r.base64 || '', code: r.pairingCode || '' }); }
-      if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/wa/msgdel', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
+      if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/wa/msgdel', '/api/wa/react', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
       if (p === '/api/citas') { if (!admin) return send(res, 403, { error: 'No permitido' }); return send(res, 200, { list: citas().map(j => ({ ...j, leadName: (getDoc('leads', j.lead) || {}).name || '' })) }); }
       if (p === '/api/ventas/stats') { if (!me.perms.includes('ventas')) return send(res, 403, { error: 'No tienes acceso a Análisis comercial' }); return send(res, 200, ventasStats(String(b.range || '7'))); }
@@ -1051,6 +1062,18 @@ http.createServer(async (req, res) => {
         const last = cur.log.filter(x => x.from !== 'note').pop(); cur.last = last ? String(last.text || '').slice(0, 80) : ''; setDoc('leads', id, cur);
         return send(res, 200, { ok: true, n: gone.size });
       }
+      if (p === '/api/wa/react') {
+        const id = String(b.id || ''), wid = String(b.wid || ''), emoji = String(b.emoji || ''), lead = getDoc('leads', id), e = lead && wid && wid !== 'x' && (lead.log || []).find(x => x.wid === wid && x.from !== 'note');
+        if (!e || e.del) return send(res, 400, { error: 'Ese mensaje ya no está en el chat' }); if (emoji && !REACT.test(emoji)) return send(res, 400, { error: 'Elige un solo emoji' });
+        const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
+        /* la llave exacta del mensaje la tiene la conexión de WhatsApp (en grupos hace falta saber quién lo escribió) */
+        let key = null; try { const r = await evo('POST', '/chat/findMessages/' + encodeURIComponent(inst), { where: { key: { id: wid } }, page: 1, offset: 5 }), M = (r && r.messages) || r || {}, x = (M.records || (Array.isArray(M) ? M : [])).find(y => y && y.key && y.key.id === wid); if (x && x.key.remoteJid) key = { id: wid, remoteJid: String(x.key.remoteJid), fromMe: !!x.key.fromMe, ...(x.key.participant ? { participant: String(x.key.participant) } : {}) }; } catch {}
+        if (!key) { if (lead.gid && e.from !== 'me') return send(res, 400, { error: 'WhatsApp ya no tiene ese mensaje para reaccionar' }); key = { id: wid, remoteJid: e.rj || lead.gid || (digits(lead.phone) ? digits(lead.phone) + '@s.whatsapp.net' : lead.lid || ''), fromMe: e.from === 'me' }; }
+        const go = r => evo('POST', '/message/sendReaction/' + encodeURIComponent(inst), { key, reaction: r });
+        try { try { await go(emoji); } catch (x) { const alt = emoji.replace(/\ufe0f/g, ''); if (alt === emoji) throw x; await go(alt); } } catch (x) { return send(res, 400, { error: 'WhatsApp no dejó reaccionar: ' + x.message }); }
+        const cur = getDoc('leads', id), ce = cur && (cur.log || []).find(x => x.wid === wid); if (ce) { setRx(ce, 'me', emoji); setDoc('leads', id, cur); }
+        return send(res, 200, { ok: true });
+      }
       if (p === '/api/wa/audio') {
         const lead = getDoc('leads', String(b.id || '')); if (!lead || !b.data) return send(res, 400, { error: 'Falta el lead o el audio' });
         if (!target(lead)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
@@ -1063,9 +1086,9 @@ http.createServer(async (req, res) => {
       if (p === '/api/note') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim().slice(0, 4000);
         if (lead && b.op === 'del') { const nid = String(b.nid || ''), at = Number(b.at) || 0; lead.notes = (lead.notes || []).filter(n => n.id !== nid); if (at) { lead.log = (lead.log || []).filter(m => !(m.from === 'note' && m.at === at)); lead.noteDel = [...(lead.noteDel || []), at].slice(-200); } if (b.legacy) lead.note = ''; setDoc('leads', String(b.id), lead); return send(res, 200, { ok: true }); }
-        if (!lead || !text) return send(res, 400, { error: 'Falta el lead o la nota' });
-        const at = Date.now(); lead.notes = [...(lead.notes || []), { id: newId(), text, at, by: me.email }].slice(-150);
-        lead.log = [...(lead.log || []), { from: 'note', text, at, by: me.email }].slice(-200); setDoc('leads', String(b.id), lead);
+        if (!lead || !text) return send(res, 400, { error: 'Falta el lead o la nota' }); const title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const at = Date.now(); lead.notes = [...(lead.notes || []), { id: newId(), ...(title ? { title } : {}), text, at, by: me.email }].slice(-150);
+        lead.log = [...(lead.log || []), { from: 'note', ...(title ? { title } : {}), text, at, by: me.email }].slice(-200); setDoc('leads', String(b.id), lead);
         return send(res, 200, { ok: true });
       }
       if (p === '/api/wa/file') {
