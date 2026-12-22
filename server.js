@@ -1109,3 +1109,20 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }); fs.createReadStream(file).pipe(res);
   } catch (e) { send(res, 500, { error: e.message || 'Error' }); }
 }).listen(PORT, () => { console.log('CRM escuchando en ' + PORT); const i = settings().instance; if (i) setHook(i).catch(() => {}); });
+
+/* al arrancar, recoge los mensajes que llegaron mientras Vértice estaba reiniciando (la conexión de WhatsApp los guarda); onHook descarta los repetidos */
+const DOWN_SINCE = Math.max(+meta('alive') || 0, Date.now() - 24 * 3600e3) === (+meta('alive') || 0) ? +meta('alive') - 60e3 : Date.now() - 5 * 60e3;
+const beat = () => { try { setMeta('alive', String(Date.now())); } catch {} }; let caught = false;
+async function catchUp() {
+  const inst = settings().instance; if (!inst) { caught = true; return; }
+  const got = []; let done = false;
+  for (let pg = 1; pg <= 15 && !done; pg++) {
+    const r = await evo('POST', '/chat/findMessages/' + encodeURIComponent(inst), { where: {}, page: pg, offset: 100 }), recs = (r && r.messages && r.messages.records) || []; if (!recs.length) break;
+    for (const x of recs) if (x && x.key && (+x.messageTimestamp || 0) * 1000 >= DOWN_SINCE) got.push(x); if (recs.every(x => (+x.messageTimestamp || 0) * 1000 < DOWN_SINCE)) done = true;
+  }
+  for (const d of got.sort((a, b) => a.messageTimestamp - b.messageTimestamp)) { try { onHook({ event: 'messages.upsert', instance: inst, data: d }); } catch {} }
+  caught = true;
+}
+/* tres pasadas: la última cubre lo que llegó mientras la dirección pública volvía a responder; hasta lograr una no se marca "alive" */
+for (const t of [4e3, 30e3, 90e3]) setTimeout(() => catchUp().catch(() => {}), process.env.CATCH_FAST ? t / 20 : t);
+setInterval(() => { if (caught) beat(); else catchUp().catch(() => {}); }, 20e3);
