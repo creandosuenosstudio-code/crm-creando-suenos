@@ -46,16 +46,21 @@ button{cursor:pointer}
 #nav a .nb{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#E5484D;color:#fff;font-size:11.5px;font-weight:700;line-height:20px;text-align:center;box-shadow:0 0 10px rgba(229,72,77,.7)}
 #nav a[aria-current=page]{background:linear-gradient(90deg,rgba(34,211,255,.18),rgba(76,141,255,.04));color:var(--acctx);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
 #wa{margin-top:auto;padding:12px;border:1px solid var(--line);border-radius:10px}
-#navT{display:none}
+#navT,.nmini{display:none}
+.ni{flex:0 0 20px;width:20px;height:20px;margin-right:11px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:760px){.ni{display:none}}
 @media (min-width:761px){
-#nav{position:relative}
-#navT{display:flex;align-items:center;justify-content:center;position:absolute;top:12px;right:4px;width:30px;height:36px;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--acctx);font-size:20px;line-height:1;cursor:pointer}
-#navT:hover{border-color:var(--acc);box-shadow:var(--glow)}
+#nav{position:relative;z-index:6}
+#navT{display:flex;align-items:center;justify-content:center;position:absolute;top:24px;right:-14px;width:28px;height:28px;padding:0 0 2px;border:0;border-radius:50%;background:linear-gradient(135deg,var(--acc),var(--acc2));color:#021824;font-size:20px;font-weight:700;line-height:1;cursor:pointer;box-shadow:var(--glow)}
 .navoff #app{flex-wrap:nowrap}
-.navoff #nav{flex:0 0 38px;box-sizing:border-box;width:38px;padding:12px 3px}
-.navoff #nav>:not(#navT){display:none!important}
-.navoff #navT{position:sticky;top:12px;right:auto}
-.navoff #nav:has(a .nb) #navT::after{content:"";position:absolute;top:-4px;right:-3px;width:10px;height:10px;border-radius:50%;background:#E5484D}
+.navoff #nav{flex:0 0 66px;box-sizing:border-box;width:66px;padding:16px 9px;gap:14px}
+.navoff #nav .brand,.navoff #wa,.navoff .nl{display:none!important}
+.navoff .nmini{display:block;width:38px;height:38px;margin:0 auto;border-radius:50%}
+.navoff #nav a{position:relative;justify-content:center;padding:0}
+.navoff #navT{width:24px;height:24px;right:-12px;font-size:18px}
+.navoff .ni{width:23px;height:23px;flex-basis:23px;margin:0}
+.navoff #nav a .nb{position:absolute;top:1px;right:1px;min-width:17px;height:17px;padding:0 4px;font-size:10.5px;line-height:17px}
+.navoff #nav a:hover::after,.navoff #nav a:focus-visible::after{content:attr(data-t);position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%);padding:6px 11px;border-radius:8px;border:1px solid var(--acc);background:#0B1E33;color:var(--text);font-size:13px;font-weight:600;white-space:nowrap;pointer-events:none;z-index:9}
 }
 #main{flex:999 1 560px;min-width:0;padding:24px 28px;display:flex;flex-direction:column;gap:16px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -287,19 +292,20 @@ details.ficha{border:1px solid var(--line);border-radius:14px;background:rgba(12
   <nav id="nav" aria-label="Principal">
     <div class="brand" style="display:flex;flex-direction:column;align-items:flex-start;gap:6px"><img src="/logo.png" alt="Creando Sueños Studio" width="150" height="90" style="width:150px;height:auto;display:block"><span style="color:var(--acc);letter-spacing:.5px">Vértice</span></div>
     <div style="display:flex;flex-direction:column;gap:4px">
-      <a href="#resumen">Progreso</a>
-      <a href="#embudos">Embudos</a>
-      <a href="#ventas">Análisis comercial</a>
-      <a href="#tareas">Tareas</a>
-      <a href="#calendario">Calendario</a>
-      <a href="#finanzas">Finanzas</a>
-      <a href="#recursos">Recursos</a>
-      <a href="#copiloto">Copiloto Ruta 500</a>
-      <a href="#email">Email marketing</a>
-      <a href="#equipo">Equipo</a>
-      <a href="#whatsapp">WhatsApp por QR</a>
+      <a href="#resumen" data-t="Progreso"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V9M19 20V4"/><path d="M3 20.5h18"/></svg><span class="nl">Progreso</span></a>
+      <a href="#embudos" data-t="Embudos"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17l-6.5 8v6l-4 1.5V13z"/></svg><span class="nl">Embudos</span></a>
+      <a href="#ventas" data-t="Análisis comercial"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/></svg><span class="nl">Análisis comercial</span></a>
+      <a href="#tareas" data-t="Tareas"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2.5"/><path d="M8.5 13l2.5 2.5 4.5-5.5M9 2.5h6v3H9z"/></svg><span class="nl">Tareas</span></a>
+      <a href="#calendario" data-t="Calendario"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/></svg><span class="nl">Calendario</span></a>
+      <a href="#finanzas" data-t="Finanzas"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9c-.5-1.2-1.600-1.700-3-1.700-1.700 0-3 .8-3 2.200 0 3.200 6 1.600 6 4.800 0 1.500-1.300 2.400-3 2.400-1.500 0-2.700-.6-3.200-1.900M12 5.500v13"/></svg><span class="nl">Finanzas</span></a>
+      <a href="#recursos" data-t="Recursos"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="nl">Recursos</span></a>
+      <a href="#copiloto" data-t="Copiloto Ruta 500"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4.500M9 13v1.500M15 13v1.500M1.800 12.500v3M22.200 12.500v3"/><circle cx="12" cy="3.500" r="1"/></svg><span class="nl">Copiloto Ruta 500</span></a>
+      <a href="#email" data-t="Email marketing"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M3.500 7l8.500 6.500L20.500 7"/></svg><span class="nl">Email marketing</span></a>
+      <a href="#equipo" data-t="Equipo"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.600 2.900-6 6.500-6s6.500 2.400 6.500 6M15.500 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2.200.8 3.500 2.800 3.500 5.500"/></svg><span class="nl">Equipo</span></a>
+      <a href="#whatsapp" data-t="WhatsApp por QR"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="6.500" height="6.500" rx="1"/><rect x="14" y="3.500" width="6.500" height="6.500" rx="1"/><rect x="3.500" y="14" width="6.500" height="6.500" rx="1"/><path d="M14 14h2.500v2.500H14zM20.500 14v3M17.500 20.500h3v-1"/></svg><span class="nl">WhatsApp por QR</span></a>
     </div>
     <div id="wa"><div id="waState" style="font-weight:600;color:var(--warn)">WhatsApp sin elegir</div><div id="waNum" class="mute small"></div><div id="who" class="mute small" style="margin-top:8px"></div><button id="out" class="btn" style="margin-top:8px;min-height:36px;width:100%">Cerrar sesión</button></div>
+    <img class="nmini" src="/icon-192.png" alt="Vértice" width="38" height="38" style="order:-1">
     <button id="navT" type="button" aria-controls="nav" aria-expanded="true" aria-label="Esconder el menú" title="Esconder el menú">‹</button>
   </nav>
   <main id="main"><p class="mute">Cargando Vértice…</p></main>
