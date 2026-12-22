@@ -160,7 +160,7 @@ const msgText = m => m.conversation || (m.extendedTextMessage && m.extendedTextM
 function quoteOf(lead, w) { w = String(w || ''); if (!w || w === 'x') return null; const e = ((lead && lead.log) || []).find(x => x.wid === w && x.from !== 'note'); if (!e) return null; const q = { wid: w, text: String(e.text || '').slice(0, 160), me: e.from === 'me' }; if (e.who) q.who = e.who; if (e.kind) q.kind = e.kind; return { quoted: { key: { id: w } }, q }; }
 const FWD_GAP = +process.env.FWD_GAP || 700;
 const quoteSent = (r, w) => !(r && r.message) || JSON.stringify(r).includes(w);
-function unwrap(m) { for (let i = 0; i < 4 && m; i++) { const w = m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension || m.documentWithCaptionMessage || m.editedMessage; if (w && w.message) m = w.message; else break; } return m || {}; }
+function unwrap(m) { for (let i = 0; i < 4 && m; i++) { const w = m.ephemeralMessage || m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension || m.documentWithCaptionMessage || m.associatedChildMessage || m.editedMessage; if (w && w.message) m = w.message; else break; } return m || {}; }
 /* chulos de WhatsApp: 1 enviado, 2 entregado, 3 leído */
 const ACK = { SERVER_ACK: 1, DELIVERY_ACK: 2, READ: 3, PLAYED: 3 }, ACKN = { 2: 1, 3: 2, 4: 3, 5: 3 };
 function onAck(data) {
