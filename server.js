@@ -140,7 +140,14 @@ async function sendText(phone, text, quoted) {
   const inst = settings().instance; if (!inst) throw new Error('Elige primero el número de WhatsApp en la pantalla WhatsApp por QR');
   return await evo('POST', '/message/sendText/' + encodeURIComponent(inst), { number: /@(g\.us|lid)$/.test(String(phone)) ? String(phone) : digits(phone), text, linkPreview: false, ...(quoted ? { quoted } : {}) });
 }
-function addLog(id, lead, entry) { lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') { lead.unread = (lead.um ? 0 : (lead.unread || 0)) + 1; lead.um = false; } else if (entry.from === 'me') { lead.unread = 0; lead.um = false; } lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
+/* tras esperar a WhatsApp se vuelve a leer el lead: así no se pisa lo que cambió mientras tanto (un mensaje del cliente, una nota, un cambio de columna) */
+function sentLog(id, before, entry) {
+  const cur = getDoc('leads', id); if (!cur) return; if (before.lid && !cur.lid) cur.lid = before.lid;
+  if (entry.rj && /@lid$/.test(entry.rj) && !cur.gid) cur.lid = entry.rj;
+  const had = new Set((before.log || []).map(e => e.wid).filter(Boolean)), nuevos = (cur.log || []).filter(e => e.from === 'lead' && e.wid && !had.has(e.wid)).length;
+  addLog(id, cur, entry); if (nuevos) { cur.unread = nuevos; setDoc('leads', id, cur); }
+}
+function addLog(id, lead, entry) { const same = entry.from === 'me' && entry.wid && entry.wid !== 'x' && (lead.log || []).find(e => e.wid === entry.wid); if (same) Object.assign(same, entry, { at: same.at, st: Math.max(same.st || 0, entry.st || 0) }); else lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') { lead.unread = (lead.um ? 0 : (lead.unread || 0)) + 1; lead.um = false; } else if (entry.from === 'me') { lead.unread = 0; lead.um = false; } lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
 const HOOKDBG = [];
 try { for (const l of all('leads')) if (l.data.gid && (l.data.tags || []).includes('Grupo')) { l.data.tags = l.data.tags.filter(t => t !== 'Grupo'); setDoc('leads', l.id, l.data); } } catch {}
 try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
@@ -625,8 +632,10 @@ setInterval(async () => {
       const r = all('replies').find(x => x.data.name === s.reply); const text = (s.text && String(s.text).trim()) || (r && r.data.text);
       const lead = getDoc('leads', l.id); const item = (lead.sched || []).find(x => x.id === s.id); if (!item || item.done) continue;
       item.done = true;
+      const fallo = m => { const cur = getDoc('leads', l.id), it = cur && (cur.sched || []).find(x => x.id === s.id); if (it) { it.error = m; setDoc('leads', l.id, cur); } };
       if (!text) { item.error = 'El mensaje no tiene texto'; setDoc('leads', l.id, lead); continue; }
-      try { const r = await sendText(target(lead), text); addLog(l.id, lead, { from: 'me', text, at: Date.now(), auto: true, wid: (r && r.key && r.key.id) || '', st: 1 }); } catch (e) { item.error = e.message; setDoc('leads', l.id, lead); }
+      setDoc('leads', l.id, lead);
+      try { const r = await sendText(target(lead), text); sentLog(l.id, lead, { from: 'me', text, at: Date.now(), auto: true, wid: (r && r.key && r.key.id) || '', st: 1 }); } catch (e) { fallo(e.message); }
       await new Promise(r => setTimeout(r, 30000 + Math.random() * 30000));
     }
   } finally { busy = false; }
@@ -712,7 +721,7 @@ http.createServer(async (req, res) => {
       if (req.method === 'GET' && p.startsWith('/api/mediaw/')) {
         const [, , , lid, wid] = p.split('/'); const lead = getDoc('leads', lid || ''), entry = lead && (lead.log || []).find(e => e.wid && e.wid === wid);
         if (!entry) { res.writeHead(404); return res.end(); }
-        if (!entry.media) { const r = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(settings().instance), { message: { key: { id: wid } }, convertToMp4: false }); entry.media = saveMedia(r.base64 || '', r.mimetype); if (!entry.media) { res.writeHead(404); return res.end(); } setDoc('leads', lid, lead); }
+        if (!entry.media) { const r = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(settings().instance), { message: { key: { id: wid } }, convertToMp4: false }); entry.media = saveMedia(r.base64 || '', r.mimetype); if (!entry.media) { res.writeHead(404); return res.end(); } const cur = getDoc('leads', lid), ce = cur && (cur.log || []).find(e => e.wid === wid); if (ce) { ce.media = entry.media; setDoc('leads', lid, cur); } }
         res.writeHead(302, { location: '/api/media/' + entry.media }); return res.end();
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
@@ -1028,7 +1037,7 @@ http.createServer(async (req, res) => {
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o el mensaje' });
         if (!target(lead)) return send(res, 400, { error: 'El lead no tiene número de WhatsApp' });
         const Q = quoteOf(lead, b.q); let noq = false;
-        { const r = await sendText(target(lead), text, Q && Q.quoted); const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; const en = { from: 'me', text, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (rj) en.rj = String(rj); if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en); }
+        { const r = await sendText(target(lead), text, Q && Q.quoted); const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; const en = { from: 'me', text, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (rj) en.rj = String(rj); if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } sentLog(String(b.id), lead, en); }
         return send(res, 200, { ok: true, noq });
       }
       if (p === '/api/wa/forward') {
@@ -1096,7 +1105,7 @@ http.createServer(async (req, res) => {
         const inst = settings().instance; if (!inst) return send(res, 400, { error: 'Elige primero el número de WhatsApp en la pantalla WhatsApp por QR' });
         const Q = quoteOf(lead, b.q), mime = (/^data:([^;,]+)/.exec(String(b.data)) || [])[1] || 'audio/webm', media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El audio está vacío o es demasiado largo' });
         const r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: target(lead), audio: String(b.data).replace(/^data:[^,]*,/, ''), encoding: true, ...(Q ? { quoted: Q.quoted } : {}) });
-        { const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; } const en = { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (r && r.key && r.key.remoteJid) en.rj = String(r.key.remoteJid); let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en);
+        { const rj = r && r.key && r.key.remoteJid; if (/@lid$/.test(String(rj || '')) && !lead.gid && lead.lid !== rj) lead.lid = rj; } const en = { from: 'me', text: '[Audio]', kind: 'audio', media, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (r && r.key && r.key.remoteJid) en.rj = String(r.key.remoteJid); let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } sentLog(String(b.id), lead, en);
         return send(res, 200, { ok: true, noq });
       }
       if (p === '/api/note') {
@@ -1115,7 +1124,7 @@ http.createServer(async (req, res) => {
         const kind = mime.startsWith('image/') && mime !== 'image/svg+xml' ? 'image' : mime.startsWith('video/') ? 'video' : 'document';
         const Q = quoteOf(lead, b.q), media = saveMedia(b.data, mime); if (!media) return send(res, 400, { error: 'El archivo está vacío o pesa demasiado' });
         const r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: target(lead), mediatype: kind, mimetype: mime, caption, media: String(b.data).replace(/^data:[^,]*,/, ''), fileName: name, ...(Q ? { quoted: Q.quoted } : {}) });
-        const en = { from: 'me', text: caption || (kind === 'image' ? '[Imagen]' : kind === 'video' ? '[Video]' : '[Documento]'), kind, media, file: name, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (r && r.key && r.key.remoteJid) en.rj = String(r.key.remoteJid); let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } addLog(String(b.id), lead, en);
+        const en = { from: 'me', text: caption || (kind === 'image' ? '[Imagen]' : kind === 'video' ? '[Video]' : '[Documento]'), kind, media, file: name, at: Date.now(), by: me.email, wid: (r && r.key && r.key.id) || '', st: 1 }; if (r && r.key && r.key.remoteJid) en.rj = String(r.key.remoteJid); let noq = false; if (Q) { if (quoteSent(r, Q.q.wid)) en.q = Q.q; else noq = true; } sentLog(String(b.id), lead, en);
         return send(res, 200, { ok: true, noq });
       }
       return send(res, 404, { error: 'No existe' });
