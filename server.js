@@ -267,8 +267,10 @@ function finSkin(html, me) {
 const BOG = -5 * 3600e3, WEEK_DAY = 6, WEEK_HOUR = 17;
 function weekRange(now = Date.now()) { const d = new Date(now + BOG), dow = (d.getUTCDay() + 6) % 7, from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow) - BOG; return { from, to: from + 7 * 864e5, key: new Date(from + BOG).toISOString().slice(0, 10) }; }
 const weekLevel = p => p == null ? 'Sin tareas' : p >= 90 ? 'Destacado' : p >= 70 ? 'Bueno' : p >= 40 ? 'En progreso' : 'Bajo';
+/* el avance solo cuenta las listas de lunes a sábado; próxima semana, comisiones, ideas, etc. no suman */
+const isDayList = n => /^(lunes|martes|miercoles|jueves|viernes|sabado)(?![a-z])/.test(String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
 async function weekStats(u, r) {
-  const b = all('boards').find(x => x.data.owner === u.email), cards = b ? (b.data.lists || []).flatMap(l => l.cards || []) : [];
+  const b = all('boards').find(x => x.data.owner === u.email), cards = b ? (b.data.lists || []).filter(l => isDayList(l.name)).flatMap(l => l.cards || []) : [];
   const done = cards.filter(c => c.done).length, pend = cards.filter(c => !c.done).map(c => String(c.text || '').slice(0, 120));
   let citas = null, hechas = null; const cid = calOf(u);
   if (cid && calKey()) { try { const ev = (await calEvents(cid, r.from, r.to)).filter(e => !e.allDay); citas = ev.length; hechas = ev.filter(e => new Date(e.end).getTime() <= Date.now()).length; } catch {} }
