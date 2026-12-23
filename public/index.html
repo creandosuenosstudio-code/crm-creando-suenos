@@ -1231,7 +1231,7 @@ function drawChat(){
     head.replaceChildren(h('button',{class:'cback','aria-label':'Volver',onclick:()=>{const d=document.getElementById('convDlg');if(d)d.close();else{S.chatId=null;resetPane();drawChat();}}},'‹'),l.pic?h('button',{class:'avabtn','aria-label':'Ver foto de perfil de '+(l.name||'este contacto'),title:'Ver foto',onclick:()=>picView(l)},ava(l,true)):ava(l,true),h('div',{class:'hname',style:'flex:1 1 180px;min-width:0',onclick:()=>{if(isPhone())document.getElementById('c_ficha').classList.add('show');}},h('strong',{style:'font-size:16px;display:block;overflow-wrap:anywhere;line-height:1.25'},stEmoji(l)+(l.name||'Sin nombre')),h('div',{class:'mute small'},(l.gid?'Grupo de WhatsApp':l.phone||'Sin número'),h('span',{class:'htap'},' · toca para ver la ficha')),timeNode(l)),
       h('button',{class:'cmore','aria-label':'Etapa, estatus y más opciones','aria-expanded':String(head.classList.contains('more')),onclick:e=>{const on=head.classList.toggle('more');e.currentTarget.setAttribute('aria-expanded',String(on));}},'⋮'),
       h('button',{class:'btn hread',style:'min-height:38px;padding:0 12px;font-size:13px;align-self:flex-end;white-space:nowrap',onclick:()=>save(S.db.doc('leads/'+l.id).update(l.unread>0?{unread:0,um:false}:{unread:1,um:true}))},l.unread>0?'✓ Marcar como leído':'● Marcar como no leído'),
-      canRecibo()&&!l.gid&&h('button',{class:'btn hread',style:'min-height:38px;padding:0 12px;font-size:13px;align-self:flex-end;white-space:nowrap',title:'Registrar el pago en Finanzas y sacar el recibo sin salir del chat',onclick:()=>reciboDlg(l.id)},'🧾 Hacer recibo'),
+      canRecibo()&&h('button',{class:'btn hread',style:'min-height:38px;padding:0 12px;font-size:13px;align-self:flex-end;white-space:nowrap',title:'Registrar el pago en Finanzas y sacar el recibo sin salir del chat',onclick:()=>reciboDlg(l.id)},'🧾 Hacer recibo'),
       can('calendario')&&h('button',{class:'btn hread',style:'min-height:38px;padding:0 12px;font-size:13px;align-self:flex-end;white-space:nowrap',title:'Ver el calendario y agendar sin salir del chat',onclick:()=>calChat(S.leads.find(x=>x.id===l.id)||l)},'📅 Ver calendario'),
       sel('c_fun','Embudo',fs.map(x=>[x.id,x.name]),l.funnel,async v=>{const nf=S.funnels.find(x=>x.id===v),c=nf&&(nf.columns||[])[0];if(!c){toast('Ese embudo no tiene columnas.');S.headSig='';drawChat();return;}if(await moveLead(l,nf.id,c.id))toast('Movido a '+nf.name+' → '+c.name);}),
       sel('c_col','Etapa',((f&&f.columns)||[]).map(c=>[c.id,c.name]),l.column,async v=>{if(f&&await moveLead(l,f.id,v))toast('Etapa cambiada.');}),
@@ -1452,8 +1452,10 @@ function timeNode(l){if(l.gid)return null;const g=geoOf(l),co=g.country&&geoCoun
 setInterval(tzPaint,30000);
 /* recibo de Finanzas sin salir del chat */
 const canRecibo=()=>!!(S.me&&(S.me.perms||[]).includes('finanzas')&&(S.me.fin||[]).includes('registro'));
+/* los grupos se llaman "Fulano Proyecto Musical" o "Aceleradora Fulano": para buscar al artista se quitan esas palabras */
+const artName=l=>{const n=String(l.name||'');if(!l.gid)return n;const c=n.replace(/\b(?:proyecto|musical|aceleradora|producciones|grupo|ruta\s+(?:cti|hit|integral|500)|creando\s+sue[nñ]os(?:\s+studio)?)\b/gi,' ').replace(/[^\p{L}\p{N}.&' ]/gu,' ').replace(/\s+/g,' ').trim();return c||n;};
 function reciboDlg(id){
-  const l=S.leads.find(x=>x.id===id);if(!l)return;const nm=l.name||'';const t0=Date.now();let lastTx=0;
+  const l=S.leads.find(x=>x.id===id);if(!l)return;const nm=artName(l);const t0=Date.now();let lastTx=0;
   const info=h('span',{class:'mute small',id:'rc_info',style:'flex:1 1 200px;min-width:0'},'Abriendo Finanzas…');
   const fr=h('iframe',{id:'rc_frame',title:'Registrar pago y recibo',src:'/api/fin/app',style:'display:block;width:100%;flex:1 1 auto;min-height:0;border:0;border-radius:12px;background:transparent;color-scheme:dark'});
   const sendB=h('button',{class:'btn pri',style:'min-height:38px;white-space:nowrap',onclick:async()=>{
@@ -1466,18 +1468,18 @@ function reciboDlg(id){
       if(!w.html2canvas)await new Promise((ok,no)=>{const s=w.document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';s.onload=ok;s.onerror=()=>no(new Error('No se pudo preparar la imagen del recibo.'));w.document.head.appendChild(s);});
       const cv=await w.html2canvas(rf.contentDocument.body,{scale:2,useCORS:true,backgroundColor:'#ffffff',width:480,windowWidth:480});
       const data=cv.toDataURL('image/png');if(!data||data.length<2000)throw new Error('El recibo salió vacío. Intenta de nuevo.');
-      await api('/api/wa/file',{id,data,name:'Recibo Creando Sueños.png',caption:''});toast('Recibo enviado a '+(nm||'este chat')+'.');S.db.refresh();
+      await api('/api/wa/file',{id,data,name:'Recibo Creando Sueños.png',caption:''});toast('Recibo enviado a '+(l.name||'este chat')+'.');S.db.refresh();
     }catch(e){toast(e.message||'No se pudo enviar el recibo.');}
-    sendB.disabled=false;sendB.textContent=t0;}},'Enviar recibo a este chat');
+    sendB.disabled=false;sendB.textContent=t0;}},l.gid?'Enviar recibo a este grupo':'Enviar recibo a este chat');
   const d=h('dialog',{id:'recDlg','aria-label':'Hacer recibo',style:'width:min(980px,97vw);height:min(92vh,900px);padding:0'},
     h('div',{style:'display:flex;flex-direction:column;gap:10px;height:100%;padding:14px'},
-      h('div',{class:'row',style:'gap:8px;align-items:center'},h('strong',{style:'white-space:nowrap'},'🧾 Recibo · '+(nm||'Sin nombre')),info,sendB,h('button',{class:'btn',style:'min-height:38px',onclick:()=>d.close()},'Cerrar')),fr));
+      h('div',{class:'row',style:'gap:8px;align-items:center'},h('strong',{style:'white-space:nowrap'},'🧾 Recibo · '+(l.name||'Sin nombre')),info,sendB,h('button',{class:'btn',style:'min-height:38px',onclick:()=>d.close()},'Cerrar')),fr));
   d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
   /* un ingreso que Finanzas guarda sin mostrar recibo (pago suelto, sin contrato): se le abre su comprobante para poder enviarlo */
   const watch=setInterval(()=>{if(!d.isConnected){clearInterval(watch);return;}let w,list;try{w=fr.contentWindow;list=w.eval('typeof transactions!=="undefined"?transactions:null');}catch(e){return;}
     if(!Array.isArray(list))return;const t=list.find(x=>x&&x.type==='income'&&+x.id>t0&&+x.id>lastTx);if(!t)return;lastTx=+t.id;
     setTimeout(()=>{try{if(d.isConnected&&!w.document.getElementById('reciboFrame'))w.generarReciboMovimiento(String(t.id));}catch(e){}},1200);
-    info.textContent='Pago guardado. Si quieres mandárselo, toca "Enviar recibo a este chat".';},700);
+    info.textContent='Pago guardado. Si quieres mandárselo, toca "'+sendB.textContent+'".';},700);
   let n=0,placed=false;const tick=setInterval(()=>{n++;if(!d.isConnected||n>60){clearInterval(tick);if(d.isConnected&&!placed)info.textContent='Finanzas abrió, pero no pude ubicar al artista. Elígelo en la lista.';return;}
     let w,sel;try{w=fr.contentWindow;sel=w.document.getElementById('fDescSelect');}catch(e){return;}
     if(!w||typeof w.showSection!=='function'||!sel)return;
