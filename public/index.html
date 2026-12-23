@@ -395,6 +395,8 @@ function paintRem(){
 async function loadWeek(force){if(!S.me)return;if(!force&&S.weekAt&&Date.now()-S.weekAt<60000)return;S.weekAt=Date.now();try{S.week=await api('/api/week',{});if(S.view==='resumen'&&!document.querySelector('dialog[open]'))viewResumen();}catch(e){}}
 const lvlCls=p=>p==null?'':p>=90?'top':p>=70?'good':p>=40?'mid':'low';
 function weekBar(x){return h('div',{class:'wbar '+lvlCls(x.pct),role:'img','aria-label':x.pct==null?'Sin tareas':x.pct+' por ciento'},h('i',{style:'width:'+(x.pct||0)+'%'}));}
+/* los jefes (administradores y Valen) ven su propio avance, pero no salen en la tabla del equipo */
+const isBoss=r=>/^valen$/i.test(String(r.name||'').trim().split(/\s+/)[0])||S.users.some(u=>u.email===r.email&&u.role==='admin');
 function weekPanel(){
   loadWeek();const W=S.week;if(!W||!W.me)return h('section',{class:'panel','aria-label':'Mi semana'},h('h3',{},'Mi semana'),h('span',{class:'mute small'},'Cargando…'));
   const x=W.me,dd=t=>new Date(t).toLocaleDateString('es-CO',{day:'numeric',month:'short'}),admin=S.me.role==='admin';
@@ -410,8 +412,8 @@ function weekPanel(){
   if(!admin||!W.team)return mine;
   const team=h('section',{class:'panel','aria-label':'Productividad del equipo'},
     h('div',{class:'row',style:'justify-content:space-between'},h('h3',{},'Productividad del equipo esta semana')),
-    W.team.map(r=>h('div',{class:'wrow'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'},r.name),weekBar(r),h('em',{},r.pct==null?'—':r.pct+'%'),h('span',{class:'small mute',style:'white-space:nowrap'},r.done+'/'+r.total+' tareas'+(r.citas!=null?' · '+r.citas+' citas':'')),h('span',{class:'lvl '+lvlCls(r.pct)},r.level))),
-    W.lastTeam&&h('details',{class:'checks'},h('summary',{},'Semana pasada'),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},W.lastTeam.rows.map(r=>h('span',{class:'small'},r.name+': '+(r.pct==null?'sin tareas':r.pct+'% · '+r.level+' ('+r.done+' de '+r.total+')'))))));
+    W.team.filter(r=>!isBoss(r)).map(r=>h('div',{class:'wrow'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'},r.name),weekBar(r),h('em',{},r.pct==null?'—':r.pct+'%'),h('span',{class:'small mute',style:'white-space:nowrap'},r.done+'/'+r.total+' tareas'+(r.citas!=null?' · '+r.citas+' citas':'')),h('span',{class:'lvl '+lvlCls(r.pct)},r.level))),
+    W.lastTeam&&h('details',{class:'checks'},h('summary',{},'Semana pasada'),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},W.lastTeam.rows.filter(r=>!isBoss(r)).map(r=>h('span',{class:'small'},r.name+': '+(r.pct==null?'sin tareas':r.pct+'% · '+r.level+' ('+r.done+' de '+r.total+')'))))));
   return h('div',{class:'row',style:'align-items:stretch'},mine,team);}
 function viewResumen(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
