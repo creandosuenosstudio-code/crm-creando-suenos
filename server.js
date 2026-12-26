@@ -269,13 +269,16 @@ function weekRange(now = Date.now()) { const d = new Date(now + BOG), dow = (d.g
 const weekLevel = p => p == null ? 'Sin tareas' : p >= 90 ? 'Destacado' : p >= 70 ? 'Bueno' : p >= 40 ? 'En progreso' : 'Bajo';
 /* el avance solo cuenta las listas de lunes a sábado; próxima semana, comisiones, ideas, etc. no suman */
 const isDayList = n => /^(lunes|martes|miercoles|jueves|viernes|sabado)(?![a-z])/.test(String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
+/* igual que leadWait en public/index.html: lead enviado que nadie ha respondido, o cuyo último mensaje es del lead */
+const leadWait = l => { const g = (l.log || []).filter(m => m.from === 'lead' || (m.from === 'me' && !m.auto)), e = g[g.length - 1], t0 = l.assignedAt || 0; return !g.some(m => m.from === 'me' && m.at > t0) || e.from === 'lead'; };
 async function weekStats(u, r) {
   const b = all('boards').find(x => x.data.owner === u.email), cards = b ? (b.data.lists || []).filter(l => isDayList(l.name)).flatMap(l => l.cards || []) : [];
   const done = cards.filter(c => c.done).length, pend = cards.filter(c => !c.done).map(c => String(c.text || '').slice(0, 120));
   let citas = null, hechas = null; const cid = calOf(u);
   if (cid && calKey()) { try { const ev = (await calEvents(cid, r.from, r.to)).filter(e => !e.allDay); citas = ev.length; hechas = ev.filter(e => new Date(e.end).getTime() <= Date.now()).length; } catch {} }
-  const pct = cards.length ? Math.round(done / cards.length * 100) : null;
-  return { email: u.email, name: u.name || u.email, total: cards.length, done, pend, citas, hechas, pct, level: weekLevel(pct) };
+  const leads = all('leads').filter(x => x.data.assigned === u.email && leadWait(x.data)).length, tot = cards.length + leads;
+  const pct = tot ? Math.round(done / tot * 100) : null;
+  return { email: u.email, name: u.name || u.email, total: cards.length, done, leads, pend, citas, hechas, pct, level: weekLevel(pct) };
 }
 const weekUsers = () => q('SELECT email,name,role,cal FROM users WHERE hash IS NOT NULL');
 const weekHist = () => { try { const a = JSON.parse(meta('weekHist') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
@@ -283,9 +286,10 @@ const weekColor = p => p == null ? '#6b7d90' : p >= 90 ? '#0a8f5a' : p >= 70 ? '
 function weekMailOne(x, r) {
   const d = t => new Date(t + BOG).toISOString().slice(8, 10) + '/' + new Date(t + BOG).toISOString().slice(5, 7);
   return '<p>Hola ' + esc(String(x.name).split(' ')[0]) + ',</p><p>Así te fue en la semana del ' + d(r.from) + ' al ' + d(r.to - 864e5) + ':</p>'
-    + (x.total ? '<p style="font-size:30px;font-weight:bold;margin:8px 0;color:' + weekColor(x.pct) + '">' + x.pct + '% · ' + esc(x.level) + '</p><p><b>Tareas:</b> hiciste ' + x.done + ' de ' + x.total + '.</p>' : '<p>Esta semana no tuviste tareas en tu tablero.</p>')
+    + (x.pct != null ? '<p style="font-size:30px;font-weight:bold;margin:8px 0;color:' + weekColor(x.pct) + '">' + x.pct + '% · ' + esc(x.level) + '</p><p><b>Tareas:</b> hiciste ' + x.done + ' de ' + x.total + '.</p>' : '<p>Esta semana no tuviste tareas en tu tablero.</p>')
+    + (x.leads ? '<p><b>Leads sin responder:</b> ' + x.leads + '.</p>' : '')
     + (x.citas != null ? '<p><b>Citas en tu calendario:</b> ' + x.citas + '.</p>' : '')
-    + (x.pend.length ? '<p><b>Te faltó:</b></p><ul>' + x.pend.slice(0, 20).map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + (x.pend.length > 20 ? '<p>Y ' + (x.pend.length - 20) + ' más.</p>' : '') : (x.total ? '<p>No te quedó nada pendiente. ¡Semana completa!</p>' : ''))
+    + (x.pend.length ? '<p><b>Te faltó:</b></p><ul>' + x.pend.slice(0, 20).map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + (x.pend.length > 20 ? '<p>Y ' + (x.pend.length - 20) + ' más.</p>' : '') : (x.total && !x.leads ? '<p>No te quedó nada pendiente. ¡Semana completa!</p>' : ''))
     + '<p><a href="' + esc(PUB) + '">Abrir Vértice</a></p>';
 }
 function weekMailTeam(rows, r) {
@@ -296,7 +300,7 @@ function weekMailTeam(rows, r) {
 async function weekReport(onlyTo, noMail) {
   const r = weekRange(), us = weekUsers(), rows = []; for (const u of us) rows.push(await weekStats(u, r));
   rows.sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct));
-  if (!onlyTo) { const hist = weekHist().filter(h => h.week !== r.key); hist.push({ week: r.key, at: Date.now(), rows: rows.map(x => ({ email: x.email, name: x.name, total: x.total, done: x.done, pct: x.pct, citas: x.citas, level: x.level, pend: x.pend.slice(0, 20) })) }); setMeta('weekHist', JSON.stringify(hist.slice(-12))); version++; }
+  if (!onlyTo) { const hist = weekHist().filter(h => h.week !== r.key); hist.push({ week: r.key, at: Date.now(), rows: rows.map(x => ({ email: x.email, name: x.name, total: x.total, done: x.done, leads: x.leads, pct: x.pct, citas: x.citas, level: x.level, pend: x.pend.slice(0, 20) })) }); setMeta('weekHist', JSON.stringify(hist.slice(-12))); version++; }
   let sent = 0; const fail = [];
   if (noMail) return { sent, fail };
   for (const u of us) { const x = rows.find(y => y.email === u.email), to = onlyTo || u.email; if (onlyTo && u.email !== onlyTo) continue; try { await sendMail(to, 'Tu semana en Vértice: ' + (x.pct == null ? 'sin tareas' : x.pct + '% · ' + x.level), weekMailOne(x, r)); sent++; } catch (e) { fail.push(e.message); } }
