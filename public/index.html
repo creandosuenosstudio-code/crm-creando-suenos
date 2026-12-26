@@ -415,6 +415,28 @@ function weekPanel(){
     W.team.filter(r=>!isBoss(r)).map(r=>h('div',{class:'wrow'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'},r.name),weekBar(r),h('em',{},r.pct==null?'—':r.pct+'%'),h('span',{class:'small mute',style:'white-space:nowrap'},r.done+'/'+r.total+' tareas'+(r.citas!=null?' · '+r.citas+' citas':'')),h('span',{class:'lvl '+lvlCls(r.pct)},r.level))),
     W.lastTeam&&h('details',{class:'checks'},h('summary',{},'Semana pasada'),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},W.lastTeam.rows.filter(r=>!isBoss(r)).map(r=>h('span',{class:'small'},r.name+': '+(r.pct==null?'sin tareas':r.pct+'% · '+r.level+' ('+r.done+' de '+r.total+')'))))));
   return h('div',{class:'row',style:'align-items:stretch'},mine,team);}
+/* pendientes por persona: solo administradores. Sin responder = nadie le ha escrito al lead desde que se lo enviaron, o el último mensaje es del lead */
+function leadWait(l){const g=(l.log||[]).filter(m=>m.from==='lead'||(m.from==='me'&&!m.auto)),e=g[g.length-1],t0=l.assignedAt||0,resp=g.some(m=>m.from==='me'&&m.at>t0);return !resp||(e&&e.from==='lead');}
+function agoTxt(t){if(!t)return '';const m=Math.max(0,Math.round((Date.now()-t)/60000)),d=Math.floor(m/1440),k=Math.floor(m/60);return d?'hace '+d+(d===1?' día':' días'):k?'hace '+k+' h':'hace '+m+' min';}
+function pendPanel(){
+  if(!S.me||S.me.role!=='admin'||!S.week||!S.week.team)return null;
+  const open=S.ppOpen||(S.ppOpen=new Set());
+  const rows=S.users.filter(u=>u.email!==S.me.email).map(u=>{const ls=S.leads.filter(l=>l.assigned===u.email).sort((a,b)=>(a.assignedAt||0)-(b.assignedAt||0));return {u,ls,sin:ls.filter(leadWait),w:S.week.team.find(r=>r.email===u.email)};}).sort((a,b)=>b.sin.length-a.sin.length||b.ls.length-a.ls.length||String(a.u.name).localeCompare(String(b.u.name)));
+  return h('section',{class:'panel','aria-label':'Pendientes de cada persona'},h('h3',{},'Pendientes de cada persona'),
+    h('span',{class:'mute small'},'Solo lo ven los administradores. Toca a una persona para ver qué le falta.'),
+    rows.map(({u,ls,sin,w})=>{const pend=(w&&w.pend)||[];
+      return h('details',{class:'checks',open:open.has(u.email)?true:null,ontoggle:e=>{e.currentTarget.open?open.add(u.email):open.delete(u.email);}},
+        h('summary',{style:'flex-wrap:wrap;gap:6px 10px;white-space:normal'},h('span',{style:'flex:1 1 90px'},u.name||u.email),
+          h('span',{class:'chip'+(sin.length?' red':'')},sin.length?sin.length+(sin.length===1?' lead sin responder':' leads sin responder'):'Sin leads por responder'),
+          ls.length>sin.length&&h('span',{class:'chip warn'},(ls.length-sin.length)+(ls.length-sin.length===1?' respondido, falta marcarlo atendido':' respondidos, falta marcarlos atendidos')),
+          h('span',{class:'chip'},!w||!w.total?'Sin tareas esta semana':w.done+' de '+w.total+' tareas'),
+          w&&w.pct!=null&&h('span',{class:'lvl '+lvlCls(w.pct)},w.pct+'%')),
+        h('div',{style:'padding:2px 14px 12px;display:flex;flex-direction:column;gap:6px'},
+          h('b',{class:'small'},'Leads que le enviaron'),
+          ls.length?ls.map(l=>{const s=sin.includes(l);return h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap'+(s?';border-color:#E5484D':''),onclick:()=>goChat(l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:left'},l.name||l.phone||'Sin nombre',h('span',{class:'mute small',style:'display:block;overflow:hidden;text-overflow:ellipsis'},'De '+uname(l.assignedBy)+' · '+agoTxt(l.assignedAt)+(l.assignedNote?' · '+l.assignedNote:''))),h('span',{class:'chip '+(s?'red':'ok'),style:'flex:0 0 auto'},s?'Sin responder':'Respondido'));}):h('span',{class:'mute small'},'No tiene leads enviados.'),
+          h('b',{class:'small',style:'margin-top:4px'},'Tareas que le faltan'),
+          pend.length?pend.map(t=>h('span',{class:'small'},'○ '+t)):h('span',{class:'mute small'},w&&w.total?'Ya terminó todas.':'No tiene tareas de lunes a sábado.')));}));
+}
 function viewResumen(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const L=S.leads,d0=new Date();d0.setHours(0,0,0,0);const t0=d0.getTime();
@@ -432,6 +454,7 @@ function viewResumen(){
       canNotif&&np==='default'&&h('button',{class:'btn',onclick:()=>Notification.requestPermission().then(()=>viewResumen())},'Activar avisos del navegador')),
     h('p',{class:'mute',style:'margin:0'},'Lo tuyo: tu semana, tu agenda de hoy, tus tareas y los leads que te enviaron y están por atender.'+(np==='denied'?' Los avisos del navegador están bloqueados; igual te avisamos dentro de Vértice.':'')),
     weekPanel(),
+    ...[pendPanel()].filter(Boolean),
     h('div',{class:'tiles'},
       S.me.cal&&tile(evHoy.length,'Citas hoy en mi calendario',can('calendario')?()=>{S.calMode='day';S.calAt=Date.now();location.hash='#calendario';}:null),
       can('tareas')&&tile(dueNow.length,'Tareas vencidas o para hoy',()=>{location.hash='#tareas';}),
