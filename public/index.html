@@ -397,22 +397,26 @@ const lvlCls=p=>p==null?'':p>=90?'top':p>=70?'good':p>=40?'mid':'low';
 function weekBar(x){return h('div',{class:'wbar '+lvlCls(x.pct),role:'img','aria-label':x.pct==null?'Sin tareas':x.pct+' por ciento'},h('i',{style:'width:'+(x.pct||0)+'%'}));}
 /* los jefes (administradores y Valen) ven su propio avance, pero no salen en la tabla del equipo */
 const isBoss=r=>/^valen$/i.test(String(r.name||'').trim().split(/\s+/)[0])||S.users.some(u=>u.email===r.email&&u.role==='admin');
+/* cada lead enviado sin responder pesa igual que una tarea pendiente: hechas / (tareas + leads sin responder) */
+const waitOf=e=>S.leads.filter(l=>l.assigned===e&&leadWait(l)).sort((a,b)=>(a.assignedAt||0)-(b.assignedAt||0));
+const leadsTxt=n=>n+(n===1?' lead sin responder':' leads sin responder');
+function wk(r){const wait=waitOf(r.email),tot=r.total+wait.length,pct=tot?Math.round(r.done/tot*100):null;return {...r,wait,pct,level:pct==null?'Sin tareas':pct>=90?'Destacado':pct>=70?'Bueno':pct>=40?'En progreso':'Bajo'};}
 function weekPanel(){
   loadWeek();const W=S.week;if(!W||!W.me)return h('section',{class:'panel','aria-label':'Mi semana'},h('h3',{},'Mi semana'),h('span',{class:'mute small'},'Cargando…'));
-  const x=W.me,dd=t=>new Date(t).toLocaleDateString('es-CO',{day:'numeric',month:'short'}),admin=S.me.role==='admin';
+  const x=wk(W.me),nw=x.wait.length,dd=t=>new Date(t).toLocaleDateString('es-CO',{day:'numeric',month:'short'}),admin=S.me.role==='admin';
   const mine=h('section',{class:'panel','aria-label':'Mi semana'},
     h('div',{class:'row',style:'justify-content:space-between'},h('h3',{},'Mi semana · '+dd(W.from)+' al '+dd(W.to-864e5)),h('span',{class:'lvl '+lvlCls(x.pct)},x.level)),
     h('div',{class:'row',style:'align-items:center;flex-wrap:nowrap;gap:14px'},h('b',{style:'font-size:34px;font-family:inherit;line-height:1;min-width:86px'},x.pct==null?'—':x.pct+'%'),h('div',{style:'flex:1 1 auto;display:flex;flex-direction:column;gap:6px;min-width:0'},weekBar(x),
-      h('span',{class:'small',style:'color:var(--soft)'},(x.total?'Tareas: '+x.done+' de '+x.total+' hechas':'No tienes tareas de lunes a sábado esta semana')+(x.citas!=null?' · Citas: '+x.citas+' esta semana ('+x.hechas+' ya pasaron)':'')))),
+      h('span',{class:'small',style:'color:var(--soft)'},(x.total?'Tareas: '+x.done+' de '+x.total+' hechas':'No tienes tareas de lunes a sábado esta semana')+' · '+(nw?leadsTxt(nw):'Sin leads por responder')+(x.citas!=null?' · Citas: '+x.citas+' esta semana ('+x.hechas+' ya pasaron)':'')))),
     x.pct!=null&&h('div',{class:'wmsg '+lvlCls(x.pct)},(()=>{const boss=(S.users.find(u=>u.role==='admin'&&u.email!==S.me.email)||S.users.find(u=>u.role==='admin')||{}).name||'el jefe',jefe=String(boss).split(/\s+/)[0],soy=S.me.role==='admin';
-      return x.pct<50?(soy?'😅 Uy, '+(/^valen/i.test(String(S.me.name||'').trim())?'jefa':'jefe')+'… vas en '+x.pct+'%. Así no puedes regañar a nadie.':'😅 Uy… vas en '+x.pct+'%. '+jefe+' te va a regañar. ¡Ponte las pilas!'):x.pct<90?'💪 Vas bien, ya pasaste la mitad. Un empujón más y cierras la semana.':'🏆 ¡Semana destacada! Así da gusto.';})()),
-    x.pend.length>0&&h('details',{class:'checks'},h('summary',{},'Te falta',h('span',{class:'mute',style:'font-weight:500'},' · '+x.pend.length+(x.pend.length===1?' tarea':' tareas'))),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},x.pend.slice(0,30).map(t=>h('span',{class:'small'},'○ '+t)))),
+      return x.pct<50?(soy?'😅 Uy, '+(/^valen/i.test(String(S.me.name||'').trim())?'jefa':'jefe')+'… vas en '+x.pct+'%. Así no puedes regañar a nadie.':'😅 Uy… vas en '+x.pct+'%. '+jefe+' te va a regañar. ¡Ponte las pilas!'):x.pct<90?'💪 Vas bien, ya pasaste la mitad. Un empujón más y cierras la semana.':nw?'🏆 ¡Vas excelente! Solo te falta responder '+(nw===1?'1 lead.':nw+' leads.'):'🏆 ¡Semana destacada! Así da gusto.';})()),
+    x.pend.length+nw>0&&h('details',{class:'checks'},h('summary',{},'Te falta',h('span',{class:'mute',style:'font-weight:500'},' · '+[x.pend.length&&x.pend.length+(x.pend.length===1?' tarea':' tareas'),nw&&leadsTxt(nw)].filter(Boolean).join(' · '))),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},x.wait.map(l=>h('button',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap;border-color:#E5484D',onclick:()=>goChat(l.id)},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:left'},l.name||l.phone||'Sin nombre'),h('span',{class:'chip red',style:'flex:0 0 auto'},'Sin responder'))),x.pend.slice(0,30).map(t=>h('span',{class:'small'},'○ '+t)))),
     W.last&&h('span',{class:'mute small'},'Semana pasada: '+(W.last.pct==null?'sin tareas':W.last.pct+'% · '+W.last.level+' ('+W.last.done+' de '+W.last.total+' tareas)')),
-    h('span',{class:'mute small'},'El avance sale de las tareas hechas en tus listas de lunes a sábado. Las demás listas (próxima semana, sin fecha, ideas…) no cuentan.'));
+    h('span',{class:'mute small'},'El avance sale de tus tareas de lunes a sábado y de los leads que te enviaron: cada lead sin responder cuenta como una tarea pendiente. Las demás listas (próxima semana, sin fecha, ideas…) no cuentan.'));
   if(!admin||!W.team)return mine;
   const team=h('section',{class:'panel','aria-label':'Productividad del equipo'},
     h('div',{class:'row',style:'justify-content:space-between'},h('h3',{},'Productividad del equipo esta semana')),
-    W.team.filter(r=>!isBoss(r)).map(r=>h('div',{class:'wrow'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'},r.name),weekBar(r),h('em',{},r.pct==null?'—':r.pct+'%'),h('span',{class:'small mute',style:'white-space:nowrap'},r.done+'/'+r.total+' tareas'+(r.citas!=null?' · '+r.citas+' citas':'')),h('span',{class:'lvl '+lvlCls(r.pct)},r.level))),
+    W.team.filter(r=>!isBoss(r)).map(wk).sort((a,b)=>(b.pct==null?-1:b.pct)-(a.pct==null?-1:a.pct)).map(r=>h('div',{class:'wrow'},h('span',{style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600'},r.name),weekBar(r),h('em',{},r.pct==null?'—':r.pct+'%'),h('span',{class:'small mute',style:'white-space:nowrap'},r.done+'/'+r.total+' tareas'+(r.wait.length?' · '+leadsTxt(r.wait.length):'')+(r.citas!=null?' · '+r.citas+' citas':'')),h('span',{class:'lvl '+lvlCls(r.pct)},r.level))),
     W.lastTeam&&h('details',{class:'checks'},h('summary',{},'Semana pasada'),h('div',{style:'padding:2px 14px 10px;display:flex;flex-direction:column;gap:4px'},W.lastTeam.rows.filter(r=>!isBoss(r)).map(r=>h('span',{class:'small'},r.name+': '+(r.pct==null?'sin tareas':r.pct+'% · '+r.level+' ('+r.done+' de '+r.total+')'))))));
   return h('div',{class:'row',style:'align-items:stretch'},mine,team);}
 /* pendientes por persona: solo administradores. Sin responder = nadie le ha escrito al lead desde que se lo enviaron, o el último mensaje es del lead */
@@ -421,7 +425,7 @@ function agoTxt(t){if(!t)return '';const m=Math.max(0,Math.round((Date.now()-t)/
 function pendPanel(){
   if(!S.me||S.me.role!=='admin'||!S.week||!S.week.team)return null;
   const open=S.ppOpen||(S.ppOpen=new Set());
-  const rows=S.users.filter(u=>u.email!==S.me.email).map(u=>{const ls=S.leads.filter(l=>l.assigned===u.email).sort((a,b)=>(a.assignedAt||0)-(b.assignedAt||0));return {u,ls,sin:ls.filter(leadWait),w:S.week.team.find(r=>r.email===u.email)};}).sort((a,b)=>b.sin.length-a.sin.length||b.ls.length-a.ls.length||String(a.u.name).localeCompare(String(b.u.name)));
+  const rows=S.users.filter(u=>u.email!==S.me.email).map(u=>{const ls=S.leads.filter(l=>l.assigned===u.email).sort((a,b)=>(a.assignedAt||0)-(b.assignedAt||0));return {u,ls,sin:ls.filter(leadWait),w:S.week.team.filter(r=>r.email===u.email).map(wk)[0]};}).sort((a,b)=>b.sin.length-a.sin.length||b.ls.length-a.ls.length||String(a.u.name).localeCompare(String(b.u.name)));
   return h('section',{class:'panel','aria-label':'Pendientes de cada persona'},h('h3',{},'Pendientes de cada persona'),
     h('span',{class:'mute small'},'Solo lo ven los administradores. Toca a una persona para ver qué le falta.'),
     rows.map(({u,ls,sin,w})=>{const pend=(w&&w.pend)||[];
