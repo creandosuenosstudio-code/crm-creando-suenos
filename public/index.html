@@ -469,10 +469,12 @@ function dayRem(){const d=new Date(),m=d.getHours()*60+d.getMinutes(),k=m>=1050&
   return{...base,kind:'Recuerda que hoy debes hacer',title:c.text,sub:P.length>1?'Y te '+(P.length===2?'queda 1 más':'quedan '+(P.length-1)+' más')+' para hoy.':''};}
 /* quiénes pagan hoy: solo administradores. Sale en Progreso y como aviso una vez al día */
 const cobVal=x=>x.falta?(x.moneda==='USD'?'USD $':'$')+Number(x.falta).toLocaleString('es-CO',{maximumFractionDigits:2}):'';
+/* quien está en una columna de cancelados ("Servicios Cancelados", "Cancelo suscripcion") ya no cuenta para cobrar */
+function cobList(){return ((S.cob||{}).list||[]).filter(x=>{const l=x.lead&&S.leads.find(y=>y.id===x.lead),f=l&&S.funnels.find(y=>y.id===l.funnel),c=f&&(f.columns||[]).find(y=>y.id===l.column);return !(c&&/cancel/i.test(c.name));});}
 async function loadCob(){if(!S.me||S.me.role!=='admin'||Date.now()-(S.cobAt||0)<120000)return;S.cobAt=Date.now();try{const r=await api('/api/cobros',{}),sg=JSON.stringify(r);if(sg!==S.cobSig){S.cobSig=sg;S.cob=r;S.cobDraw=1;tickRem();}}catch(e){}}
-function cobPanel(){if(!S.me||S.me.role!=='admin'||!S.cob||S.cob.hoy!==dLocal(Date.now()))return null;const L=S.cob.list;
+function cobPanel(){if(!S.me||S.me.role!=='admin'||!S.cob||S.cob.hoy!==dLocal(Date.now()))return null;const L=cobList();
   return h('section',{class:'panel',id:'cobPanel',style:'flex:0 0 auto;min-height:0;height:auto','aria-label':'Pagan hoy'},h('h3',{},'💰 Pagan hoy'+(L.length?' · '+L.length:'')),L.length?L.map(x=>h(x.lead?'button':'div',{class:'item',style:'justify-content:space-between;padding:8px 12px;width:100%;flex-wrap:nowrap',onclick:x.lead?()=>goChat(x.lead):null},h('span',{style:'min-width:0;text-align:left;overflow-wrap:anywhere'},x.name,x.abono>0&&h('span',{class:'mute small',style:'display:block'},'Ya abonó una parte')),h('span',{class:'chip warn',style:'flex:0 0 auto'},cobVal(x)||'Le toca hoy'))):h('span',{class:'mute small'},'Hoy no le toca pagar a nadie.'));}
-function cobRem(){if(!S.me||S.me.role!=='admin'||!S.cob||S.cob.hoy!==dLocal(Date.now())||!S.cob.list.length)return null;let v='';try{v=localStorage.getItem('cob_'+S.me.email)||'';}catch(e){}if(v===S.cob.hoy||S.cobSeen===S.cob.hoy)return null;const L=S.cob.list;
+function cobRem(){if(!S.me||S.me.role!=='admin'||!S.cob||S.cob.hoy!==dLocal(Date.now())||!S.ready.leads||!cobList().length)return null;let v='';try{v=localStorage.getItem('cob_'+S.me.email)||'';}catch(e){}if(v===S.cob.hoy||S.cobSeen===S.cob.hoy)return null;const L=cobList();
   return{id:'cob'+S.cob.hoy,cob:1,at:Date.now(),title:L.length===1?L[0].name:L.length+' artistas',sub:L.length===1?cobVal(L[0]):L.slice(0,6).map(x=>x.name).join(', ')+(L.length>6?' y '+(L.length-6)+' más':'')};}
 function tickRem(){
   if(!S.me)return;loadMine();const now=Date.now(),seen=remSeen(),out=[];
