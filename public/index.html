@@ -1099,8 +1099,9 @@ function calMove(box,x,c,H,d0,d1){
     loadCal(true);};
   box.addEventListener('pointerdown',ev=>{if(ev.button||ev.pointerType==='touch'||(ev.target.classList&&ev.target.classList.contains('rz')))return;y0=ev.clientY;x0=ev.clientX;pid=ev.pointerId;on=false;ns=x.s;nd0=d0;box.addEventListener('pointermove',move);box.addEventListener('pointerup',up);box.addEventListener('pointercancel',up);});
   box.addEventListener('dragstart',ev=>ev.preventDefault());}
+const calGrp=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function calEdit(e,c){
-  const st=e.allDay?new Date(e.start+'T09:00').getTime():new Date(e.start).getTime(),en=e.allDay?st+36e5:new Date(e.end).getTime();let armed=false;
+  const st=e.allDay?new Date(e.start+'T09:00').getTime():new Date(e.start).getTime(),en=e.allDay?st+36e5:new Date(e.end).getTime();let busy=false;
   const fields=[{key:'title',label:'Título',required:true,value:e.title==='(Sin título)'?'':e.title},{key:'date',label:'Fecha',type:'date',required:true,value:e.allDay?e.start:dLocal(st)},{key:'from',label:'Hora de inicio',type:'time',value:tLocal(st)},{key:'to',label:'Hora de fin',type:'time',value:tLocal(en)},{key:'allDay',label:'Todo el día (ignora las horas)',type:'check',value:e.allDay},{key:'where',label:'Lugar o enlace (opcional)',value:e.where||''},{key:'color',label:'Color del evento',type:'colors',options:GCOL,value:e.color||''}];
   if(!e.descLong)fields.push({key:'desc',label:'Descripción (opcional)',type:'area',value:e.desc||''});
   const others=(cfg().calendars||[]).filter(x=>x.id!==c.id);if(others.length)fields.push({key:'copy',label:'Copiar en otro calendario',type:'checks',empty:'ninguno',value:[],options:others.map(x=>({value:x.id,label:x.name}))});
@@ -1109,11 +1110,16 @@ function calEdit(e,c){
     async o=>{const body={cal:c.id,id:e.id,title:o.title};if(o.where!==(e.where||'').trim())body.where=o.where;if(!e.descLong&&o.desc!==(e.desc||'').trim())body.desc=o.desc;if(o.color!==(e.color||''))body.color=o.color;
       if(o.allDay){body.allDay=true;body.date=o.date;}else{if(!o.from||!o.to){toast('Pon la hora de inicio y de fin.');return false;}const a=new Date(o.date+'T'+o.from).getTime();let z=new Date(o.date+'T'+o.to).getTime();if(z<=a)z+=864e5;body.start=a;body.end=z;}
       if(e.rec){const sc=await askRec(st);if(!sc)return false;body.scope=sc;}
+      const grp=(o.copy||[]).length&&(!e.rec||body.scope==='one')?(!e.rec&&e.grp)||calGrp():'';if(grp)body.group=grp;
       try{await api('/api/cal/update',body);}catch(x){toast(x.message);return false;}
-      const okN=[],bad=[];for(const x of others){if(!(o.copy||[]).includes(x.id))continue;const nb={cal:x.id,title:o.title,where:o.where,color:o.color,desc:e.descLong?(e.desc||''):o.desc};if(o.allDay){nb.allDay=true;nb.date=o.date;}else{nb.start=body.start;nb.end=body.end;}try{await api('/api/cal/create',nb);okN.push(x.name);}catch(z){bad.push(x.name+': '+z.message);}}
+      const okN=[],bad=[];for(const x of others){if(!(o.copy||[]).includes(x.id))continue;const nb={cal:x.id,title:o.title,where:o.where,color:o.color,desc:e.descLong?(e.desc||''):o.desc};if(grp)nb.group=grp;if(o.allDay){nb.allDay=true;nb.date=o.date;}else{nb.start=body.start;nb.end=body.end;}try{await api('/api/cal/create',nb);okN.push(x.name);}catch(z){bad.push(x.name+': '+z.message);}}
       done('Evento actualizado en el calendario de '+c.name+'.'+(okN.length?' Copiado a '+okN.join(', ')+'.':'')+(bad.length?' No se pudo copiar a '+bad.join('; '):''),o.date);},
-    async()=>{if(e.rec){const sc=await askPick('Eliminar evento que se repite','Se borra del calendario de '+c.name+'.',[{value:'one',label:'Solo este evento',pri:true},{value:'next',label:'Este y los siguientes'},{value:'all',label:'Todos los eventos',sub:'Toda la serie',dan:true}]);if(!sc)return false;let r;try{r=await api('/api/cal/delete',{cal:c.id,id:e.id,scope:sc});}catch(x){toast(x.message);return false;}done(r.scope==='all'?'Se eliminaron todos los eventos de la serie.':r.scope==='next'?'Se eliminó este evento y los siguientes.':'Se eliminó solo este evento.');return;}
-      if(!armed){armed=true;toast('Toca Eliminar otra vez para borrar este evento del calendario de '+c.name+'.');setTimeout(()=>armed=false,6000);return false;}try{await api('/api/cal/delete',{cal:c.id,id:e.id});}catch(x){toast(x.message);return false;}done('Evento eliminado del calendario de '+c.name+'.');});
+    async()=>{if(busy)return false;busy=true;try{let sc='one';
+      if(e.rec){sc=await askPick('Eliminar evento que se repite','Se borra del calendario de '+c.name+(e.grp?' y de los demás calendarios donde lo compartiste.':'.'),[{value:'one',label:'Solo este evento',pri:true},{value:'next',label:'Este y los siguientes'},{value:'all',label:'Todos los eventos',sub:'Toda la serie',dan:true}]);if(!sc)return false;}
+      let r;try{r=await api('/api/cal/delete',{cal:c.id,id:e.id,scope:sc});}catch(x){toast(x.message);return false;}
+      const N=[c.name,...(r.also||[])],de=N.length>1?' de los calendarios de '+N.slice(0,-1).join(', ')+' y '+N[N.length-1]:' del calendario de '+c.name;
+      done((!e.rec?'Evento eliminado':r.scope==='all'?'Se eliminaron todos los eventos de la serie':r.scope==='next'?'Se eliminó este evento y los siguientes':'Se eliminó solo este evento')+de+'.'+((r.bad||[]).length?' No se pudo revisar o borrar en el de '+r.bad.join(', ')+'.':''));
+    }finally{busy=false;}});
 }
 function calNew(at){
   const cals=cfg().calendars||[];if(!cals.length){toast('Primero configura los calendarios.');return;}
@@ -1123,6 +1129,7 @@ function calNew(at){
     {key:'allDay',label:'Todo el día (ignora las horas)',type:'check'},{key:'repeat',label:'Repetir',type:'select',value:'',options:[{value:'',label:'No se repite'},{value:'daily',label:'Todos los días'},{value:'weekdays',label:'De lunes a viernes'},{value:'weekly',label:'Cada semana, el mismo día'},{value:'biweekly',label:'Cada 2 semanas'},{value:'monthly',label:'Cada mes, el mismo día'}]},{key:'until',label:'Repetir hasta (opcional; vacío = sin fecha de fin)',type:'date'},{key:'where',label:'Lugar o enlace (opcional)'},{key:'color',label:'Color del evento',type:'colors',options:GCOL,value:''},{key:'desc',label:'Descripción (opcional)',type:'area',value:S.calFor&&S.calFor.phone?'WhatsApp: '+S.calFor.phone:''}],
     async o=>{const pick=cals.filter(c=>o.cals.includes(c.id));if(!pick.length){toast('Marca al menos un calendario.');return false;}const body={title:o.title,where:o.where,desc:o.desc,color:o.color};if(o.repeat){body.repeat=o.repeat;body.until=o.until||'';try{body.tz=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){}if(o.until&&o.until<o.date){toast('La fecha de fin de la repetición debe ser después del evento.');return false;}}
       if(o.allDay){body.allDay=true;body.date=o.date;}else{if(!o.from||!o.to){toast('Pon la hora de inicio y de fin.');return false;}const a=new Date(o.date+'T'+o.from).getTime();let z=new Date(o.date+'T'+o.to).getTime();if(z<=a)z+=864e5;body.start=a;body.end=z;}
+      if(pick.length>1)body.group=calGrp();
       const okN=[],bad=[];for(const c of pick){try{await api('/api/cal/create',{...body,cal:c.id});okN.push(c.name);}catch(e){bad.push(c.name+': '+e.message);}}
       if(!okN.length){toast(bad[0]);return false;}
       S.calLast=pick[0].id;S.calSel=pick.map(c=>c.id);S.myEvAt=0;toast((o.repeat?'Evento repetitivo creado':'Evento creado')+' en '+(okN.length>1?'los calendarios de ':'el calendario de ')+okN.join(', ')+'.'+(bad.length?' No se pudo en '+bad.join('; '):''));S.calAt=new Date(o.date+'T12:00').getTime();S.calData=null;setTimeout(()=>{if(calOn())viewCalendario();},50);});

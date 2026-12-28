@@ -69,6 +69,8 @@ async function gToken() {
   gTok = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, who: k.client_email }; return gTok.t;
 }
 const calCache = new Map();
+/* un evento creado en varios calendarios lleva el mismo grupo en todos, para poder borrarlos juntos */
+const vtGrp = e => String((((e || {}).extendedProperties || {}).private || {}).vtGrupo || ''), okGrp = g => /^[a-z0-9]{8,40}$/.test(String(g || ''));
 async function calEvents(id, from, to) {
   const key = id + '|' + from + '|' + to, hit = calCache.get(key); if (hit && hit.at > Date.now() - 60000) return hit.ev;
   const t = await gToken(), out = []; let page = '';
@@ -76,7 +78,7 @@ async function calEvents(id, from, to) {
     const r = await fetch(G_API + '/calendars/' + encodeURIComponent(id) + '/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=' + encodeURIComponent(new Date(from).toISOString()) + '&timeMax=' + encodeURIComponent(new Date(to).toISOString()) + (page ? '&pageToken=' + encodeURIComponent(page) : ''), { headers: { authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(15000) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status === 404 ? 'Este calendario todavía no está compartido con Vértice' : r.status === 403 ? 'Google no dio permiso para leer este calendario' : 'Google respondió ' + r.status);
-    for (const e of j.items || []) { if (e.status === 'cancelled') continue; out.push({ id: e.id, title: String(e.summary || '(Sin título)').slice(0, 200), start: (e.start && (e.start.dateTime || e.start.date)) || '', end: (e.end && (e.end.dateTime || e.end.date)) || '', allDay: !!(e.start && e.start.date), where: String(e.location || '').slice(0, 200), desc: String(e.description || '').slice(0, 4000), descLong: String(e.description || '').length > 4000, rec: !!e.recurringEventId, color: /^([1-9]|1[01])$/.test(String(e.colorId || '')) ? String(e.colorId) : '', meet: e.hangoutLink || '', link: e.htmlLink || '' }); }
+    for (const e of j.items || []) { if (e.status === 'cancelled') continue; out.push({ id: e.id, title: String(e.summary || '(Sin título)').slice(0, 200), start: (e.start && (e.start.dateTime || e.start.date)) || '', end: (e.end && (e.end.dateTime || e.end.date)) || '', allDay: !!(e.start && e.start.date), where: String(e.location || '').slice(0, 200), desc: String(e.description || '').slice(0, 4000), descLong: String(e.description || '').length > 4000, rec: !!e.recurringEventId, color: /^([1-9]|1[01])$/.test(String(e.colorId || '')) ? String(e.colorId) : '', meet: e.hangoutLink || '', link: e.htmlLink || '', grp: vtGrp(e) }); }
     page = j.nextPageToken || ''; if (!page) break;
   }
   if (calCache.size > 200) calCache.clear(); calCache.set(key, { at: Date.now(), ev: out }); return out;
@@ -1050,15 +1052,38 @@ http.createServer(async (req, res) => {
           if (/FREQ=DAILY/i.test(rl) || /BY(MONTHDAY|SETPOS|MONTH)=/i.test(rl) || (by && !(/FREQ=WEEKLY/i.test(rl) && W.includes(by)))) return null;
           return by ? list.map(x => x === rl ? x.replace(/BYDAY=[^;]*/i, 'BYDAY=' + W[(((W.indexOf(by) + dd) % 7) + 7) % 7]) : x) : list; };
         const noShift = () => send(res, 400, { error: 'Esta serie se repite en varios días. Para pasarla a otro día, hazlo solo en este evento.' });
-        if (p === '/api/cal/delete' && scope !== 'one') {
-          const ost = inst.originalStartTime || inst.start;
-          if (scope === 'all' || tOf(ost) <= tOf(master.start)) { const r = await gj(murl, 'DELETE'); if (!r.ok && r.st !== 410) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'all' }); }
-          const rec = cutRec(untilOf(ost)); if (!rec.some(x => /^RRULE:/i.test(x))) return send(res, 400, { error: 'No se pudo leer cómo se repite ese evento' });
-          const r = await gj(murl, 'PATCH', { recurrence: rec }); if (!r.ok) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'next' });
+        if (p === '/api/cal/delete') {
+          const evs = cid => G_API + '/calendars/' + encodeURIComponent(cid) + '/events', one = (cid, id) => evs(cid) + '/' + encodeURIComponent(id);
+          const gone = r => r.ok || r.st === 410 || r.st === 404;
+          const del = async (cid, ev, ms, sc) => { /* devuelve { ok, st, scope } */
+            if (sc === 'one' || !ms) return { ...await gj(one(cid, ev.id), 'DELETE'), scope: 'one' };
+            const ost = ev.originalStartTime || ev.start;
+            if (sc === 'all' || tOf(ost) <= tOf(ms.start)) return { ...await gj(one(cid, ms.id), 'DELETE'), scope: 'all' };
+            const rec = (ms.recurrence || []).map(x => /^RRULE:/i.test(x) ? x.replace(/;?(UNTIL|COUNT)=[^;]*/gi, '').replace(/^RRULE:;/i, 'RRULE:') + ';UNTIL=' + untilOf(ost) : x);
+            if (!rec.some(x => /^RRULE:/i.test(x))) return { ok: false, st: 0, scope: 'next' };
+            return { ...await gj(one(cid, ms.id), 'PATCH', { recurrence: rec }), scope: 'next' }; };
+          if (!inst) { const a = await gj(url); if (!a.ok) return fail(a.st); inst = a.j; }
+          /* las copias del mismo evento en los otros calendarios del equipo */
+          const dayOf = x => x ? x.date || new Date(x.dateTime).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }) : '', day = dayOf(inst.originalStartTime || inst.start);
+          const win = day ? 'timeMin=' + encodeURIComponent(new Date(day + 'T00:00:00-05:00').toISOString()) + '&timeMax=' + encodeURIComponent(new Date(Date.parse(day + 'T00:00:00-05:00') + 864e5).toISOString()) : '';
+          const g = vtGrp(scope === 'one' ? inst : master), MARK = /Creado en Vértice por /, old = !g && day && MARK.test(inst.description || ''), hits = [], bad = [], also = [];
+          const list = async u => { const r = await gj(u); if (!r.ok) throw new Error('Google ' + r.st); return (r.j.items || []).filter(x => x.status !== 'cancelled'); };
+          if (g || old) await Promise.all((settings().calendars || []).filter(x => x && x.id && x.id !== c.id).map(async k => { try {
+            const m = new Map();
+            if (g) for (const x of await list(evs(k.id) + '?maxResults=250&privateExtendedProperty=' + encodeURIComponent('vtGrupo=' + g))) {
+              if (x.recurrence) { if (inst.recurringEventId) for (const y of await list(one(k.id, x.id) + '/instances?' + win)) if (dayOf(y.originalStartTime || y.start) === day) m.set(y.id, y); }
+              else if (!inst.recurringEventId || (x.recurringEventId ? dayOf(x.originalStartTime || x.start) === day : scope === 'one')) m.set(x.id, x); }
+            /* eventos de antes, sin grupo: mismo título, mismo día y creados en el mismo minuto desde Vértice */
+            else for (const x of await list(evs(k.id) + '?singleEvents=true&maxResults=250&' + win)) if (!vtGrp(x) && dayOf(x.originalStartTime || x.start) === day && x.summary === inst.summary && !!x.recurringEventId === !!inst.recurringEventId && MARK.test(x.description || '') && Math.abs(Date.parse(x.created) - Date.parse(inst.created)) < 6e4) m.set(x.id, x);
+            for (const x of m.values()) { let ms = null; if (scope !== 'one') { if (!x.recurringEventId) continue; const r = await gj(one(k.id, x.recurringEventId)); if (!r.ok) throw new Error('Google ' + r.st); ms = r.j; } hits.push({ k, x, ms }); }
+          } catch { bad.push(k.name); } }));
+          const r = await del(c.id, inst, master, scope); if (!gone(r)) return r.st ? fail(r.st) : send(res, 400, { error: 'No se pudo leer cómo se repite ese evento' });
+          for (const o of hits) { let ok = false; try { ok = gone(await del(o.k.id, o.x, o.ms, scope)); } catch {} const L = ok ? also : bad; if (!L.includes(o.k.name)) L.push(o.k.name); }
+          calCache.clear(); return send(res, 200, { ok: true, scope: r.scope, also, bad });
         }
-        if (p === '/api/cal/delete') { const r = await fetch(url, { method: 'DELETE', headers: { authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(15000) }); if (!r.ok && r.status !== 410) return fail(r.status); calCache.clear(); return send(res, 200, { ok: true }); }
         const patch = {}; if (b.title !== undefined) { const title = String(b.title || '').trim().slice(0, 200); if (!title) return send(res, 400, { error: 'Escribe el título' }); patch.summary = title; } if (typeof b.where === 'string') patch.location = b.where.slice(0, 200);
         if (typeof b.desc === 'string') patch.description = b.desc.slice(0, 4000);
+        if (okGrp(b.group) && scope === 'one') patch.extendedProperties = { private: { vtGrupo: String(b.group) } };
         if (b.color !== undefined) patch.colorId = /^([1-9]|1[01])$/.test(String(b.color)) ? String(b.color) : null;
         if (b.allDay) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return send(res, 400, { error: 'Elige la fecha' }); const d = new Date(b.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); patch.start = { date: b.date, dateTime: null, timeZone: null }; patch.end = { date: d.toISOString().slice(0, 10), dateTime: null, timeZone: null }; }
         else if (b.start != null) { const a = +b.start, z = +b.end; if (!(a > 0 && z > a && z - a <= 24 * 36e5)) return send(res, 400, { error: 'Revisa la hora de inicio y de fin' }); patch.start = { dateTime: new Date(a).toISOString(), date: null }; patch.end = { dateTime: new Date(z).toISOString(), date: null }; }
@@ -1113,7 +1138,7 @@ http.createServer(async (req, res) => {
         let recurrence;
         if (RR) { const tz = /^[A-Za-z_]+\/[A-Za-z_\/+-]+$/.test(String(b.tz || '')) ? b.tz : 'America/Bogota'; if (!b.allDay) { start.timeZone = tz; end.timeZone = tz; } let u = ''; if (b.until) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.until))) return send(res, 400, { error: 'Revisa la fecha de fin de la repetición' }); u = ';UNTIL=' + String(b.until).replace(/-/g, '') + (b.allDay ? '' : 'T235959Z'); } recurrence = ['RRULE:' + RR + u]; }
         const t = await gToken();
-        const r = await fetch(G_API + '/calendars/' + encodeURIComponent(c.id) + '/events', { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ colorId: /^([1-9]|1[01])$/.test(String(b.color || '')) ? String(b.color) : undefined, summary: title, location: String(b.where || '').slice(0, 200) || undefined, description: (String(b.desc || '').slice(0, 2000) + '\n\nCreado en Vértice por ' + (me.name || me.email)).trim(), start, end, recurrence }), signal: AbortSignal.timeout(15000) });
+        const r = await fetch(G_API + '/calendars/' + encodeURIComponent(c.id) + '/events', { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ colorId: /^([1-9]|1[01])$/.test(String(b.color || '')) ? String(b.color) : undefined, summary: title, location: String(b.where || '').slice(0, 200) || undefined, description: (String(b.desc || '').slice(0, 2000) + '\n\nCreado en Vértice por ' + (me.name || me.email)).trim(), start, end, recurrence, extendedProperties: okGrp(b.group) ? { private: { vtGrupo: String(b.group) } } : undefined }), signal: AbortSignal.timeout(15000) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) return send(res, 400, { error: r.status === 403 ? 'Vértice solo tiene permiso de ver el calendario de ' + c.name + '. Falta darle permiso de hacer cambios.' : r.status === 404 ? 'El calendario de ' + c.name + ' no está compartido con Vértice.' : 'Google respondió ' + r.status });
         calCache.clear(); return send(res, 200, { ok: true, id: j.id || '', link: j.htmlLink || '' });
