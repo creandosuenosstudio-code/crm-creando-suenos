@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     if (d.topes !== undefined) { if (!/^\d{4}-\d\d$/.test(S(d.mes)) || !d.topes || typeof d.topes !== 'object' || Array.isArray(d.topes)) return 'ERROR:formato'; const t = {}; for (const [k, v] of Object.entries(d.topes)) if (okKey(nom(k)) && +v > 0 && isFinite(+v)) t[nom(k)] = Math.round(+v); n.topes[d.mes] = t; }
     if (d.tipos && typeof d.tipos === 'object' && !Array.isArray(d.tipos)) { n.tipos = {}; for (const [k, v] of Object.entries(d.tipos).slice(0, 80)) if (okKey(nom(k)) && (v === 'recibo' || v === 'gasto')) n.tipos[nom(k)] = v; }
     if (d.pago) { const k = nom(d.pago.cat); if (!/^\d{4}-\d\d$/.test(S(d.mes)) || !okKey(k)) return 'ERROR:formato'; n.pagos = { ...old.pagos, [d.mes]: { ...(old.pagos || {})[d.mes], [k]: !!d.pago.v } }; }
-    if (!same(old, n)) { log(who, 'familia:antes', old); put('familia', n); } return 'SAVED:familia'; }); }
+    if (!same(old, n)) { log(who, 'familia:antes', old); put('familia', n); if (d.topes !== undefined) setCfg(config(), who, 'familia a empresa'); } return 'SAVED:familia'; }); }
   /* para quien no es de la familia: "Juanpa y Valen" no existe, ni en movimientos ni en presupuestos ni en categorías */
   const rowsSinFam = () => rows().filter(r => r[4] !== FAM);
   const esObj = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -65,7 +65,9 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   const ajeno = (id, who) => { const r = q('SELECT row,who FROM fin_tx WHERE id=?', S(id))[0]; return !!r && JSON.parse(r.row)[4] === FAM && r.who !== who; };
   function migrarFam() { if (!local() || q("SELECT 1 FROM fin_doc WHERE k='familia'")[0]) return; tx(() => { const c = config(), topes = {}; for (const [m, b] of Object.entries(c.budgets || {})) if (/^\d{4}-\d\d$/.test(m) && b && b._familia) topes[m] = b._familia; put('familia', { topes, cats: null });
     if (Object.keys(topes).length) { setCfg(c, 'sistema', 'familia aparte'); } }); }
-  const setCfg = (c, who, op) => { if (c.budgets) c = { ...c, budgets: sinFam(c.budgets) }; const old = config(), t = x => ({ ...x, timestamp: 0, budgets_timestamp: 0, metas_timestamp: 0 }); if (!same(t(old), t(c))) log(who, op + ':antes', old); put('config', c); };
+  /* "Juanpa y Valen" del presupuesto empresa = total del Presupuesto familia de ese mes (o del último mes anterior que tenga). Los meses anteriores al primero de familia no se tocan */
+  const ligar = b => { const T = familia().topes || {}, ms = Object.keys(T).sort(), o = { ...b }; for (const m of Object.keys(o)) { if (!/^\d{4}-\d\d$/.test(m) || !o[m] || typeof o[m] !== 'object') continue; const k = ms.filter(x => x <= m).pop(); if (!k) continue; const t = Object.values(T[k]).reduce((s, v) => s + (+v || 0), 0); if (t > 0 && o[m][FAM] !== t) o[m] = { ...o[m], [FAM]: t }; } return o; };
+  const setCfg = (c, who, op) => { if (c.budgets) c = { ...c, budgets: ligar(sinFam(c.budgets)) }; const old = config(), t = x => ({ ...x, timestamp: 0, budgets_timestamp: 0, metas_timestamp: 0 }); if (!same(t(old), t(c))) log(who, op + ':antes', old); put('config', c); };
   const filled = x => x && typeof x === 'object' && Object.keys(x).length > 0;
   const OPS = {
     add: (d, w) => addTx(d, w),
@@ -96,6 +98,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function daily() { const d = new Date(Date.now() - 5 * 3600e3), day = d.toISOString().slice(0, 10); if (d.getUTCHours() < 3 || meta('finBak') === day) return; save('fin-' + day, dump()); setMeta('finBak', day);
     const old = fs.readdirSync(BAK).filter(f => /^fin-.*\.gz$/.test(f)).sort(); for (const f of old.slice(0, -90)) fs.unlinkSync(path.join(BAK, f)); run("DELETE FROM fin_log WHERE op LIKE '%:antes' AND at<?", Date.now() - 60 * 864e5); }
   migrarFam();
+  if (local() && config().budgets) tx(() => setCfg(config(), 'sistema', 'familia a empresa'));
   const tick = () => { if (local()) daily(); };
   if (!process.env.FIN_NOTICK) setInterval(() => { try { tick(); } catch (e) { console.error('Copia de finanzas:', e.message); } }, 60e3).unref();
   if (!meta('finKey')) setMeta('finKey', crypto.randomBytes(24).toString('hex'));
