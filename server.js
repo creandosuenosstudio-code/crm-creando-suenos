@@ -617,6 +617,47 @@ function reservaMatch(leadId, text) {
   const m = RES_RE.exec(String(text || '')); if (!m) return; const k = rNorm(m[1]), L = reservas(), c = L.filter(x => !x.lead && rNorm(x.n) === k).sort((a, b) => b.at - a.at)[0]; if (!c) return;
   const d = getDoc('leads', leadId); if (!d) return; if (!d.email) { d.email = c.e; setDoc('leads', leadId, d); } c.lead = leadId; setMeta('reservas', JSON.stringify(L));
 }
+/* avisos al equipo por WhatsApp: salen del número de la empresa; cada persona tiene su celular y los tipos prendidos (todos apagados al empezar) */
+const AV_K = ['ses', 'rec', 'dia', 'fin', 'meta'], AV_GAP = +process.env.AV_GAP || 0, AV_DAYS = ['', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const avGet = k => { try { return JSON.parse(meta(k) || '{}') || {}; } catch { return {}; } };
+const avPhone = p => { p = digits(p); return p.length === 10 && p[0] === '3' ? '57' + p : p; };
+const avClean = t => String(t || '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+const avHour = t => { const d = new Date(t + BOG), H = d.getUTCHours(); return (H % 12 || 12) + ':' + String(d.getUTCMinutes()).padStart(2, '0') + (H < 12 ? ' a. m.' : ' p. m.'); };
+const avHi = n => { n = avClean(String(n || '').split(/\s+/)[0]); return ['Hola', '¡Hola', 'Saludos'][Math.floor(Math.random() * 3)] + (n ? ' ' + n : ''); };
+const avMsg = (n, t) => { const x = avHi(n); return x + (x[0] === '¡' ? '! ' : ', ') + (x[0] === '¡' ? t[0].toUpperCase() + t.slice(1) : t); };
+async function avSend(email, phone, text) {
+  const r = await sendText(phone, text), hit = all('leads').find(l => !l.data.gid && samePhone(l.data.phone, phone));
+  if (hit) { const cur = getDoc('leads', hit.id); if (cur) { const u = cur.unread, um = cur.um; addLog(hit.id, cur, { from: 'me', text, at: Date.now(), auto: true, by: 'Vértice', wid: (r && r.key && r.key.id) || '', st: 1 }); cur.unread = u; cur.um = um; setDoc('leads', hit.id, cur); } }
+}
+/* qué le toca a una persona en este momento: [clave única, texto] */
+async function avDue(u, c, now) {
+  const out = [], on = c.on || {}, d = new Date(now + BOG), day = d.toISOString().slice(0, 10), dow = d.getUTCDay(), t0 = Date.parse(day + 'T00:00:00Z') - BOG, at = (H, M) => { const t = t0 + (H * 60 + M) * 60e3; return now >= t && now < t + 20 * 60e3; };
+  if (on.ses && calKey()) { const cid = calOf(u); if (cid) { try { for (const e of await calEvents(cid, t0, t0 + 2 * 864e5)) { if (e.allDay) continue; const s = Date.parse(e.start), m = Math.round((s - now) / 60e3); if (s <= now || s - now > 5.5 * 60e3) continue; out.push(['s' + e.id + '|' + e.start, avMsg(u.name, 'recuerda que en ' + (m <= 1 ? '1 minuto' : m + ' minutos') + ' tienes: *' + avClean(e.title) + '* (' + avHour(s) + ').' + (/^https:\/\//.test(e.meet) ? '\nEntra aquí: ' + e.meet : ''))]); } } catch {} } }
+  const b = all('boards').find(x => x.data.owner === u.email), lists = (b && b.data.lists) || [];
+  if (on.rec) for (const li of lists) for (const k of li.cards || []) { if (!k.due || k.done) continue; const t = Date.parse(String(k.due).slice(0, 16) + ':00Z') - BOG; if (!(now >= t && now < t + 10 * 60e3)) continue; out.push(['r' + k.id + '|' + k.due, avMsg(u.name, k.kind === 'rem' ? 'recuerda: *' + avClean(k.text) + '*.' : 'recuerda tu tarea: *' + avClean(k.text) + '*. Es para hoy a las ' + avHour(t) + '.')]); }
+  const nm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(), hoy = dow ? lists.filter(l => new RegExp('^' + AV_DAYS[dow] + '(?![a-z])').test(nm(l.name))).flatMap(l => l.cards || []).filter(k => !k.done) : [];
+  if (on.dia) { const P = hoy.filter(k => !k.due), S = avGet('avTask'), seen = S[u.email] && S[u.email].day === day ? S[u.email].ids : [], nx = P.find(k => !seen.includes(k.id));
+    for (const [n, H, M] of [[1, 10, 0], [2, 14, 30]]) if (at(H, M) && nx) out.push(['d' + n + u.email + day, avMsg(u.name, 'recuerda que hoy debes hacer esta tarea: *' + avClean(nx.text) + '*.' + (P.length > 1 ? ' Te ' + (P.length === 2 ? 'queda 1 más' : 'quedan ' + (P.length - 1) + ' más') + ' para hoy en Vértice.' : '')), () => { const Z = avGet('avTask'); Z[u.email] = { day, ids: [...seen, nx.id] }; setMeta('avTask', JSON.stringify(Z)); }]); }
+  if (on.fin && at(17, 30) && hoy.length) out.push(['f' + u.email + day, avMsg(u.name, 'recuerda dejar marcadas tus tareas del día en Vértice. Te ' + (hoy.length === 1 ? 'falta 1' : 'faltan ' + hoy.length) + ' por marcar.\n' + PUB + '/#tareas')]);
+  if (on.meta && day >= '2027-01-01' && (at(8, 0) || at(19, 0)) && all('metas').some(x => x.data.owner === u.email && !x.data.once)) { /* nunca lleva el texto de las metas: son privadas */
+    const first = day.slice(5) < '01-04', end = day.slice(5) === '12-31' && dow >= 4;
+    if (dow === 1 && at(8, 0)) out.push(['m1' + u.email + day, avMsg(u.name, 'arranca una nueva semana. Dale una mirada a tus metas en Vértice.\n' + PUB + '/#metas')]);
+    if (at(19, 0) && ((dow === 0 && !first) || end)) out.push(['m0' + u.email + day, avMsg(u.name, 'se cierra la semana. ¿Cumpliste tus metas? Respóndelas en Vértice.\n' + PUB + '/#metas')]); }
+  return out;
+}
+let avBusy = false;
+async function avWorker() {
+  if (avBusy) return; const C = avGet('avisos'); if (!Object.values(C).some(c => c && c.phone && AV_K.some(k => (c.on || {})[k])) || !settings().instance) return; avBusy = true;
+  try { for (const u of q('SELECT email,name,role,cal FROM users')) { const c = C[u.email]; if (!c || !c.phone) continue;
+    for (const [key, text, after] of await avDue(u, c, Date.now())) {
+      const S = avGet('avSent'), n = S[key] ? S[key].n : 0; if (S[key] && (S[key].ok || n >= 2)) continue;
+      const mark = ok => { const Z = avGet('avSent'), lim = Date.now() - 4 * 864e5; for (const k in Z) if (Z[k].at < lim) delete Z[k]; Z[key] = { at: Date.now(), n: n + 1, ok }; setMeta('avSent', JSON.stringify(Z)); };
+      mark(true); let err = ''; try { await avSend(u.email, c.phone, text); after && after(); } catch (e) { err = String(e.message || e).slice(0, 160); if (e.name !== 'TimeoutError') mark(false); }
+      const Z = avGet('avLast'); Z[u.email] = { at: Date.now(), err }; setMeta('avLast', JSON.stringify(Z));
+      await new Promise(r => setTimeout(r, AV_GAP || 6000 + Math.random() * 9000)); } } } catch (e) { console.error('avisos', e.message); }
+  avBusy = false;
+}
+setInterval(avWorker, AV_GAP ? 1000 : 20000);
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
@@ -902,6 +943,15 @@ http.createServer(async (req, res) => {
         const arr = Array.isArray(r) ? r : (r && r.groups) || [];
         return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
       }
+      if (p === '/api/avisos') { if (!admin) return send(res, 403, { error: 'Solo el administrador' });
+        const em = String(b.email || '').trim().toLowerCase(), C = avGet('avisos'), usr = em && q('SELECT email,name FROM users WHERE email=?', em)[0];
+        if (b.op === 'get') return send(res, 200, { list: C, last: avGet('avLast') }); if (!usr) return send(res, 404, { error: 'Esa persona ya no existe' });
+        if (b.op === 'set') { const ph = avPhone(b.phone), on = {}; for (const k of AV_K) on[k] = !!(b.on && b.on[k] === true);
+          if (ph && (ph.length < 11 || ph.length > 15)) return send(res, 400, { error: 'Revisa el celular. Escríbelo con el código del país, por ejemplo 57 300 123 4567' }); if (!ph && AV_K.some(k => on[k])) return send(res, 400, { error: 'Escribe el celular para prender los avisos' });
+          if (ph) { let I = []; try { I = await instances(); } catch {} if (I.some(i => i.name === settings().instance && samePhone(i.number, ph))) return send(res, 400, { error: 'Ese es el número de la empresa. Pon el celular personal.' }); }
+          const Z = avGet('avisos'); Z[em] = { phone: ph, on }; setMeta('avisos', JSON.stringify(Z)); return send(res, 200, { ok: true, list: Z }); }
+        if (b.op === 'test') { const c = C[em]; if (!c || !c.phone) return send(res, 400, { error: 'Primero guarda el celular' }); try { await avSend(em, c.phone, avMsg(usr.name, 'esta es una prueba de los avisos de Vértice. Si te llegó, ya quedó listo.')); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: 'No salió: ' + e.message }); } }
+        return send(res, 400, { error: 'Acción inválida' }); }
       if (p === '/api/metas') { /* privadas: cada quien ve y maneja solo las suyas, ni los administradores ven las de otros */
         const bad = (m, c) => send(res, c || 400, { error: m }), txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n), day = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';
         if (b.op === 'list') return send(res, 200, { list: all('metas').filter(x => x.data.owner === me.email).map(x => ({ id: x.id, ...x.data })).sort((x, y) => (x.at || 0) - (y.at || 0)) });
