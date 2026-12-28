@@ -122,8 +122,8 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function pautaGuardar(c, gasto) { tx(() => { const s = skool(), antes = {}; let n = 0; for (const [m, v] of Object.entries(gasto)) if (s.inversiones[m] !== v) { if (!(c.meses || {})[m]) antes[m] = s.inversiones[m] || 0; s.inversiones[m] = v; n++; }
     if (Object.keys(antes).length) log('Meta', 'pauta:valor a mano', antes); if (n) put('skool', s);
     setPauta({ ...c, meses: { ...c.meses, ...Object.fromEntries(Object.keys(gasto).map(m => [m, 1])) }, at: Date.now(), err: '' }); }); }
-  let pautaBusy = false;
-  async function pautaSync() { const c = pautaCfg(); if (!c || pautaBusy || !local()) return; pautaBusy = true;
+  let pautaBusy = false, pautaTry = 0;
+  async function pautaSync() { const c = pautaCfg(); if (!c || pautaBusy || !local()) return; pautaBusy = true; pautaTry = Date.now();
     try { const g = await pautaLeer(c), a = pautaCfg(); if (a && a.token === c.token && a.id === c.id) pautaGuardar(a, g); }
     catch (e) { const a = pautaCfg(); if (a && a.token === c.token) setPauta({ ...a, err: S(e.message) }); } finally { pautaBusy = false; } }
   async function pautaConectar(d) {
@@ -134,8 +134,10 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     const hoy = hoyBog(), mes = hoy.slice(0, 7), viejo = pautaCfg(), id = S(f[0].account_id), igual = viejo && viejo.id === id;
     const c = { token, id, nombre: S(f[0].name).slice(0, 80), desde: igual ? viejo.desde : +hoy.slice(8) <= 10 ? mesMas(mes, -1) : mes, meses: igual ? viejo.meses : {} };
     pautaGuardar(c, await pautaLeer(c)); return pautaInfo(); }
+  /* al abrir Reportes se pide el gasto del momento; como mucho una consulta cada 2 minutos y sin demorar la pantalla más de 4 segundos */
+  const pautaFresca = async () => { if (pautaCfg() && Date.now() - pautaTry > 120e3) await Promise.race([pautaSync(), new Promise(k => setTimeout(k, 4000))]); };
   const pautaQuitar = () => { run("DELETE FROM meta WHERE k='pauta'"); return pautaInfo(); };
-  if (!process.env.FIN_NOTICK) { setTimeout(() => pautaSync(), 20e3).unref(); setInterval(() => pautaSync(), 30 * 60e3).unref(); }
+  if (!process.env.FIN_NOTICK) { setTimeout(() => pautaSync(), 20e3).unref(); setInterval(() => pautaSync(), 10 * 60e3).unref(); }
   const LAST = { saveArtistas: 1, saveBudgets: 1, saveConfig: 1 };
   function post(d, who) {
     const f = d && Object.hasOwn(OPS, d.action) && OPS[d.action]; if (!f) return 'ERROR:acción';
@@ -161,5 +163,5 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function catsBot() { const c = config(), f = familia(), L = a => [...new Set((Array.isArray(a) ? a : []).map(nom).filter(Boolean))].join(', '), mes = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7), b = c.budgets || {};
     const m = Object.keys(b).filter(k => /^\d{4}-\d\d$/.test(k) && k <= mes && b[k] && filled(b[k]._programas)).sort().pop(), t = Object.keys(f.topes || {}).filter(k => k <= mes).sort().pop();
     return { familia: L([...(f.cats || []), ...Object.keys((t && f.topes[t]) || {})]), empresa: L((c.expenseCats || []).filter(x => x !== FAM)), programas: L(m ? Object.keys(b[m]._programas) : []), ingresos: L(c.incomeCats) }; }
-  return { pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  return { pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };
