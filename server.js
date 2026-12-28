@@ -98,7 +98,7 @@ try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT', 'main TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
-const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email', 'ventas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
+const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email', 'ventas', 'terceros'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
 const METAS = ['espirituales', 'personales', 'profesionales', 'economicas', 'familiares'];
@@ -1019,6 +1019,28 @@ http.createServer(async (req, res) => {
           else { const t = txt(b.t, 300); if (!t) return bad('Escribe el paso'); if (s) { s.t = t; s.due = day(b.due); } else { if (m.steps.length >= 60) return bad('Un plan puede tener máximo 60 pasos'); m.steps.push({ id: newId(), t, due: day(b.due), done: false }); } }
         } else return bad('Acción inválida');
         setQuiet('metas', id, m); return send(res, 200, { ok: true, meta: { id, ...m } });
+      }
+      if (p === '/api/terceros') { /* pagos a terceros: una ficha por persona (guitarrista, bajista...) con sus canciones */
+        if (!me.perms.includes('terceros')) return send(res, 403, { error: 'No tienes acceso a Pagos a terceros' });
+        const bad = (m, c) => send(res, c || 400, { error: m }), txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n), day = v => /^20\d\d-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '', num = v => Math.min(1e9, Math.max(0, Math.round(Number(v) || 0)));
+        if (b.op === 'list') return send(res, 200, { list: all('terceros').map(x => ({ id: x.id, ...x.data })).sort((x, y) => (x.at || 0) - (y.at || 0)) });
+        let id = String(b.id || ''), t = id ? getDoc('terceros', id) : null;
+        if (id && !t) return bad('Esa persona ya no existe', 404);
+        if (b.op === 'save') {
+          const name = txt(b.name, 80), rol = txt(b.rol, 60); if (!name) return bad('Escribe el nombre'); if (!rol) return bad('Escribe qué hace');
+          if (!t) { id = newId(); t = { items: [], at: Date.now(), by: me.email }; }
+          Object.assign(t, { name, rol, val: num(b.val) });
+        } else if (!t) return bad('Esa persona ya no existe', 404);
+        else if (b.op === 'delete') { run('DELETE FROM docs WHERE coll=? AND id=?', 'terceros', id); return send(res, 200, { ok: true }); }
+        else if (b.op === 'add') { if (t.items.length >= 1000) return bad('Esta persona ya tiene demasiadas canciones'); t.items.push({ id: newId(), song: '', artist: '', val: t.val || 0, sent: '', back: '', paid: '', note: '', at: Date.now() }); }
+        else if (b.op === 'item') { const x = t.items.find(y => y.id === b.item); if (!x) return bad('Esa canción ya no existe', 404); const c = b.set || {};
+          for (const k of ['song', 'artist']) if (c[k] !== undefined) x[k] = txt(c[k], 160);
+          if (c.note !== undefined) x.note = txt(c.note, 1000); if (c.val !== undefined) x.val = num(c.val);
+          for (const k of ['sent', 'back', 'paid']) if (c[k] !== undefined) x[k] = day(c[k]); }
+        else if (b.op === 'remove') t.items = t.items.filter(y => y.id !== b.item);
+        else if (b.op === 'pay') { const d = day(b.day), ids = Array.isArray(b.items) ? b.items : []; if (!d) return bad('Falta la fecha'); for (const x of t.items) if (ids.includes(x.id) && x.back && !x.paid) x.paid = d; }
+        else return bad('Acción inválida');
+        setQuiet('terceros', id, t); return send(res, 200, { ok: true, person: { id, ...t } });
       }
       if (p === '/api/task/file') {
         if (!admin && !me.perms.includes('tareas')) return send(res, 403, { error: 'No tienes acceso a Tareas' });
