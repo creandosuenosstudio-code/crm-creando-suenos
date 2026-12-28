@@ -902,15 +902,15 @@ http.createServer(async (req, res) => {
         const arr = Array.isArray(r) ? r : (r && r.groups) || [];
         return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
       }
-      if (p === '/api/metas') { /* cada quien maneja sus metas; los demás (administradores incluidos) solo leen las que el dueño comparte */
+      if (p === '/api/metas') { /* privadas: cada quien ve y maneja solo las suyas, ni los administradores ven las de otros */
         const bad = (m, c) => send(res, c || 400, { error: m }), txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n), day = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';
-        if (b.op === 'list') return send(res, 200, { list: all('metas').filter(x => x.data.owner === me.email || x.data.shared === true).map(x => ({ id: x.id, ...x.data })).sort((x, y) => (x.at || 0) - (y.at || 0)) });
+        if (b.op === 'list') return send(res, 200, { list: all('metas').filter(x => x.data.owner === me.email).map(x => ({ id: x.id, ...x.data })).sort((x, y) => (x.at || 0) - (y.at || 0)) });
         let id = String(b.id || ''), m = id ? getDoc('metas', id) : null;
         if (id && (!m || m.owner !== me.email)) return bad('Esa meta ya no existe', 404);
         if (b.op === 'save') {
-          const title = txt(b.title, 200); if (!title) return bad('Escribe la meta'); if (!METAS.includes(b.cat)) return bad('Categoría inválida');
+          const title = txt(b.title, 600); if (!title) return bad('Escribe la meta'); if (!METAS.includes(b.cat)) return bad('Categoría inválida');
           if (!m) { if (all('metas').filter(x => x.data.owner === me.email).length >= 300) return bad('Llegaste al máximo de metas. Elimina alguna primero.'); id = newId(); m = { owner: me.email, steps: [], at: Date.now() }; }
-          Object.assign(m, { title, cat: b.cat, why: txt(b.why, 2000), due: day(b.due), shared: b.shared === true });
+          Object.assign(m, { title, cat: b.cat, why: txt(b.why, 2000), due: day(b.due) });
         } else if (!m) return bad('Esa meta ya no existe', 404);
         else if (b.op === 'delete') { run('DELETE FROM docs WHERE coll=? AND id=?', 'metas', id); return send(res, 200, { ok: true }); }
         else if (b.op === 'done') { m.done = b.done === true; m.doneAt = m.done ? Date.now() : 0; }
