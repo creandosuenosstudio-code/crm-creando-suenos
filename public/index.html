@@ -710,7 +710,7 @@ function viewCopiloto(){
   if(document.getElementById('cpBody')){if(CP.tab==='plan'&&!CP.typing){const l=CP.sel&&S.leads.find(x=>x.id===CP.sel);if(CP.sub==='ficha'&&CP.rows&&l&&document.getElementById('cfBody')){const bx=document.getElementById('cpList');bx&&bx.replaceChildren(...CP.rows());cfDocs(l);}else cpDraw();}else if(CP.tab==='retencion')rtLoad();return;}
   const tabs=[['plan','Artistas'],['retencion','Retención'],['preguntas','Preguntas'],['cerebro','Cerebro']];
   main.replaceChildren(h('h1',{style:'font-size:26px'},'Copiloto Ruta 500'),
-    h('div',{class:'row tabs',role:'tablist',id:'cpTabs'},tabs.map(t=>h('button',{'data-t':t[0],'aria-pressed':String(CP.tab===t[0]),onclick:()=>{CP.tab=t[0];document.querySelectorAll('#cpTabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===CP.tab)));cpDraw();}},t[1],t[0]==='retencion'&&h('span',{id:'rtBadge',class:'chip red',hidden:true,style:'margin-left:6px'})))),
+    h('div',{class:'row tabs',role:'tablist',id:'cpTabs'},tabs.map(t=>h('button',{'data-t':t[0],'aria-pressed':String(CP.tab===t[0]),onclick:()=>{CP.tab=t[0];document.querySelectorAll('#cpTabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===CP.tab)));cpDraw();}},t[1],t[0]==='retencion'&&h('span',{id:'rtBadge',class:'chip red',style:'margin-left:6px;display:none'})))),
     h('div',{id:'cpBody',style:'display:flex;flex-direction:column;gap:14px'}));
   cpDraw();cpLoad();rtLoad();}
 function cpDraw(){const b=document.getElementById('cpBody');if(!b)return;
@@ -740,7 +740,7 @@ const rtSt=(t,bad)=>{const e=document.getElementById('rtSt');if(e){e.textContent
 async function rtLoad(force){if(RT.loading||(!force&&(Date.now()-RT.at<30000||RT.pend.size||RT.busy||rtTyping())))return;RT.loading=true;
   try{const r=await api('/api/cop/ret',{op:'list'});if(force||!(RT.pend.size||RT.busy||rtTyping())){RT.cases=r.casos;RT.cat=r.cat;}RT.err='';RT.at=Date.now();}catch(e){RT.err=(e&&e.message)||'No se pudieron abrir los casos. Revisa la conexión.';}
   RT.loading=false;rtBadge();if(S.view==='copiloto'&&CP.tab==='retencion'&&CP.data&&(force||!rtTyping()))rtDraw();}
-function rtBadge(){const e=document.getElementById('rtBadge');if(!e)return;const n=(RT.cases||[]).filter(c=>rtAl(c)||rtVen(c)).length;e.hidden=!n;e.textContent=String(n);e.title='Casos por revisar';}
+function rtBadge(){const e=document.getElementById('rtBadge');if(!e)return;const n=(RT.cases||[]).filter(c=>rtAl(c)||rtVen(c)).length;e.style.display=n?'':'none';e.textContent=String(n);e.title='Casos por revisar';}
 /* guardado automático */
 function rtPut(c,now){RT.pend.add(c.id);rtSt('Guardando…');clearTimeout(RT.t);RT.t=setTimeout(rtFlush,now?0:900);}
 async function rtFlush(){clearTimeout(RT.t);if(RT.busy)return RT.busy;if(!RT.pend.size)return;
