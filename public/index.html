@@ -881,9 +881,10 @@ function viewFinanzas(){
   const fr=h('iframe',{id:'finFrame','data-sig':sig,title:'Finanzas',src:'/api/fin/app',style:'display:block;width:100%;height:calc(100vh - 92px);min-height:520px;border:0;background:transparent;color-scheme:dark'});
   main.replaceChildren(h('h1',{style:'font-size:26px'},'Finanzas'),fr);}
 const FINP=[['dashboard','Dashboard'],['registro','Registrar Transacción'],['movimientos','Movimientos'],['presupuesto','Presupuesto empresa'],['clientes','Artistas'],['reportes','Reportes']];
-/* evento que se repite: pregunta si el cambio es solo para ese día o para toda la serie; null = cancelar */
-async function calScope(e,t){if(!e.rec)return 'one';S.calDrag=true;try{return await askPick('Este evento se repite','¿A cuáles les aplico el cambio?',[{value:'one',label:'Solo este evento',sub:new Date(t).toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'}),pri:true},{value:'all',label:'Todos los eventos',sub:'Todas las veces que se repite'}]);}finally{S.calDrag=false;}}
-const calScTx=(e,sc)=>e.rec?(sc==='all'?' · en todos los eventos de la serie':' · solo este evento'):'';
+/* evento que se repite: pregunta como Google Calendar a cuáles aplicar el cambio; null = cancelar */
+const askRec=t=>askPick('Editar evento periódico','¿A cuáles les aplico el cambio?',[{value:'one',label:'Este evento',sub:'Solo el '+new Date(t).toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'}).replace(',',''),pri:true},{value:'next',label:'Este evento y los siguientes',sub:'Los anteriores quedan igual'},{value:'all',label:'Todos los eventos',sub:'Toda la serie, también los que ya pasaron'}]);
+async function calScope(e,t){if(!e.rec)return 'one';S.calDrag=true;try{return await askRec(t);}finally{S.calDrag=false;}}
+const calScTx=(e,sc)=>e.rec?(sc==='all'?' · en todos los eventos':sc==='next'?' · en este y los siguientes':' · solo este evento'):'';
 function calGrip(x,c,H,d1){
   const g=h('span',{class:'rz',title:'Arrastra para alargar o acortar','aria-hidden':'true'});let y0=0,h0=0,dur=0,box=null,lab=null;const q=15*6e4;
   const move=ev=>{const px=Math.max(H/4,h0+ev.clientY-y0);dur=Math.max(q,Math.round(px/H*36e5/q)*q);dur=Math.min(dur,d1-x.s);box.style.height=Math.max(18,dur/36e5*H-2)+'px';if(lab)lab.textContent=hm(x.s)+' a '+hm(x.s+dur);};
@@ -921,7 +922,7 @@ function calEdit(e,c){
   openForm('Editar evento · '+c.name+(e.rec?' (se repite)':''),fields,
     async o=>{const body={cal:c.id,id:e.id,title:o.title};if(o.where!==(e.where||'').trim())body.where=o.where;if(!e.descLong&&o.desc!==(e.desc||'').trim())body.desc=o.desc;if(o.color!==(e.color||''))body.color=o.color;
       if(o.allDay){body.allDay=true;body.date=o.date;}else{if(!o.from||!o.to){toast('Pon la hora de inicio y de fin.');return false;}const a=new Date(o.date+'T'+o.from).getTime();let z=new Date(o.date+'T'+o.to).getTime();if(z<=a)z+=864e5;body.start=a;body.end=z;}
-      if(e.rec){const sc=await askPick('Editar evento que se repite','¿A cuáles les aplico el cambio?',[{value:'one',label:'Solo este evento',pri:true},{value:'all',label:'Todos los eventos',sub:'Toda la serie'}]);if(!sc)return false;body.scope=sc;}
+      if(e.rec){const sc=await askRec(st);if(!sc)return false;body.scope=sc;}
       try{await api('/api/cal/update',body);}catch(x){toast(x.message);return false;}
       const okN=[],bad=[];for(const x of others){if(!(o.copy||[]).includes(x.id))continue;const nb={cal:x.id,title:o.title,where:o.where,color:o.color,desc:e.descLong?(e.desc||''):o.desc};if(o.allDay){nb.allDay=true;nb.date=o.date;}else{nb.start=body.start;nb.end=body.end;}try{await api('/api/cal/create',nb);okN.push(x.name);}catch(z){bad.push(x.name+': '+z.message);}}
       done('Evento actualizado en el calendario de '+c.name+'.'+(okN.length?' Copiado a '+okN.join(', ')+'.':'')+(bad.length?' No se pudo copiar a '+bad.join('; '):''),o.date);},

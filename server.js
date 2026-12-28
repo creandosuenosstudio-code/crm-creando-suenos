@@ -1009,11 +1009,18 @@ http.createServer(async (req, res) => {
         let scope = ['all', 'next'].includes(b.scope) ? b.scope : 'one', inst = null, master = null, murl = '';
         if (scope !== 'one') { const a = await gj(url); if (!a.ok) return fail(a.st); inst = a.j; if (!inst.recurringEventId) scope = 'one'; else { murl = G_API + '/calendars/' + encodeURIComponent(c.id) + '/events/' + encodeURIComponent(inst.recurringEventId); const m = await gj(murl); if (!m.ok) return fail(m.st); master = m.j; } }
         const tOf = x => x ? (x.dateTime ? new Date(x.dateTime).getTime() : new Date(x.date + 'T00:00:00Z').getTime()) : 0;
+        const untilOf = ost => ost.date ? new Date(tOf(ost) - 864e5).toISOString().slice(0, 10).replace(/-/g, '') : new Date(tOf(ost) - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+        const cutRec = until => (master.recurrence || []).map(x => /^RRULE:/i.test(x) ? x.replace(/;?(UNTIL|COUNT)=[^;]*/gi, '').replace(/^RRULE:;/i, 'RRULE:') + ';UNTIL=' + until : x);
+        const dayN = (ms, tz) => Math.round(Date.parse(new Date(ms).toLocaleDateString('en-CA', { timeZone: tz }) + 'T00:00:00Z') / 864e5);
+        /* si cambia de día, la regla de repetición también se corre (ej. de miércoles a jueves); null = no se puede */
+        const shiftRec = (list, dd) => { if (!dd) return list; const rl = list.find(x => /^RRULE:/i.test(x)) || '', by = ((/;?BYDAY=([^;]*)/i.exec(rl) || [])[1] || '').toUpperCase(), W = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+          if (/FREQ=DAILY/i.test(rl) || /BY(MONTHDAY|SETPOS|MONTH)=/i.test(rl) || (by && !(/FREQ=WEEKLY/i.test(rl) && W.includes(by)))) return null;
+          return by ? list.map(x => x === rl ? x.replace(/BYDAY=[^;]*/i, 'BYDAY=' + W[(((W.indexOf(by) + dd) % 7) + 7) % 7]) : x) : list; };
+        const noShift = () => send(res, 400, { error: 'Esta serie se repite en varios días. Para pasarla a otro día, hazlo solo en este evento.' });
         if (p === '/api/cal/delete' && scope !== 'one') {
           const ost = inst.originalStartTime || inst.start;
           if (scope === 'all' || tOf(ost) <= tOf(master.start)) { const r = await gj(murl, 'DELETE'); if (!r.ok && r.st !== 410) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'all' }); }
-          const until = ost.date ? new Date(tOf(ost) - 864e5).toISOString().slice(0, 10).replace(/-/g, '') : new Date(tOf(ost) - 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-          const rec = (master.recurrence || []).map(x => /^RRULE:/i.test(x) ? x.replace(/;?(UNTIL|COUNT)=[^;]*/gi, '').replace(/^RRULE:;/i, 'RRULE:') + ';UNTIL=' + until : x); if (!rec.some(x => /^RRULE:/i.test(x))) return send(res, 400, { error: 'No se pudo leer cómo se repite ese evento' });
+          const rec = cutRec(untilOf(ost)); if (!rec.some(x => /^RRULE:/i.test(x))) return send(res, 400, { error: 'No se pudo leer cómo se repite ese evento' });
           const r = await gj(murl, 'PATCH', { recurrence: rec }); if (!r.ok) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'next' });
         }
         if (p === '/api/cal/delete') { const r = await fetch(url, { method: 'DELETE', headers: { authorization: 'Bearer ' + t }, signal: AbortSignal.timeout(15000) }); if (!r.ok && r.status !== 410) return fail(r.status); calCache.clear(); return send(res, 200, { ok: true }); }
@@ -1022,16 +1029,37 @@ http.createServer(async (req, res) => {
         if (b.color !== undefined) patch.colorId = /^([1-9]|1[01])$/.test(String(b.color)) ? String(b.color) : null;
         if (b.allDay) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return send(res, 400, { error: 'Elige la fecha' }); const d = new Date(b.date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); patch.start = { date: b.date, dateTime: null, timeZone: null }; patch.end = { date: d.toISOString().slice(0, 10), dateTime: null, timeZone: null }; }
         else if (b.start != null) { const a = +b.start, z = +b.end; if (!(a > 0 && z > a && z - a <= 24 * 36e5)) return send(res, 400, { error: 'Revisa la hora de inicio y de fin' }); patch.start = { dateTime: new Date(a).toISOString(), date: null }; patch.end = { dateTime: new Date(z).toISOString(), date: null }; }
+        /* este y los siguientes: la serie vieja termina antes de este día y empieza una nueva con el cambio */
+        if (scope === 'next') { const ost = inst.originalStartTime || inst.start;
+          if (tOf(ost) <= tOf(master.start)) scope = 'all';
+          else {
+            if (!!b.allDay !== !!ost.date && (b.allDay || b.start != null)) return send(res, 400, { error: 'Para cambiar entre "todo el día" y con hora, hazlo solo en este evento.' });
+            const tz = master.start.timeZone || 'America/Bogota', nb = {};
+            for (const k of ['summary', 'description', 'location', 'colorId', 'attendees', 'reminders', 'transparency', 'visibility', 'conferenceData', 'extendedProperties', 'guestsCanInviteOthers', 'guestsCanModify', 'guestsCanSeeOtherGuests']) if (master[k] !== undefined) nb[k] = master[k];
+            for (const k of ['summary', 'location', 'description', 'colorId']) if (patch[k] !== undefined) { if (patch[k] === null) delete nb[k]; else nb[k] = patch[k]; }
+            const len = tOf(master.end) - tOf(master.start), ns = ost.date ? tOf(b.allDay ? { date: b.date } : ost) : b.start != null ? +b.start : tOf(ost), ne = !ost.date && b.start != null ? +b.end : ns + len;
+            const at = ms => ost.date ? { date: new Date(ms).toISOString().slice(0, 10) } : { dateTime: new Date(ms).toISOString(), timeZone: tz };
+            nb.start = at(ns); nb.end = at(ne);
+            const dd = ost.date ? Math.round((ns - tOf(ost)) / 864e5) : dayN(ns, tz) - dayN(tOf(ost), tz);
+            let rec = shiftRec(master.recurrence || [], dd); if (!rec) return noShift(); if (!rec.some(x => /^RRULE:/i.test(x))) return send(res, 400, { error: 'No se pudo leer cómo se repite ese evento' });
+            /* repeticiones de la serie: para respetar el total ("10 veces") y no revivir los días que ya se habían borrado */
+            const its = []; let pg = ''; for (let i = 0; i < 4; i++) { const r = await gj(murl + '/instances?maxResults=2500&showDeleted=true' + (pg ? '&pageToken=' + encodeURIComponent(pg) : '')); if (!r.ok) return fail(r.st); its.push(...(r.j.items || [])); pg = r.j.nextPageToken; if (!pg) break; }
+            const orig = x => tOf(x.originalStartTime || x.start), before = new Set(its.map(orig).filter(t => t < tOf(ost))).size;
+            rec = rec.map(x => /^RRULE:/i.test(x) ? x.replace(/COUNT=(\d+)/i, (m, n) => 'COUNT=' + Math.max(1, n - before)) : x).filter(x => !/^(EXDATE|RDATE)/i.test(x));
+            for (const x of its) if (x.status === 'cancelled' && orig(x) > tOf(ost)) { const t = orig(x) + ns - tOf(ost); rec.push(ost.date ? 'EXDATE;VALUE=DATE:' + new Date(t).toISOString().slice(0, 10).replace(/-/g, '') : 'EXDATE:' + new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')); }
+            nb.recurrence = rec;
+            const mk = await gj(G_API + '/calendars/' + encodeURIComponent(c.id) + '/events?conferenceDataVersion=1', 'POST', nb); if (!mk.ok) return fail(mk.st);
+            const r = await gj(murl, 'PATCH', { recurrence: cutRec(untilOf(ost)) });
+            if (!r.ok) { await gj(G_API + '/calendars/' + encodeURIComponent(c.id) + '/events/' + encodeURIComponent(mk.j.id), 'DELETE').catch(() => {}); calCache.clear(); return fail(r.st); }
+            calCache.clear(); return send(res, 200, { ok: true, scope: 'next' });
+          } }
         if (scope === 'all') {
           const mp = {}; for (const k of ['summary', 'location', 'description', 'colorId']) if (patch[k] !== undefined) mp[k] = patch[k];
           const mixed = () => send(res, 400, { error: 'Para cambiar entre "todo el día" y con hora, hazlo solo en este evento.' });
           if (b.allDay) { if (!master.start.date || !inst.start.date) return mixed(); const dl = tOf({ date: b.date }) - tOf(inst.start); if (dl) { const dur = tOf(master.end) - tOf(master.start), ns = tOf(master.start) + dl; mp.start = { date: new Date(ns).toISOString().slice(0, 10) }; mp.end = { date: new Date(ns + dur).toISOString().slice(0, 10) }; } }
           else if (b.start != null) { if (!master.start.dateTime || !inst.start.dateTime) return mixed(); const dur = +b.end - +b.start; if (+b.start !== tOf(inst.start) || dur !== tOf(inst.end) - tOf(inst.start)) { const dl = +b.start - tOf(inst.originalStartTime || inst.start), ns = tOf(master.start) + dl, tz = master.start.timeZone || 'America/Bogota';
-            /* si cambia de día, la regla de repetición también se corre (ej. de miércoles a jueves) */
-            const dayN = ms => Math.round(Date.parse(new Date(ms).toLocaleDateString('en-CA', { timeZone: tz }) + 'T00:00:00Z') / 864e5), dd = dayN(ns) - dayN(tOf(master.start));
-            if (dd) { const rl = (master.recurrence || []).find(x => /^RRULE:/i.test(x)) || '', by = (/;?BYDAY=([^;]*)/i.exec(rl) || [])[1] || '', W = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-              if (/FREQ=DAILY/i.test(rl) || /BY(MONTHDAY|SETPOS|MONTH)=/i.test(rl) || (by && !(/FREQ=WEEKLY/i.test(rl) && W.includes(by.toUpperCase())))) return send(res, 400, { error: 'Esta serie se repite en varios días. Para pasarla a otro día, hazlo solo en este evento.' });
-              if (by) mp.recurrence = master.recurrence.map(x => x === rl ? x.replace(/BYDAY=[^;]*/i, 'BYDAY=' + W[(((W.indexOf(by.toUpperCase()) + dd) % 7) + 7) % 7]) : x); } mp.start = { dateTime: new Date(ns).toISOString(), timeZone: tz }; mp.end = { dateTime: new Date(ns + dur).toISOString(), timeZone: (master.end && master.end.timeZone) || tz }; } }
+            const dd = dayN(ns, tz) - dayN(tOf(master.start), tz); if (dd) { const sr = shiftRec(master.recurrence || [], dd); if (!sr) return noShift(); mp.recurrence = sr; }
+            mp.start = { dateTime: new Date(ns).toISOString(), timeZone: tz }; mp.end = { dateTime: new Date(ns + dur).toISOString(), timeZone: (master.end && master.end.timeZone) || tz }; } }
           const r = await gj(murl, 'PATCH', mp); if (!r.ok) return fail(r.st);
           /* si este día ya tenía un horario propio, Google lo conserva: se iguala al de la serie */
           if (mp.start && mp.start.dateTime && tOf(mp.start) === tOf(master.start) && (tOf(inst.start) !== tOf(inst.originalStartTime) || tOf(inst.end) - tOf(inst.start) !== tOf(master.end) - tOf(master.start))) { const r2 = await gj(url, 'PATCH', { start: patch.start, end: patch.end }); if (!r2.ok) { calCache.clear(); return fail(r2.st); } }
