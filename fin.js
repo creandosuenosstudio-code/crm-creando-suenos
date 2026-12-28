@@ -48,6 +48,22 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     if (d.tipos && typeof d.tipos === 'object' && !Array.isArray(d.tipos)) { n.tipos = {}; for (const [k, v] of Object.entries(d.tipos).slice(0, 80)) if (okKey(nom(k)) && (v === 'recibo' || v === 'gasto')) n.tipos[nom(k)] = v; }
     if (d.pago) { const k = nom(d.pago.cat); if (!/^\d{4}-\d\d$/.test(S(d.mes)) || !okKey(k)) return 'ERROR:formato'; n.pagos = { ...old.pagos, [d.mes]: { ...(old.pagos || {})[d.mes], [k]: !!d.pago.v } }; }
     if (!same(old, n)) { log(who, 'familia:antes', old); put('familia', n); if (d.topes !== undefined) setCfg(config(), who, 'familia a empresa'); } return 'SAVED:familia'; }); }
+  /* Deudas de la familia: privadas igual que el presupuesto familia. saldo0 es lo que se debía al empezar; el saldo de hoy es saldo0 menos los abonos */
+  const deudas = () => doc('deudas', { lista: [], abonos: [], meta: '2027-12', desde: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), ignorar: [] });
+  const plata = v => { const n = Math.round(+v); return isFinite(n) && n > 0 && n < 1e11 ? n : 0; };
+  function saveDeudas(d, who) { return tx(() => { const old = deudas(), n = JSON.parse(J(old)), de = id => n.lista.find(x => x.id === S(id)), ab = id => n.abonos.filter(a => a.d === id).reduce((s, a) => s + a.monto, 0);
+    if (d.op === 'guardar') { const k = nom(d.n); if (!okKey(k) || !(+d.saldo >= 0) || +d.saldo > 1e11) return 'ERROR:formato'; const x = de(d.id), dia = Math.min(31, Math.max(0, Math.round(+d.dia) || 0)); if (d.id && !x) return 'ERROR:no existe';
+      if (x) Object.assign(x, { n: k, saldo0: Math.round(+d.saldo) + ab(x.id), cuota: plata(d.cuota), dia }); else { if (n.lista.length >= 100) return 'ERROR:muchas'; n.lista.push({ id: crypto.randomBytes(6).toString('hex'), n: k, saldo0: Math.round(+d.saldo), cuota: plata(d.cuota), dia }); } }
+    else if (d.op === 'quitar') { n.lista = n.lista.filter(x => x.id !== S(d.id)); n.abonos = n.abonos.filter(a => a.d !== S(d.id)); }
+    else if (d.op === 'abono') { const x = de(d.id), m = plata(d.monto); if (!x || !m || !/^\d{4}-\d\d-\d\d$/.test(S(d.fecha))) return 'ERROR:formato'; const a = { id: crypto.randomBytes(6).toString('hex'), d: x.id, monto: m, fecha: d.fecha };
+      if (d.tx != null) { const r = q('SELECT row FROM fin_tx WHERE id=? AND del=0', S(d.tx))[0]; if (!r || n.abonos.some(y => y.tx === S(d.tx))) return 'ERROR:ese pago ya está asignado'; const R = JSON.parse(r.row); a.tx = S(d.tx); a.monto = plata(R[8] === 'USD' ? R[12] : R[3]); a.fecha = S(R[5]).slice(0, 10); }
+      else if (d.gasto) { const t = { id: Date.now(), type: 'expense', desc: 'Gasto', amount: m, currency: 'COP', amountCOP: m, cat: 'Deudas', date: d.fecha, note: 'Abono a deuda', who: S(d.who || '').slice(0, 30) }; const r = addTx(t, who); if (r !== 'SAVED:movimiento') return 'ERROR:gasto'; log(who, 'add', t); a.tx = S(t.id); a.auto = true; }
+      n.abonos.push(a); }
+    else if (d.op === 'borrarAbono') { const a = n.abonos.find(x => x.id === S(d.id)); if (!a) return 'SAVED:ya no existe'; n.abonos = n.abonos.filter(x => x !== a); if (a.auto) { run('UPDATE fin_tx SET del=1 WHERE id=?', a.tx); log(who, 'delete', { id: a.tx }); } }
+    else if (d.op === 'ignorar') n.ignorar = ids(n.ignorar, [d.tx]).slice(-500);
+    else if (d.op === 'meta') { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(S(d.meta))) return 'ERROR:formato'; n.meta = d.meta; }
+    else return 'ERROR:acción';
+    log(who, 'deudas:antes', old); put('deudas', n); return 'SAVED:deudas'; }); }
   /* para quien no es de la familia: "Juanpa y Valen" no existe, ni en movimientos ni en presupuestos ni en categorías */
   const rowsSinFam = () => rows().filter(r => r[4] !== FAM);
   const esObj = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -71,7 +87,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   const filled = x => x && typeof x === 'object' && Object.keys(x).length > 0;
   const OPS = {
     add: (d, w) => addTx(d, w),
-    delete: d => { run('UPDATE fin_tx SET del=1 WHERE id=?', S(d.id)); return 'SAVED:borrado'; },
+    delete: d => { run('UPDATE fin_tx SET del=1 WHERE id=?', S(d.id)); const e = deudas(); if (e.abonos.some(a => a.tx === S(d.id))) put('deudas', { ...e, abonos: e.abonos.filter(a => a.tx !== S(d.id)) }); return 'SAVED:borrado'; },
     saveArtistas: (d, w) => { if (!Array.isArray(d.artistas)) return 'ERROR:formato'; const g = artistas(); if (!d.artistas.length && g.length) return 'ERROR:vacio'; const m = mergeArt(g, d.artistas, artDel()); setArt(m, w, 'artistas'); return 'SAVED:artistas ' + m.length; },
     addPago: (d, w) => { const l = artistas(), c = l.find(x => S(x.id) === S(d.clienteId)); if (!c) return 'ERROR:artista no encontrado'; if (!d.pago || d.pago.id == null) return 'ERROR:pago'; if ((c.pagosBorrados || []).map(S).includes(S(d.pago.id))) return 'SAVED:pago ya eliminado'; c.pagos = c.pagos || []; if (c.pagos.some(p => S(p.id) === S(d.pago.id))) return 'SAVED:pago ya existía'; c.pagos.push(d.pago); setArt(l, w, 'pago'); return 'SAVED:pago'; },
     deletePago: (d, w) => { const l = artistas(), c = l.find(x => S(x.id) === S(d.clienteId)); if (!c) return 'SAVED:artista ya no existe'; c.pagos = (c.pagos || []).filter(p => S(p.id) !== S(d.pagoId)); c.pagosBorrados = ids(c.pagosBorrados, [d.pagoId]); setArt(l, w, 'borrar pago'); return 'SAVED:pago eliminado'; },
@@ -94,7 +110,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
 
   /* ---------- copias de seguridad ---------- */
   const save = (name, o) => { const f = path.join(BAK, name + '.json.gz'), t = f + '.tmp'; fs.writeFileSync(t, zlib.gzipSync(J(o))); fs.renameSync(t, f); };
-  const dump = () => ({ at: new Date().toISOString(), get: rows(), getArtistas: artistas(), getConfig: config(), getSkool: skool(), familia: familia(), artDel: artDel(), borrados: q('SELECT row FROM fin_tx WHERE del=1').map(r => JSON.parse(r.row)) });
+  const dump = () => ({ at: new Date().toISOString(), get: rows(), getArtistas: artistas(), getConfig: config(), getSkool: skool(), familia: familia(), deudas: deudas(), artDel: artDel(), borrados: q('SELECT row FROM fin_tx WHERE del=1').map(r => JSON.parse(r.row)) });
   function daily() { const d = new Date(Date.now() - 5 * 3600e3), day = d.toISOString().slice(0, 10); if (d.getUTCHours() < 3 || meta('finBak') === day) return; save('fin-' + day, dump()); setMeta('finBak', day);
     const old = fs.readdirSync(BAK).filter(f => /^fin-.*\.gz$/.test(f)).sort(); for (const f of old.slice(0, -90)) fs.unlinkSync(path.join(BAK, f)); run("DELETE FROM fin_log WHERE op LIKE '%:antes' AND at<?", Date.now() - 60 * 864e5); }
   migrarFam();
@@ -108,5 +124,5 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function catsBot() { const c = config(), f = familia(), L = a => [...new Set((Array.isArray(a) ? a : []).map(nom).filter(Boolean))].join(', '), mes = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7), b = c.budgets || {};
     const m = Object.keys(b).filter(k => /^\d{4}-\d\d$/.test(k) && k <= mes && b[k] && filled(b[k]._programas)).sort().pop(), t = Object.keys(f.topes || {}).filter(k => k <= mes).sort().pop();
     return { familia: L([...(f.cats || []), ...Object.keys((t && f.topes[t]) || {})]), empresa: L((c.expenseCats || []).filter(x => x !== FAM)), programas: L(m ? Object.keys(b[m]._programas) : []), ingresos: L(c.incomeCats) }; }
-  return { local, get, post, familia, catsBot, saveFamilia, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  return { local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };

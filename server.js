@@ -115,7 +115,7 @@ const fOk = (me, fid) => !me.funnels || me.funnels.includes(String(fid));
 function userOf(req) {
   const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
   const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
-  const u = q('SELECT email,name,role,perms,cal,funnels,fin FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); if (famOk(u.email)) u.fin.push('familia'); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
+  const u = q('SELECT email,name,role,perms,cal,funnels,fin FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); if (famOk(u.email)) u.fin.push('familia', 'deudas'); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
 }
 const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
@@ -263,7 +263,7 @@ const finLocal = html => { if (!fin.local()) return html; let n = 0; const out =
 const finVePres = me => ['presupuesto', 'movimientos', 'reportes', 'dashboard'].some(x => me.fin.includes(x));
 function finSkin(html, me) {
   const first = String(me.name || '').trim().split(/\s+/)[0], known = ['Juanpa', 'Valen', 'Jhonfer'].find(n => n.toLowerCase() === first.toLowerCase());
-  const ok = me.fin, fam = ok.includes('familia'), no = [...FIN_PARTS, 'familia'].filter(x => !ok.includes(x)), home = ok[0];
+  const ok = me.fin, fam = ok.includes('familia'), no = [...FIN_PARTS, 'familia', 'deudas'].filter(x => !ok.includes(x)), home = ok[0];
   const hide = no.map(x => 'header nav button[onclick*="\'' + x + '\'"],#' + x).join(',');
   const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + (hide ? hide + '{display:none!important}' : '') + (ok.length < 2 ? 'header nav{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<script>window.__VERTICE=1;window.__FAMILIA=' + fam + '</script><title>Finanzas · Vértice</title>';
   const js = '<script>(function(){var o=window.showSection;if(typeof o!=="function")return;var ok=' + JSON.stringify(ok) + ',home=' + JSON.stringify(home) + ';' + (ok.includes('presupuesto') ? 'window.gfDesbloqueado=function(){return true};' : '')
@@ -803,8 +803,9 @@ http.createServer(async (req, res) => {
         if (!me.perms.includes('finanzas') || !me.fin.length) return txt(403, 'ERROR:sin permiso');
         if (!fin.local()) return txt(503, 'ERROR:finanzas todavía no está en Vértice');
         const fam = me.fin.includes('familia');
-        if (req.method === 'GET') { if (u.searchParams.get('action') === 'getFamilia') return fam ? send(res, 200, fin.familia()) : txt(403, 'ERROR:sin permiso'); if (!fam && u.searchParams.get('action') === 'get') return send(res, 200, fin.rowsSinFam()); let d = !fam && u.searchParams.get('action') === 'getConfig' ? fin.configSinFam() : fin.get(u.searchParams.get('action')); if (d === null) return txt(404, 'ERROR:acción'); if (u.searchParams.get('action') === 'getConfig' && !finVePres(me)) { d = { ...d }; delete d.budgets; } return send(res, 200, d); }
+        if (req.method === 'GET') { if (u.searchParams.get('action') === 'getDeudas') return fam ? send(res, 200, fin.deudas()) : txt(403, 'ERROR:sin permiso'); if (u.searchParams.get('action') === 'getFamilia') return fam ? send(res, 200, fin.familia()) : txt(403, 'ERROR:sin permiso'); if (!fam && u.searchParams.get('action') === 'get') return send(res, 200, fin.rowsSinFam()); let d = !fam && u.searchParams.get('action') === 'getConfig' ? fin.configSinFam() : fin.get(u.searchParams.get('action')); if (d === null) return txt(404, 'ERROR:acción'); if (u.searchParams.get('action') === 'getConfig' && !finVePres(me)) { d = { ...d }; delete d.budgets; } return send(res, 200, d); }
         const d = await readBody(req, 20e6); if (d.action === 'saveBudgets' && !finVePres(me)) return txt(403, 'ERROR:sin permiso');
+        if (d.action === 'saveDeudas') return fam ? txt(200, fin.saveDeudas(d, me.email)) : txt(403, 'ERROR:sin permiso');
         if (d.action === 'saveFamilia') return fam ? txt(200, fin.saveFamilia(d, me.email)) : txt(403, 'ERROR:sin permiso');
         if (d.action === 'delete' && !fam && fin.ajeno(d.id, me.email)) return txt(200, 'SAVED:sin cambios');
         return txt(200, fin.post(fam ? d : fin.completar(d), me.email));
