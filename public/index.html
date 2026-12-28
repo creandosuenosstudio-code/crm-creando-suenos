@@ -33,6 +33,10 @@ button{cursor:pointer}
 .mute{color:var(--mute)}.small{font-size:12px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#lunesDlg{width:min(600px,92vw);border-color:var(--acc);box-shadow:0 0 70px rgba(34,211,255,.22)}
+.lunes{padding:44px 44px 36px;display:flex;flex-direction:column;align-items:center;gap:24px;text-align:center}.lunes p{margin:0}.lunhi{color:var(--acctx);font-weight:600}
+.lunes h2{font-size:30px;line-height:1.25;text-wrap:balance}.lunes blockquote{margin:0;padding-top:24px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font-size:16px;line-height:1.6;color:var(--soft);text-wrap:pretty}.lunes cite{font-style:normal;font-weight:600;font-size:14px;color:var(--warn)}
+@media (max-width:760px){.lunes{padding:32px 22px 26px;gap:20px}.lunes h2{font-size:24px}.lunes .btn{align-self:stretch}}
 </style>
 </head>
 <body>
@@ -1954,6 +1958,69 @@ function makeDb(){
   setInterval(()=>{if(!pend)refresh(true);},3000);
   return{refresh,collection:c=>({onSnapshot:f=>{(subs[c]=subs[c]||[]).push(f);},add:d=>w({op:'add',coll:c,data:d})}),doc:p=>{const[c,id]=p.split('/');return{update:d=>w({op:'update',coll:c,id,data:d}),set:d=>w({op:'set',coll:c,id,data:d}),delete:()=>w({op:'delete',coll:c,id})};}};
 }
+
+/* ===== Lunes: frase y versículo para todo el equipo, en el centro de la pantalla la primera vez que cada quien abre Vértice ese día. Una por semana, 52 en total, desde el 28 de diciembre de 2026; la misma para todos. Versículos: Reina-Valera 1909 ===== */
+const LUNES=[
+['Mira cuánto has caminado antes de medir cuánto te falta.','Hasta aquí nos ayudó Jehová.','1 Samuel 7:12'],
+['Lo nuevo no llega a quien lo espera sentado, sino a quien le abre camino.','He aquí que yo hago cosa nueva: presto saldrá a luz: ¿no la sabréis? Otra vez pondré camino en el desierto, y ríos en la soledad.','Isaías 43:19'],
+['Un plan sin oración es solo una lista de deseos.','Encomienda a Jehová tus obras, y tus pensamientos serán afirmados.','Proverbios 16:3'],
+['El valiente también siente miedo, pero no le entrega el volante.','Mira que te mando que te esfuerces y seas valiente: no temas ni desmayes, porque Jehová tu Dios será contigo en donde quiera que fueres.','Josué 1:9'],
+['Nadie recuerda el tamaño de la semilla cuando descansa a la sombra del árbol.','Y tu principio habrá sido pequeño, y tu postrimería acrecerá en gran manera.','Job 8:7'],
+['La excelencia es hacer bien aquello que nadie va a revisar.','Y todo lo que hagáis, hacedlo de ánimo, como al Señor, y no a los hombres.','Colosenses 3:23'],
+['Podemos poner cada ladrillo, pero solo Dios sostiene la casa.','Si Jehová no edificare la casa, en vano trabajan los que la edifican.','Salmos 127:1'],
+['La cosecha le pertenece al que siguió regando cuando no se veía nada.','No nos cansemos, pues, de hacer bien; que a su tiempo segaremos, si no hubiéremos desmayado.','Gálatas 6:9'],
+['El talento abre la puerta; el equipo sostiene la casa.','Mejores son dos que uno; porque tienen mejor paga de su trabajo.','Eclesiastés 4:9'],
+['Haz tu parte con todas tus fuerzas y suelta el resto con toda tu fe.','Encomienda a Jehová tu camino, y espera en él; y él hará.','Salmos 37:5'],
+['La luz no hace ruido, y aun así nadie puede ignorarla.','Así alumbre vuestra luz delante de los hombres, para que vean vuestras obras buenas, y glorifiquen a vuestro Padre que está en los cielos.','Mateo 5:16'],
+['Tu límite no es el final del camino: es el lugar donde empieza la fuerza de Dios.','Todo lo puedo en Cristo que me fortalece.','Filipenses 4:13'],
+['Para Dios, una piedra cerrada nunca fue el final de la historia.','Yo soy la resurrección y la vida: el que cree en mí, aunque esté muerto, vivirá.','Juan 11:25'],
+['Una canción hecha con el corazón llega donde ningún discurso alcanza.','Cantadle canción nueva: hacedlo bien tañendo con júbilo.','Salmos 33:3'],
+['Lo que se hace para Dios nunca es tiempo perdido.','Estad firmes y constantes, creciendo en la obra del Señor siempre, sabiendo que vuestro trabajo en el Señor no es vano.','1 Corintios 15:58'],
+['Rodéate de quien te afile, no de quien solo te aplauda.','Hierro con hierro se aguza; y el hombre aguza el rostro de su amigo.','Proverbios 27:17'],
+['La grandeza de un líder se mide por cuántos crecen a su lado.','Porque el Hijo del hombre tampoco vino para ser servido, mas para servir, y dar su vida en rescate por muchos.','Marcos 10:45'],
+['Descansar en Dios también es avanzar.','Mas los que esperan a Jehová tendrán nuevas fuerzas; levantarán las alas como águilas; correrán, y no se cansarán; caminarán, y no se fatigarán.','Isaías 40:31'],
+['Preguntar a tiempo es más sabio que corregir tarde.','Y si alguno de vosotros tiene falta de sabiduría, demándela a Dios, el cual da a todos abundantemente, y no zahiere; y le será dada.','Santiago 1:5'],
+['Hoy no se repite: vívelo como el regalo que es.','Este es el día que hizo Jehová: nos gozaremos y alegraremos en él.','Salmos 118:24'],
+['El miedo exagera; la fe pone cada cosa en su tamaño.','Porque no nos ha dado Dios el espíritu de temor, sino el de fortaleza, y de amor, y de templanza.','2 Timoteo 1:7'],
+['La disciplina de hoy abre las puertas que mañana llamarán suerte.','¿Has visto hombre solícito en su obra? delante de los reyes estará.','Proverbios 22:29'],
+['Cuida lo pequeño como si fuera grande, y un día lo será.','El que es fiel en lo muy poco, también en lo más es fiel.','Lucas 16:10'],
+['Una palabra a tiempo puede levantar la semana de alguien.','Ninguna palabra torpe salga de vuestra boca, sino la que sea buena para edificación, para que dé gracia a los oyentes.','Efesios 4:29'],
+['La fe trabaja hoy por lo que los ojos verán mañana.','Es pues la fe la sustancia de las cosas que se esperan, la demostración de las cosas que no se ven.','Hebreos 11:1'],
+['No cuentes los días: haz que cada uno cuente.','Enséñanos de tal modo a contar nuestros días, que traigamos al corazón sabiduría.','Salmos 90:12'],
+['Un don guardado se apaga; un don compartido se multiplica.','Cada uno según el don que ha recibido, adminístrelo a los otros, como buenos dispensadores de las diferentes gracias de Dios.','1 Pedro 4:10'],
+['Cada lunes trae una página en blanco y la misma fidelidad de siempre.','Nuevas son cada mañana; grande es tu fidelidad.','Lamentaciones 3:23'],
+['Cuando no entiendas el mapa, confía en quien trazó el camino.','Fíate de Jehová de todo tu corazón, y no estribes en tu prudencia.','Proverbios 3:5'],
+['Ninguna rama da fruto por esfuerzo propio: lo da por seguir unida al árbol.','Yo soy la vid, vosotros los pámpanos: el que está en mí, y yo en él, éste lleva mucho fruto; porque sin mí nada podéis hacer.','Juan 15:5'],
+['Cuando lo primero está en su lugar, lo demás encuentra el suyo.','Mas buscad primeramente el reino de Dios y su justicia, y todas estas cosas os serán añadidas.','Mateo 6:33'],
+['Cambia tu manera de pensar y cambiará tu manera de llegar.','Y no os conforméis a este siglo; mas reformaos por la renovación de vuestro entendimiento.','Romanos 12:2'],
+['Quien domina su tono gana conversaciones que otros pierden gritando.','La blanda respuesta quita la ira: mas la palabra áspera hace subir el furor.','Proverbios 15:1'],
+['Lo que Dios prometió no llega tarde: llega maduro.','Aunque se tardare, espéralo, que sin duda vendrá; no tardará.','Habacuc 2:3'],
+['A veces el paso más valiente es quedarse quieto y escuchar.','Estad quietos, y conoced que yo soy Dios.','Salmos 46:10'],
+['Decir no a lo urgente es, muchas veces, decir sí a lo importante.','Yo hago una grande obra, y no puedo ir; porque cesaría la obra, dejándola yo para ir a vosotros.','Nehemías 6:3'],
+['No escondas tus grietas: por ahí también entra la gracia.','Bástate mi gracia; porque mi potencia en la flaqueza se perfecciona.','2 Corintios 12:9'],
+['Cuando a nadie le importa quién se lleva el mérito, el equipo llega más lejos.','Nada hagáis por contienda o por vanagloria; antes bien en humildad, estimándoos inferiores los unos a los otros.','Filipenses 2:3'],
+['Crear es una forma de adorar con las manos.','Y los ha henchido de sabiduría de corazón, para que hagan toda obra de artificio, y de invención.','Éxodo 35:35'],
+['Lo que cultivas por dentro termina sonando por fuera.','Sobre toda cosa guardada guarda tu corazón; porque de él mana la vida.','Proverbios 4:23'],
+['Dios no desperdicia nada, ni siquiera los días difíciles.','Y sabemos que a los que a Dios aman, todas las cosas les ayudan a bien.','Romanos 8:28'],
+['La tormenta no construye la casa: revela sobre qué fue construida.','Cualquiera, pues, que me oye estas palabras, y las hace, le compararé a un hombre prudente, que edificó su casa sobre la peña.','Mateo 7:24'],
+['Animar a otro no te quita fuerza: la duplica.','Por lo cual, consolaos los unos a los otros, y edificaos los unos a los otros, así como lo hacéis.','1 Tesalonicenses 5:11'],
+['Mientras haya aliento, hay canción.','Todo lo que respira alabe a Jah. Aleluya.','Salmos 150:6'],
+['Hazlo hoy con todo: el casi no deja huella.','Todo lo que te viniere a la mano para hacer, hazlo según tus fuerzas.','Eclesiastés 9:10'],
+['No necesitas ver toda la meta, solo no soltar la dirección.','Prosigo al blanco, al premio de la soberana vocación de Dios en Cristo Jesús.','Filipenses 3:14'],
+['No caminas solo, aunque el tramo sea silencioso.','No temas, que yo soy contigo; no desmayes, que yo soy tu Dios que te esfuerzo.','Isaías 41:10'],
+['Las manos que dan nunca se quedan vacías.','Más bienaventurada cosa es dar que recibir.','Hechos 20:35'],
+['La gratitud convierte lo que tenemos en más que suficiente.','Dad gracias en todo; porque esta es la voluntad de Dios para con vosotros en Cristo Jesús.','1 Tesalonicenses 5:18'],
+['Ninguna lágrima sembrada con fe se pierde en la tierra.','Los que sembraron con lágrimas, con regocijo segarán.','Salmos 126:5'],
+['Sueña en grande, y deja espacio para que Dios te sorprenda.','Y a Aquel que es poderoso para hacer todas las cosas mucho más abundantemente de lo que pedimos o entendemos, por la potencia que obra en nosotros.','Efesios 3:20'],
+['La noticia más grande de la historia llegó en el lugar más sencillo.','Que os ha nacido hoy, en la ciudad de David, un Salvador, que es Cristo el Señor.','Lucas 2:11']];
+let lunesOk='';
+function lunesHoy(){if(!S.me||document.hidden)return;const d=new Date();if(d.getDay()!==1||d.getHours()<4)return;const day=dLocal(Date.now()),key='lunes_'+S.me.email;if(lunesOk===day)return;
+  try{if(localStorage.getItem(key)===day){lunesOk=day;return;}}catch(e){}
+  const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
+  const n=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,28))/6048e5),L=LUNES[((n%LUNES.length)+LUNES.length)%LUNES.length],nom=String(S.me.name||'').trim().split(/\s+/)[0];
+  const q=h('dialog',{id:'lunesDlg','aria-labelledby':'lunesF'},h('div',{class:'lunes'},h('p',{class:'lunhi'},'Feliz inicio de semana'+(nom?', '+nom:'')),h('h2',{id:'lunesF'},L[0]),h('blockquote',{},h('p',{},L[1]),h('cite',{},L[2])),h('button',{class:'btn pri',autofocus:true,onclick:()=>q.close()},'Empezar la semana')));
+  q.addEventListener('click',e=>{if(e.target===q)q.close();});q.addEventListener('close',()=>{try{localStorage.setItem(key,day);}catch(e){}q.remove();render();});lunesOk=day;document.body.append(q);q.showModal();}
+setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy);
 
 /* ---------- arranque ---------- */
 function render(){
