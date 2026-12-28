@@ -410,17 +410,21 @@ const mailOutOwn = () => { try { return new Set(JSON.parse(meta('mailOut') || '[
 const jMeta = k => { try { const o = JSON.parse(meta(k) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } };
 const mailBad = () => jMeta('mailBad'), BAD_FIJO = ['baja', 'spam'];
 const mailOut = () => { const s = mailOutOwn(); for (const e in mailBad()) s.add(e); return s; };
-let badBusy = null;
-const badSync = () => badBusy || (badBusy = badSync0().finally(() => { badBusy = null; }));
+let badBusy = null, badNote = '';
+const badSync = () => badBusy || (badBusy = badSync0().catch(e => { badNote = e.message; throw e; }).finally(() => { badBusy = null; }));
 async function badSync0() {
   const base = MAIL_API.replace(/\/smtp\/email$/, ''); if (base === MAIL_API || !mailReady()) throw new Error('El correo (Brevo) no está conectado en Vértice');
   const iso = t => new Date(t + BOG).toISOString().slice(0, 10), from = iso(Date.now() - 29 * 864e5), to = iso(Date.now()), P = {};
-  for (const ev of ['delivered', 'hardBounces', 'softBounces', 'blocked', 'invalid', 'spam', 'unsubscribed']) for (let off = 0; off < 50000; off += 2500) {
-    const r = await fetch(base + '/smtp/statistics/events?limit=2500&offset=' + off + '&startDate=' + from + '&endDate=' + to + '&event=' + ev, { headers: { 'api-key': meta('mailKey'), accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+  /* Brevo limita cuántas consultas acepta: se pide todo junto y, si responde 429, se espera y se reintenta */
+  const EV = ['delivered', 'hardBounces', 'softBounces', 'blocked', 'invalid', 'spam', 'unsubscribed'], zz = ms => new Promise(z => setTimeout(z, ms));
+  for (let off = 0, tries = 0; off < 100000;) {
+    const r = await fetch(base + '/smtp/statistics/events?limit=2500&offset=' + off + '&startDate=' + from + '&endDate=' + to, { headers: { 'api-key': meta('mailKey'), accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+    if (r.status === 429 && tries++ < 6) { const w = +r.headers.get('x-sib-ratelimit-reset') || +r.headers.get('retry-after') || 0; badNote = 'Brevo pidió esperar' + (w ? ' ' + w + ' s' : ''); await zz(Math.min(3600, Math.max(w + 2, 15 * tries)) * 1000 / (process.env.CATCH_FAST ? 100 : 1)); continue; }
     if (!r.ok) throw new Error('Brevo respondió ' + r.status + ' al leer los rebotes'); const L = (await r.json()).events || [];
-    for (const x of L) { const em = String(x.email || '').trim().toLowerCase(), at = Date.parse(x.date) || 0; if (!em || !at) continue; const o = P[em] = P[em] || {}, c = o[ev] = o[ev] || { n: 0, at: 0, why: '' }; c.n++; if (at >= c.at) { c.at = at; c.why = String(x.reason || '').slice(0, 200); } }
-    if (L.length < 2500) break;
+    for (const x of L) { const ev = String(x.event || ''), em = String(x.email || '').trim().toLowerCase(), at = Date.parse(x.date) || 0; if (!EV.includes(ev) || !em || !at) continue; const o = P[em] = P[em] || {}, c = o[ev] = o[ev] || { n: 0, at: 0, why: '' }; c.n++; if (at >= c.at) { c.at = at; c.why = String(x.reason || '').slice(0, 200); } }
+    if (L.length < 2500) break; off += 2500; await zz(1500);
   }
+  badNote = '';
   const bad = mailBad(), ok = jMeta('mailBadOk'), put = (em, k, c) => { bad[em] = { k, at: c.at, why: c.why, n: c.n }; };
   for (const em in P) { const o = P[em], dl = o.delivered ? o.delivered.at : 0, nuevo = c => c && c.at > dl && c.at > (+ok[em] || 0);
     if (o.spam) put(em, 'spam', o.spam); else if (o.unsubscribed) put(em, 'baja', o.unsubscribed); else if (bad[em] && BAD_FIJO.includes(bad[em].k)) continue;
@@ -962,10 +966,10 @@ http.createServer(async (req, res) => {
             const K = ['requests', 'delivered', 'uniqueOpens', 'opens', 'uniqueClicks', 'clicks', 'softBounces', 'hardBounces', 'blocked', 'unsubscribed', 'spamReports'], days = (j.reports || []).map(d => { const o = { date: String(d.date || '').slice(0, 10) }; for (const k of K) o[k] = +d[k] || 0; return o; }).sort((x, z) => x.date < z.date ? -1 : 1), total = {}; for (const k of K) total[k] = days.reduce((n, d) => n + d[k], 0);
             return send(res, 200, { from, to, days, total }); } catch (e) { return send(res, 200, { error: 'No se pudo consultar Brevo: ' + e.message, from, to }); } }
         if (p === '/api/mail/aud') { const a = await mailAudienceAny(me, b), day = mailDay(); return send(res, 200, { n: a.list.length, sin: a.sin, baja: a.baja, total: a.total, landing: a.landing || 0, muestra: a.list.slice(0, 6).map(x => x.name || x.email), ready: mailReady(), hoy: day.n, tope: MAIL_DAILY() }); }
-        if (p === '/api/mail/bad') { try { if (b.op === 'sync') await badSync(); } catch (e) { return send(res, 400, { error: e.message }); }
+        if (p === '/api/mail/bad') { try { if (b.op === 'sync') { const t = badSync(); t.catch(() => {}); await Promise.race([t, new Promise(z => setTimeout(z, 20000))]); } } catch (e) { return send(res, 400, { error: e.message }); }
           if (b.op === 'restore') { const em = String(b.email || '').toLowerCase(), m = mailBad(); if (!m[em]) return send(res, 404, { error: 'Ese correo ya no está en la lista' }); if (BAD_FIJO.includes(m[em].k)) return send(res, 400, { error: 'Esa persona pidió no recibir correos; no se puede volver a incluir.' }); delete m[em]; setMeta('mailBad', JSON.stringify(m)); const ok = jMeta('mailBadOk'); ok[em] = Date.now(); setMeta('mailBadOk', JSON.stringify(ok)); }
           const m = mailBad(), nom = {}; for (const l of all('leads')) { const e = String(l.data.email || '').trim().toLowerCase(); if (e && m[e] && fOk(me, l.data.funnel)) nom[e] = l.data.name || ''; } for (const c of all('contacts')) if (m[c.data.email] && !nom[c.data.email]) nom[c.data.email] = c.data.name || '';
-          return send(res, 200, { at: +meta('mailBadAt') || 0, list: Object.keys(m).map(e => ({ email: e, name: nom[e] || '', ...m[e] })).sort((x, y) => y.at - x.at) }); }
+          return send(res, 200, { at: +meta('mailBadAt') || 0, busy: !!badBusy, note: badNote, list: Object.keys(m).map(e => ({ email: e, name: nom[e] || '', ...m[e] })).sort((x, y) => y.at - x.at) }); }
         if (p === '/api/mail/import') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); let n = 0, t = 0; for (const c of (Array.isArray(b.contacts) ? b.contacts : []).slice(0, 5000)) { t++; if (contactUp(c[0], c[1], Date.parse(c[2]) || 0)) n++; } return send(res, 200, { nuevos: n, recibidos: t, total: all('contacts').length }); }
         if (p === '/api/mail/list') return send(res, 200, { list: all('campaigns').map(x => ({ id: x.id, subject: x.data.subject, at: x.data.at, by: x.data.by, aud: x.data.aud, total: x.data.list.length, sent: x.data.sent || 0, fail: x.data.fail || 0, skip: x.data.skip || 0, status: x.data.status, note: x.data.note || '' })).sort((x, y) => y.at - x.at).slice(0, 40) });
         if (!mailReady()) return send(res, 400, { error: 'El correo (Brevo) no está conectado en Vértice' });
