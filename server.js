@@ -746,6 +746,7 @@ http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress);
     if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req, 45e6)); } catch {} return send(res, 200, { ok: true }); }
+    if (p === '/hook/finanzas' && req.method === 'GET') { if (!fin.keyOk(req.headers['x-api-key'])) return send(res, limited(ip) ? 429 : 401, { error: 'clave' }); return fin.local() ? send(res, 200, fin.catsBot()) : send(res, 503, { error: 'finanzas no está activa' }); }
     if (p === '/hook/finanzas' && req.method === 'POST') {
       const t = (c, x) => { res.writeHead(c, { 'content-type': 'text/plain; charset=utf-8' }); res.end(x); };
       if (!fin.keyOk(req.headers['x-api-key'])) { if (limited(ip)) return t(429, 'ERROR:espera'); return t(401, 'ERROR:clave'); }

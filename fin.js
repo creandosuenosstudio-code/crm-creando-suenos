@@ -99,5 +99,9 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   if (!meta('finKey')) setMeta('finKey', crypto.randomBytes(24).toString('hex'));
   const keyOk = k => { const h = x => crypto.createHash('sha256').update(S(x)).digest(); return crypto.timingSafeEqual(h(k || ''), h(meta('finKey'))); };
   const status = () => ({ modo: local() ? 'vertice' : 'google', desde: +meta('finAt') || 0, movimientos: rows().length - 1, artistas: artistas().length, skool: skool().clientes.length, copias: fs.readdirSync(BAK).filter(f => f.endsWith('.gz')).sort().slice(-5), bot: +meta('finBot') || 0 });
-  return { local, get, post, familia, saveFamilia, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  /* categorías vigentes para el bot de Telegram: las lee en cada mensaje, así toda categoría nueva, cambiada o quitada queda lista sola */
+  function catsBot() { const c = config(), f = familia(), L = a => [...new Set((Array.isArray(a) ? a : []).map(nom).filter(Boolean))].join(', '), mes = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7), b = c.budgets || {};
+    const m = Object.keys(b).filter(k => /^\d{4}-\d\d$/.test(k) && k <= mes && b[k] && filled(b[k]._programas)).sort().pop(), t = Object.keys(f.topes || {}).filter(k => k <= mes).sort().pop();
+    return { familia: L([...(f.cats || []), ...Object.keys((t && f.topes[t]) || {})]), empresa: L((c.expenseCats || []).filter(x => x !== FAM)), programas: L(m ? Object.keys(b[m]._programas) : []), ingresos: L(c.incomeCats) }; }
+  return { local, get, post, familia, catsBot, saveFamilia, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };
