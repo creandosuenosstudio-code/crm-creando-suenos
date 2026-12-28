@@ -167,6 +167,15 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   /* categorías vigentes para el bot de Telegram: las lee en cada mensaje, así toda categoría nueva, cambiada o quitada queda lista sola */
   function catsBot() { const c = config(), f = familia(), L = a => [...new Set((Array.isArray(a) ? a : []).map(nom).filter(Boolean))].join(', '), mes = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7), b = c.budgets || {};
     const m = Object.keys(b).filter(k => /^\d{4}-\d\d$/.test(k) && k <= mes && b[k] && filled(b[k]._programas)).sort().pop(), t = Object.keys(f.topes || {}).filter(k => k <= mes).sort().pop();
-    return { familia: L([...(f.cats || []), ...Object.keys((t && f.topes[t]) || {})]), empresa: L((c.expenseCats || []).filter(x => x !== FAM)), programas: L(m ? Object.keys(b[m]._programas) : []), ingresos: L(c.incomeCats) }; }
-  return { pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+    return { familia: L([...(f.cats || []), ...Object.keys((t && f.topes[t]) || {})]), empresa: L((c.expenseCats || []).filter(x => x !== FAM)), programas: L(m ? Object.keys(b[m]._programas) : []), ingresos: L(c.incomeCats), deudas: L(pend(false)), ahorros: L(pend(true)) }; }
+  /* lo que falta de una deuda o meta de ahorro */
+  const faltaDe = (e, x) => Math.max(x.saldo0 - e.abonos.filter(a => a.d === x.id).reduce((s, a) => s + a.monto, 0), 0);
+  function pend(ah) { const e = deudas(), pos = id => { const i = (e.orden || []).indexOf(id); return i < 0 ? 1e3 : i; }; return e.lista.filter(x => (x.t === 'ahorro') === ah && faltaDe(e, x) > 0).sort((a, b) => pos(a.id) - pos(b.id)).map(x => x.n); }
+  /* gasto que llega por Telegram. Si es de una deuda o de un ahorro (viene su nombre en "programa"), queda abonado ahí mismo y se responde cuánto falta */
+  function deBot(d, who) { const k = x => nom(x).toLowerCase(), x = d.action === 'add' && d.type === 'expense' && d.cat === 'Deudas' && k(d.programa) && deudas().lista.find(y => k(y.n) === k(d.programa));
+    if (!x) return post(d, who);
+    const r = post({ ...d, programa: '', note: (x.t === 'ahorro' ? 'Ahorro: ' : 'Abono: ') + x.n }, who); if (r !== 'SAVED:movimiento') return r;
+      const a = saveDeudas({ op: 'abono', id: x.id, monto: d.amount, fecha: S(d.date).slice(0, 10), tx: d.id }, who); if (!a.startsWith('SAVED')) return r;
+      const f = faltaDe(deudas(), x), v = '$' + f.toLocaleString('es-CO'); return r + '|' + (f ? (x.t === 'ahorro' ? 'Para la meta faltan ' : 'Quedan por pagar ') + v : x.t === 'ahorro' ? '🎉 ¡Meta completa!' : '🎉 ¡Deuda pagada!'); }
+  return { pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, deBot, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };
