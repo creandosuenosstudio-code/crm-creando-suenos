@@ -405,7 +405,30 @@ const setQuiet = (c, id, d) => run('INSERT INTO docs(coll,id,data) VALUES(?,?,?)
 const MAIL_RE = /^[^@\s<>"']+@[^@\s<>"']+\.[a-z]{2,}$/i, bajaTok = id => crypto.createHmac('sha256', String(SECRET)).update('baja:' + id).digest('hex').slice(0, 24);
 const MAIL_DAILY = () => Math.max(1, Math.min(5000, +meta('mailDaily') || 280));
 const mailDay = () => { let d = {}; try { d = JSON.parse(meta('mailDay') || '{}'); } catch {} const k = new Date().toISOString().slice(0, 10); return d.k === k ? d : { k, n: 0 }; };
-const mailOut = () => { try { return new Set(JSON.parse(meta('mailOut') || '[]')); } catch { return new Set(); } };
+const mailOutOwn = () => { try { return new Set(JSON.parse(meta('mailOut') || '[]')); } catch { return new Set(); } };
+/* correos que no sirven (no existen, bloqueados, rebotan) o que pidieron baja / marcaron spam según Brevo: quedan fuera de las campañas */
+const jMeta = k => { try { const o = JSON.parse(meta(k) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } };
+const mailBad = () => jMeta('mailBad'), BAD_FIJO = ['baja', 'spam'];
+const mailOut = () => { const s = mailOutOwn(); for (const e in mailBad()) s.add(e); return s; };
+let badBusy = null;
+const badSync = () => badBusy || (badBusy = badSync0().finally(() => { badBusy = null; }));
+async function badSync0() {
+  const base = MAIL_API.replace(/\/smtp\/email$/, ''); if (base === MAIL_API || !mailReady()) throw new Error('El correo (Brevo) no está conectado en Vértice');
+  const iso = t => new Date(t + BOG).toISOString().slice(0, 10), from = iso(Date.now() - 29 * 864e5), to = iso(Date.now()), P = {};
+  for (const ev of ['delivered', 'hardBounces', 'softBounces', 'blocked', 'invalid', 'spam', 'unsubscribed']) for (let off = 0; off < 50000; off += 2500) {
+    const r = await fetch(base + '/smtp/statistics/events?limit=2500&offset=' + off + '&startDate=' + from + '&endDate=' + to + '&event=' + ev, { headers: { 'api-key': meta('mailKey'), accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error('Brevo respondió ' + r.status + ' al leer los rebotes'); const L = (await r.json()).events || [];
+    for (const x of L) { const em = String(x.email || '').trim().toLowerCase(), at = Date.parse(x.date) || 0; if (!em || !at) continue; const o = P[em] = P[em] || {}, c = o[ev] = o[ev] || { n: 0, at: 0, why: '' }; c.n++; if (at >= c.at) { c.at = at; c.why = String(x.reason || '').slice(0, 200); } }
+    if (L.length < 2500) break;
+  }
+  const bad = mailBad(), ok = jMeta('mailBadOk'), put = (em, k, c) => { bad[em] = { k, at: c.at, why: c.why, n: c.n }; };
+  for (const em in P) { const o = P[em], dl = o.delivered ? o.delivered.at : 0, nuevo = c => c && c.at > dl && c.at > (+ok[em] || 0);
+    if (o.spam) put(em, 'spam', o.spam); else if (o.unsubscribed) put(em, 'baja', o.unsubscribed); else if (bad[em] && BAD_FIJO.includes(bad[em].k)) continue;
+    else if (nuevo(o.hardBounces)) put(em, 'noexiste', o.hardBounces); else if (nuevo(o.invalid)) put(em, 'noexiste', o.invalid); else if (nuevo(o.blocked)) put(em, 'bloqueado', o.blocked);
+    else if (nuevo(o.softBounces) && o.softBounces.n >= 2) put(em, 'rebota', o.softBounces); else if (bad[em] && dl > bad[em].at) delete bad[em]; }
+  setMeta('mailBad', JSON.stringify(bad)); setMeta('mailBadAt', String(Date.now())); return bad;
+}
+setTimeout(() => badSync().catch(() => {}), 45e3); setInterval(() => badSync().catch(() => {}), 6 * 3600e3);
 let brevoCache = { at: 0, list: [] };
 async function brevoList() {
   if (Date.now() - brevoCache.at < 5 * 60e3) return brevoCache.list;
@@ -664,7 +687,7 @@ http.createServer(async (req, res) => {
     if (p === '/hook/reserva') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'cache-control': 'no-store' }); if (req.method !== 'POST') return res.end();
       let raw = ''; req.on('data', c => { raw += c; if (raw.length > 4000) req.destroy(); }); req.on('end', () => { try { if (limited(ip)) return; let o; try { o = JSON.parse(raw); } catch { o = Object.fromEntries(new URLSearchParams(raw)); } if (String(o.origen || '') === 'landing') reservaNueva(o); } catch {} }); return res.end(); }
     if (req.method === 'GET' && p.startsWith('/baja/')) { const [, , lid, tok] = p.split('/'); const page = t => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Creando Sueños Studio</title><body style="font-family:Arial,sans-serif;background:#081423;color:#EAF3FB;display:flex;min-height:90vh;align-items:center;justify-content:center;text-align:center;padding:24px"><div><h1 style="font-size:22px">Creando Sueños Studio</h1><p style="font-size:16px;line-height:1.5;max-width:420px">' + t + '</p></div></body>'); };
-      if (lid === 'e') { const parts = p.split('/'); let em = ''; try { em = Buffer.from(String(parts[3] || ''), 'base64url').toString('utf8').toLowerCase(); } catch {} if (!MAIL_RE.test(em) || String(parts[4] || '') !== bajaTok('e:' + em)) return page('Este enlace no es válido.'); const o = mailOut(); if (!o.has(em)) { o.add(em); setMeta('mailOut', JSON.stringify([...o].slice(-20000))); } return page('Listo. Ya no recibirás más correos nuestros.'); }
+      if (lid === 'e') { const parts = p.split('/'); let em = ''; try { em = Buffer.from(String(parts[3] || ''), 'base64url').toString('utf8').toLowerCase(); } catch {} if (!MAIL_RE.test(em) || String(parts[4] || '') !== bajaTok('e:' + em)) return page('Este enlace no es válido.'); const o = mailOutOwn(); if (!o.has(em)) { o.add(em); setMeta('mailOut', JSON.stringify([...o].slice(-20000))); } return page('Listo. Ya no recibirás más correos nuestros.'); }
       const l = /^[\w-]{1,40}$/.test(lid || '') && getDoc('leads', lid); if (!l || String(tok || '') !== bajaTok(lid)) return page('Este enlace no es válido.'); if (!l.noMail) { l.noMail = true; l.noMailAt = Date.now(); setDoc('leads', lid, l); } return page('Listo. Ya no recibirás más correos nuestros.'); }
     if (p === '/api/login' && req.method === 'POST') {
       if (limited(ip)) return send(res, 429, { error: 'Demasiados intentos. Espera 10 minutos.' });
@@ -939,6 +962,10 @@ http.createServer(async (req, res) => {
             const K = ['requests', 'delivered', 'uniqueOpens', 'opens', 'uniqueClicks', 'clicks', 'softBounces', 'hardBounces', 'blocked', 'unsubscribed', 'spamReports'], days = (j.reports || []).map(d => { const o = { date: String(d.date || '').slice(0, 10) }; for (const k of K) o[k] = +d[k] || 0; return o; }).sort((x, z) => x.date < z.date ? -1 : 1), total = {}; for (const k of K) total[k] = days.reduce((n, d) => n + d[k], 0);
             return send(res, 200, { from, to, days, total }); } catch (e) { return send(res, 200, { error: 'No se pudo consultar Brevo: ' + e.message, from, to }); } }
         if (p === '/api/mail/aud') { const a = await mailAudienceAny(me, b), day = mailDay(); return send(res, 200, { n: a.list.length, sin: a.sin, baja: a.baja, total: a.total, landing: a.landing || 0, muestra: a.list.slice(0, 6).map(x => x.name || x.email), ready: mailReady(), hoy: day.n, tope: MAIL_DAILY() }); }
+        if (p === '/api/mail/bad') { try { if (b.op === 'sync') await badSync(); } catch (e) { return send(res, 400, { error: e.message }); }
+          if (b.op === 'restore') { const em = String(b.email || '').toLowerCase(), m = mailBad(); if (!m[em]) return send(res, 404, { error: 'Ese correo ya no está en la lista' }); if (BAD_FIJO.includes(m[em].k)) return send(res, 400, { error: 'Esa persona pidió no recibir correos; no se puede volver a incluir.' }); delete m[em]; setMeta('mailBad', JSON.stringify(m)); const ok = jMeta('mailBadOk'); ok[em] = Date.now(); setMeta('mailBadOk', JSON.stringify(ok)); }
+          const m = mailBad(), nom = {}; for (const l of all('leads')) { const e = String(l.data.email || '').trim().toLowerCase(); if (e && m[e] && fOk(me, l.data.funnel)) nom[e] = l.data.name || ''; } for (const c of all('contacts')) if (m[c.data.email] && !nom[c.data.email]) nom[c.data.email] = c.data.name || '';
+          return send(res, 200, { at: +meta('mailBadAt') || 0, list: Object.keys(m).map(e => ({ email: e, name: nom[e] || '', ...m[e] })).sort((x, y) => y.at - x.at) }); }
         if (p === '/api/mail/import') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); let n = 0, t = 0; for (const c of (Array.isArray(b.contacts) ? b.contacts : []).slice(0, 5000)) { t++; if (contactUp(c[0], c[1], Date.parse(c[2]) || 0)) n++; } return send(res, 200, { nuevos: n, recibidos: t, total: all('contacts').length }); }
         if (p === '/api/mail/list') return send(res, 200, { list: all('campaigns').map(x => ({ id: x.id, subject: x.data.subject, at: x.data.at, by: x.data.by, aud: x.data.aud, total: x.data.list.length, sent: x.data.sent || 0, fail: x.data.fail || 0, skip: x.data.skip || 0, status: x.data.status, note: x.data.note || '' })).sort((x, y) => y.at - x.at).slice(0, 40) });
         if (!mailReady()) return send(res, 400, { error: 'El correo (Brevo) no está conectado en Vértice' });
@@ -1032,6 +1059,7 @@ http.createServer(async (req, res) => {
         if (b.op === 'delete') { if (b.sure !== docs.length) return send(res, 400, { error: 'La lista cambió. Vuelve a seleccionar los leads.' }); for (const x of docs) delDoc('leads', x.id); return send(res, 200, { ok: true, n: docs.length }); }
         return send(res, 400, { error: 'Acción inválida' });
       }
+      if (p === '/api/lead/mailok') { const x = mailBad()[String(b.email || '').trim().toLowerCase()]; return send(res, 200, { k: x ? x.k : '' }); }
       if (p === '/api/geo/cities') { const c = String(b.c || '').toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) return send(res, 400, { error: 'País inválido' }); if (!GEO.d) { try { GEO.d = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'seed', 'cities.json.gz'))).toString('utf8')); } catch { GEO.d = {}; } } return send(res, 200, { cities: GEO.d[c] || [] }); }
       if (p === '/api/wa/status') return send(res, 200, { instances: await instances() });
       if (p === '/api/wa/create') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const name = String(b.name || '').replace(/[^\w-]/g, '').slice(0, 30); if (!name) return send(res, 400, { error: 'Nombre inválido' }); await evo('POST', '/instance/create', { instanceName: name, integration: 'WHATSAPP-BAILEYS', qrcode: false }); return send(res, 200, { ok: true }); }
@@ -1124,6 +1152,13 @@ http.createServer(async (req, res) => {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim().slice(0, 4000);
         if (lead && b.op === 'del') { const nid = String(b.nid || ''), at = Number(b.at) || 0; lead.notes = (lead.notes || []).filter(n => n.id !== nid); if (at) { lead.log = (lead.log || []).filter(m => !(m.from === 'note' && m.at === at)); lead.noteDel = [...(lead.noteDel || []), at].slice(-200); } if (b.legacy) lead.note = ''; setDoc('leads', String(b.id), lead); return send(res, 200, { ok: true }); }
         if (!lead || !text) return send(res, 400, { error: 'Falta el lead o la nota' }); const title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (b.op === 'edit') { /* la nota editada queda con la fecha de hoy y con el nombre de quien la editó */
+          const nid = String(b.nid || ''), old = Number(b.at) || 0, isLog = m => m.from === 'note' && m.at === old, cur = nid && (lead.notes || []).find(n => n.id === nid);
+          if (cur ? cur.at !== old : !(b.legacy ? String(lead.note || '').trim() : (lead.log || []).some(isLog))) return send(res, 409, { error: 'Esa nota cambió o se borró mientras la editabas. Copia tu texto, cierra y vuelve a abrirla.' });
+          const now = Date.now(), nn = { ...(title ? { title } : {}), text, at: now, by: me.email, ed: 1 };
+          lead.notes = [...(lead.notes || []).filter(n => n !== cur), { id: cur ? nid : newId(), ...nn }].slice(-150);
+          if (b.legacy) lead.note = ''; else if (old) { lead.log = (lead.log || []).filter(m => !isLog(m)); lead.noteDel = [...(lead.noteDel || []), old].slice(-200); }
+          lead.log = [...(lead.log || []), { from: 'note', ...nn }].slice(-200); setDoc('leads', String(b.id), lead); return send(res, 200, { ok: true }); }
         const at = Date.now(); lead.notes = [...(lead.notes || []), { id: newId(), ...(title ? { title } : {}), text, at, by: me.email }].slice(-150);
         lead.log = [...(lead.log || []), { from: 'note', ...(title ? { title } : {}), text, at, by: me.email }].slice(-200); setDoc('leads', String(b.id), lead);
         return send(res, 200, { ok: true });
