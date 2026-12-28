@@ -185,5 +185,18 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     const r = post({ ...d, programa: '', note: (x.t === 'ahorro' ? 'Ahorro: ' : 'Abono: ') + x.n }, who); if (r !== 'SAVED:movimiento') return r;
       const a = saveDeudas({ op: 'abono', id: x.id, monto: d.amount, fecha: S(d.date).slice(0, 10), tx: d.id }, who); if (!a.startsWith('SAVED')) return r;
       const f = faltaDe(deudas(), x), v = '$' + f.toLocaleString('es-CO'); return r + '|' + (f ? (x.t === 'ahorro' ? 'Para la meta faltan ' : 'Quedan por pagar ') + v : x.t === 'ahorro' ? '🎉 ¡Meta completa!' : '🎉 ¡Deuda pagada!'); }
-  return { pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, deBot, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  /* ---------- día de pago ----------
+     Un artista toca hoy si es su día, su contrato está activo, le falta saldo y esta cuota no está cubierta. Cubierta = pagó la cuota en los 20 días antes,
+     o lo pagado en cuotas desde que empezó el cobro alcanza hasta este mes (así un pago tarde del mes pasado no tapa el de este). */
+  const diaVale = v => { const n = Math.round(+v); return n >= 1 && n <= 31 ? n : 0; };
+  const esHoy = (dia, hoy) => !!dia && Math.min(dia, new Date(Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7), 0)).getUTCDate()) === +hoy.slice(8, 10);
+  function cobro(c, hoy) { const dia = diaVale(c.diaPago), cuota = +c.cuota || 0, P = (c.pagos || []).filter(p => p && p.monto > 0), sum = l => l.reduce((s, p) => s + (+p.monto || 0), 0), mes = hoy.slice(0, 7), ini = S(c.mesInicioCobro || '');
+    const saldo = Math.max((+c.total || 0) - (+c.abonoHistorico || 0) - sum(P), 0), F = p => S(p.fecha || '').slice(0, 10), K = P.filter(p => p.tipo !== 'capital');
+    const des = new Date(Date.parse(hoy + 'T00:00:00Z') - 20 * 864e5).toISOString().slice(0, 10), cerca = sum(K.filter(p => F(p) >= des && F(p) <= hoy));
+    const n = /^\d{4}-\d\d$/.test(ini) ? (+mes.slice(0, 4) - +ini.slice(0, 4)) * 12 + +mes.slice(5) - +ini.slice(5) + 1 : 0, alDia = n > 0 && sum(K.filter(p => F(p) >= ini + '-01')) >= n * cuota;
+    return { id: S(c.id), nombre: S(c.nombreArt || c.nombre || ''), dia, moneda: c.moneda || 'COP', falta: Math.min(Math.max(cuota - cerca, 0) || cuota, saldo), abono: cerca,
+      toca: c.estado === 'activo' && esHoy(dia, hoy) && saldo > 0 && !(ini && mes < ini) && !(cuota > 0 && (cerca >= cuota || alDia)) }; }
+  const cobrosHoy = hoy => artistas().map(c => cobro(c, hoy)).filter(x => x.toca);
+  const setDia = (id, dia, who) => tx(() => { const l = artistas(), c = l.find(x => S(x.id) === S(id)); if (!c) return false; if ((+c.diaPago || 0) !== dia) { c.diaPago = dia; setArt(l, who, 'dia de pago'); } return true; });
+  return { artistas, cobrosHoy, setDia, esHoy, diaVale, hoyBog, pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, deBot, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };

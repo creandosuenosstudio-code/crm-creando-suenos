@@ -156,7 +156,7 @@ const HOOKDBG = [];
 try { for (const l of all('leads')) if (l.data.gid && (l.data.tags || []).includes('Grupo')) { l.data.tags = l.data.tags.filter(t => t !== 'Grupo'); setDoc('leads', l.id, l.data); } } catch {}
 try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
 const mergeLogs = (a, b) => { const seen = new Set(), out = []; for (const e of [...(a || []), ...(b || [])].sort((x, y) => (x.at || 0) - (y.at || 0))) { const key = e.wid ? 'w' + e.wid : 'x' + e.at + e.from + e.text; if (seen.has(key)) continue; seen.add(key); out.push(e); } return out.slice(-200); };
-function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); setDoc('leads', intoId, b); { const fa = getDoc('cop_fichas', fromId); if (fa && !getDoc('cop_fichas', intoId)) putFicha(intoId, fa); } delDoc('leads', fromId); return true; }
+function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); if (!b.artId && (a.artId || !b.payDay)) { if (a.artId) b.artId = a.artId; if (a.payDay) b.payDay = a.payDay; } setDoc('leads', intoId, b); { const fa = getDoc('cop_fichas', fromId); if (fa && !getDoc('cop_fichas', intoId)) putFicha(intoId, fa); } delDoc('leads', fromId); return true; }
 async function nameGroup(id, gid) { try { const inst = settings().instance; const r = await evo('GET', '/group/findGroupInfos/' + encodeURIComponent(inst) + '?groupJid=' + encodeURIComponent(gid)); const nm = String((r && r.subject) || '').trim().slice(0, 80); const l = getDoc('leads', id); if (nm && l && (l.name === 'Grupo de WhatsApp' || !l.name)) { l.name = nm; setDoc('leads', id, l); } } catch {} }
 const dbg = (why, d) => { const k = (d && d.key) || {}, t = x => { x = String(x || ''); return x ? x.replace(/^[^@]*/, n => n.length + 'c') : ''; }; HOOKDBG.push({ at: Date.now(), why, fromMe: !!k.fromMe, rj: t(k.remoteJid), alt: t(k.remoteJidAlt), spn: t(k.senderPn), part: t(k.participant), keyKeys: Object.keys(k).join(','), dKeys: Object.keys(d || {}).join(','), msgKeys: Object.keys((d && d.message) || {}).join(','), type: (d && d.messageType) || '' }); if (HOOKDBG.length > 40) HOOKDBG.shift(); };
 const msgText = m => m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video] ' + (m.videoMessage.caption || '') : m.documentMessage ? '[Documento] ' + (m.documentMessage.caption || '') : m.stickerMessage ? '[Sticker]' : m.locationMessage || m.liveLocationMessage ? '[Ubicación]' : m.contactMessage || m.contactsArrayMessage ? '[Contacto] ' + ((m.contactMessage && m.contactMessage.displayName) || '') : m.pollCreationMessage || m.pollCreationMessageV3 ? '[Encuesta] ' + ((m.pollCreationMessage || m.pollCreationMessageV3).name || '') : (m.buttonsResponseMessage && m.buttonsResponseMessage.selectedDisplayText) || (m.listResponseMessage && m.listResponseMessage.title) || (m.templateButtonReplyMessage && m.templateButtonReplyMessage.selectedDisplayText) || '');
@@ -258,6 +258,17 @@ header .header-right{margin-left:auto}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#18365A;border-radius:6px}::-webkit-scrollbar-track{background:transparent}
 `;
 const fin = require('./fin.js')({ db, q, run, meta, setMeta, DATA });
+/* día de pago en la ficha del lead: si está enlazado con un artista de Finanzas (artId), es el mismo dato en los dos lados.
+   Al guardar artistas se pasa el día a la ficha, y un artista nuevo se enlaza solo si hay un único chat con su mismo número o correo */
+function paySync(auto) { try {
+  if (!fin.local()) return; const A = fin.artistas(), by = new Map(A.map(c => [String(c.id), c])), L = all('leads'), used = new Set();
+  for (const { id, data } of L) if (data.artId) { used.add(data.artId); const c = by.get(data.artId); if (c && (data.payDay || 0) !== fin.diaVale(c.diaPago)) { const d = getDoc('leads', id); d.payDay = fin.diaVale(c.diaPago); setDoc('leads', id, d); } }
+  if (!auto) return;
+  for (const c of A) { const dia = fin.diaVale(c.diaPago); if (!dia || c.estado !== 'activo' || used.has(String(c.id))) continue;
+    const tel = String(c.whatsapp || c.whatsappNum || '').replace(/\D/g, ''), em = String(c.correo || '').trim().toLowerCase(), M = L.filter(l => !l.data.gid && !l.data.artId && ((tel.length >= 8 && l.data.phone && samePhone(l.data.phone, tel)) || (em && String(l.data.email || '').toLowerCase() === em)));
+    if (M.length === 1) { const d = getDoc('leads', M[0].id); d.artId = String(c.id); d.payDay = dia; setDoc('leads', M[0].id, d); M[0].data.artId = d.artId; } }
+} catch (e) { console.error('día de pago', e.message); } }
+setTimeout(() => paySync(false), 3000);
 /* la app de Finanzas lee y guarda en Vértice en vez de Google */
 const finLocal = html => { if (!fin.local()) return html; let n = 0; const out = html.replace(/const SCRIPT_URL = '[^']*';/, () => { n++; return "const SCRIPT_URL = '/api/fin/data';"; }); if (!n) throw new Error('la app de finanzas cambió y no se pudo conectar a Vértice'); return out; };
 const finVePres = me => ['presupuesto', 'movimientos', 'reportes', 'dashboard'].some(x => me.fin.includes(x));
@@ -813,7 +824,7 @@ http.createServer(async (req, res) => {
         if (d.action === 'saveDeudas') return fam ? txt(200, fin.saveDeudas(d, me.email)) : txt(403, 'ERROR:sin permiso');
         if (d.action === 'saveFamilia') return fam ? txt(200, fin.saveFamilia(d, me.email)) : txt(403, 'ERROR:sin permiso');
         if (d.action === 'delete' && !fam && fin.ajeno(d.id, me.email)) return txt(200, 'SAVED:sin cambios');
-        return txt(200, fin.post(fam ? d : fin.completar(d), me.email));
+        { const r = fin.post(fam ? d : fin.completar(d), me.email); if (d.action === 'saveArtistas' && r.startsWith('SAVED')) paySync(true); return txt(200, r); }
       }
       if (p.startsWith('/api/fin/admin/')) {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const op = p.slice(15);
@@ -941,6 +952,21 @@ http.createServer(async (req, res) => {
         if ((l.docs || []).length >= 20) return send(res, 400, { error: 'Este lead ya tiene 20 archivos. Borra alguno antes de subir otro.' });
         const fid = crypto.randomBytes(10).toString('hex'); fs.writeFileSync(path.join(DOCS, fid + '.' + ext), buf);
         l.docs = [...(l.docs || []), { id: fid, name, ext, size: buf.length, at: Date.now(), by: me.email }]; setDoc('leads', lid, l); return send(res, 200, { ok: true, id: fid });
+      }
+      if (p === '/api/lead/pay') { /* día de pago de un lead (0 lo quita). Enlazar con un artista de Finanzas: solo el administrador */
+        if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' });
+        const lid = String(b.id || ''), l = getDoc('leads', lid); if (!l || !fOk(me, l.funnel)) return send(res, 404, { error: 'Ese lead ya no existe' });
+        if (b.art !== undefined) { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const c = fin.artistas().find(x => String(x.id) === String(b.art)); if (!c) return send(res, 400, { error: 'Ese artista no existe en Finanzas' });
+          for (const o of all('leads')) if (o.id !== lid && o.data.artId === String(c.id)) { const d = getDoc('leads', o.id); delete d.artId; delete d.payDay; setDoc('leads', o.id, d); }
+          l.artId = String(c.id); l.payDay = fin.diaVale(c.diaPago); setDoc('leads', lid, l); return send(res, 200, { ok: true, day: l.payDay }); }
+        const day = b.day === 0 ? 0 : fin.diaVale(b.day); if (b.day !== 0 && !day) return send(res, 400, { error: 'Elige un día del 1 al 31' });
+        if (l.artId && fin.artistas().some(x => String(x.id) === l.artId)) { if (!me.perms.includes('finanzas') || !me.fin.includes('clientes')) return send(res, 403, { error: 'Este día viene de Finanzas. Pídele a un administrador que lo cambie.' }); fin.setDia(l.artId, day, me.email); }
+        l.payDay = day; setDoc('leads', lid, l); return send(res, 200, { ok: true, day });
+      }
+      if (p === '/api/cobros') { /* quiénes pagan hoy: artistas de Finanzas que aún deben su cuota y leads con día de pago puesto a mano */
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const hoy = fin.hoyBog(), L = all('leads'), A = fin.local() ? fin.cobrosHoy(hoy) : [], ids = new Set((fin.local() ? fin.artistas() : []).map(c => String(c.id)));
+        return send(res, 200, { hoy, list: [...A.map(x => { const l = L.find(y => y.data.artId === x.id); return { id: x.id, lead: l ? l.id : '', name: x.nombre || (l && l.data.name) || 'Sin nombre', falta: x.falta, abono: x.abono, moneda: x.moneda }; }),
+          ...L.filter(y => !(y.data.artId && ids.has(y.data.artId)) && fin.esHoy(fin.diaVale(y.data.payDay), hoy)).map(y => ({ id: y.id, lead: y.id, name: y.data.name || 'Sin nombre', falta: 0, abono: 0, moneda: '' }))].sort((x, y) => x.name.localeCompare(y.name, 'es')) });
       }
       if (p === '/api/lead/merge') {
         if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' });
