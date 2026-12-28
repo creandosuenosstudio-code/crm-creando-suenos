@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
       else if (d.gasto) { const t = { id: Date.now(), type: 'expense', desc: 'Gasto', amount: m, currency: 'COP', amountCOP: m, cat: 'Deudas', date: d.fecha, note: 'Abono a deuda', who: S(d.who || '').slice(0, 30) }; const r = addTx(t, who); if (r !== 'SAVED:movimiento') return 'ERROR:gasto'; log(who, 'add', t); a.tx = S(t.id); a.auto = true; }
       n.abonos.push(a); }
     else if (d.op === 'borrarAbono') { const a = n.abonos.find(x => x.id === S(d.id)); if (!a) return 'SAVED:ya no existe'; n.abonos = n.abonos.filter(x => x !== a); if (a.auto) { run('UPDATE fin_tx SET del=1 WHERE id=?', a.tx); log(who, 'delete', { id: a.tx }); } }
+    else if (d.op === 'orden') { if (!Array.isArray(d.ids)) return 'ERROR:formato'; n.orden = [...new Set(d.ids.map(S))].filter(i => de(i)); }
     else if (d.op === 'ignorar') n.ignorar = ids(n.ignorar, [d.tx]).slice(-500);
     else if (d.op === 'meta') { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(S(d.meta))) return 'ERROR:formato'; n.meta = d.meta; }
     else return 'ERROR:acción';
