@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   // estaba vencido ese día, y solo lo que sobra es capital. cuotasAntes guarda el valor viejo cuando la cuota cambia: [{ hasta: 'AAAA-MM', cuota }].
   // ESTA FUNCIÓN ESTÁ IGUAL en fin.js (Vértice) y en finanzas_CS_compartida.html (Finanzas): si se cambia una, cambiar la otra.
   function cuotasPendientes(c, hoy) {
-    const ini = String(c.mesInicioCobro || ''), dia = +c.diaPago || 0; if (c.estado !== 'activo' || !(dia >= 1 && dia <= 31) || !(+c.cuota > 0) || !/^\d{4}-\d\d$/.test(ini)) return [];
+    const ini = String(c.mesInicioCobro || ''), dia = +c.diaPago || 0; if (c.estado !== 'activo' || c.sinCobro || !(dia >= 1 && dia <= 31) || !(+c.cuota > 0) || !/^\d{4}-\d\d$/.test(ini)) return [];
     const P = (c.pagos || []).filter(p => p && +p.monto > 0).map(p => ({ f: String(p.fecha || '').slice(0, 10), m: +p.monto, cap: p.tipo === 'capital' })).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : a.cap - b.cap);
     let saldo = (+c.total || 0) - (+c.abonoHistorico || 0) - P.reduce((s, p) => s + p.m, 0); if (!(saldo > 0)) return [];
     const antes = (c.cuotasAntes || []).slice().sort((a, b) => a.hasta < b.hasta ? -1 : 1), V = []; let [y, m] = ini.split('-').map(Number);
