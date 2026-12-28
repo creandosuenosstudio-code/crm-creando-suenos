@@ -39,7 +39,20 @@ CREATE TABLE IF NOT EXISTS fin_bad(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     return 'SAVED:movimiento';
   }
   const setArt = (l, who, op) => { const old = artistas(); if (same(old, l)) return; log(who, op + ':antes', old); put('artistas', l); };
-  const setCfg = (c, who, op) => { const old = config(), t = x => ({ ...x, timestamp: 0, budgets_timestamp: 0, metas_timestamp: 0 }); if (!same(t(old), t(c))) log(who, op + ':antes', old); put('config', c); };
+  /* Presupuesto familia: vive aparte de la configuración de la empresa, no se copia a Google y solo lo entrega el servidor a quien tiene permiso */
+  const FAM = 'Juanpa y Valen', sinFam = b => { const o = { ...b }; for (const k of Object.keys(o)) if (o[k] && typeof o[k] === 'object' && o[k]._familia) { o[k] = { ...o[k] }; delete o[k]._familia; } return o; };
+  const familia = () => doc('familia', { topes: {}, cats: null });
+  const nom = x => S(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, 40), okKey = k => k && !['__proto__', 'constructor', 'prototype'].includes(k);
+  function saveFamilia(d, who) { return tx(() => { const old = familia(), n = { ...old, topes: { ...old.topes } };
+    if (Array.isArray(d.cats)) n.cats = [...new Set(d.cats.map(nom).filter(okKey))].slice(0, 60);
+    if (d.topes !== undefined) { if (!/^\d{4}-\d\d$/.test(S(d.mes)) || !d.topes || typeof d.topes !== 'object' || Array.isArray(d.topes)) return 'ERROR:formato'; const t = {}; for (const [k, v] of Object.entries(d.topes)) if (okKey(nom(k)) && +v > 0 && isFinite(+v)) t[nom(k)] = Math.round(+v); n.topes[d.mes] = t; }
+    if (!same(old, n)) { log(who, 'familia:antes', old); put('familia', n); } return 'SAVED:familia'; }); }
+  /* para quien no es de la familia: un solo total por mes, sin detalle ni valores sueltos */
+  function rowsSinFam() { const out = [], by = new Map(); for (const r of rows()) { if (r[4] !== FAM || r[1] !== 'expense') { out.push(r); continue; } const m = S(r[5]).slice(0, 7), v = r[8] === 'USD' ? +r[12] || 0 : +r[3] || 0; let a = by.get(m); if (!a) { a = ['fam-' + m, 'expense', 'Gasto', 0, FAM, r[5], '', '', 'COP', '', '', '', '', '']; by.set(m, a); out.push(a); } a[3] += v; if (S(r[5]) > S(a[5])) a[5] = r[5]; } return out; }
+  const ajeno = (id, who) => { if (/^fam-/.test(S(id))) return true; const r = q('SELECT row,who FROM fin_tx WHERE id=?', S(id))[0]; return !!r && JSON.parse(r.row)[4] === FAM && r.who !== who; };
+  function migrarFam() { if (!local() || q("SELECT 1 FROM fin_doc WHERE k='familia'")[0]) return; tx(() => { const c = config(), topes = {}; for (const [m, b] of Object.entries(c.budgets || {})) if (/^\d{4}-\d\d$/.test(m) && b && b._familia) topes[m] = b._familia; put('familia', { topes, cats: null });
+    if (Object.keys(topes).length) { setCfg(c, 'sistema', 'familia aparte'); run("DELETE FROM fin_out WHERE k='saveBudgets'"); run('INSERT INTO fin_out(k,body) VALUES(?,?)', 'saveBudgets', J({ action: 'saveBudgets' })); } }); }
+  const setCfg = (c, who, op) => { if (c.budgets) c = { ...c, budgets: sinFam(c.budgets) }; const old = config(), t = x => ({ ...x, timestamp: 0, budgets_timestamp: 0, metas_timestamp: 0 }); if (!same(t(old), t(c))) log(who, op + ':antes', old); put('config', c); };
   const filled = x => x && typeof x === 'object' && Object.keys(x).length > 0;
   const OPS = {
     add: (d, w) => addTx(d, w),
@@ -70,7 +83,7 @@ CREATE TABLE IF NOT EXISTS fin_bad(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   async function gGet(a) { const r = await fetch(gurl() + '?action=' + a + '&t=' + Date.now(), { signal: AbortSignal.timeout(45000) }); if (!r.ok) throw new Error('Google respondió ' + r.status); let j; try { j = JSON.parse(await r.text()); } catch { throw new Error('Google no devolvió los datos (' + a + ')'); } return j; }
   const okRows = t => Array.isArray(t) && t.length > 1 && Array.isArray(t[0]) && t[0][0] === 'ID';
   const save = (name, o) => { const f = path.join(BAK, name + '.json.gz'), t = f + '.tmp'; fs.writeFileSync(t, zlib.gzipSync(J(o))); fs.renameSync(t, f); };
-  const dump = () => ({ at: new Date().toISOString(), get: rows(), getArtistas: artistas(), getConfig: config(), getSkool: skool(), artDel: artDel(), borrados: q('SELECT row FROM fin_tx WHERE del=1').map(r => JSON.parse(r.row)) });
+  const dump = () => ({ at: new Date().toISOString(), get: rows(), getArtistas: artistas(), getConfig: config(), getSkool: skool(), familia: familia(), artDel: artDel(), borrados: q('SELECT row FROM fin_tx WHERE del=1').map(r => JSON.parse(r.row)) });
   const compare = g => { const m = new Map(rows().slice(1).map(r => [S(r[0]), r])), G = g.get.slice(1).filter(r => S(r[0])); return {
     movimientos: [G.length, m.size], distintos: G.filter(r => !same(r, m.get(S(r[0])))).length, artistas: [g.getArtistas.length, artistas().length, same(g.getArtistas, artistas())], pagos: [g.getArtistas, artistas()].map(l => l.reduce((n, a) => n + (a.pagos || []).length, 0)), config: same(g.getConfig, config()), skool: [g.getSkool.clientes.length, skool().clientes.length, same(g.getSkool, skool())] }; };
   async function importar(activar) {
@@ -117,11 +130,12 @@ CREATE TABLE IF NOT EXISTS fin_bad(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   }
   function daily() { const d = new Date(Date.now() - 5 * 3600e3), day = d.toISOString().slice(0, 10); if (d.getUTCHours() < 3 || meta('finBak') === day) return; save('fin-' + day, dump()); setMeta('finBak', day);
     const old = fs.readdirSync(BAK).filter(f => /^fin-.*\.gz$/.test(f)).sort(); for (const f of old.slice(0, -90)) fs.unlinkSync(path.join(BAK, f)); run("DELETE FROM fin_log WHERE op LIKE '%:antes' AND at<?", Date.now() - 60 * 864e5); }
+  migrarFam();
   let last = 0;
   async function tick(force) { if (!local() || busy) return; busy = true; try { daily(); await pushOut(); const wait = +meta('finBot') ? 10 * 60e3 : 55e3; if (force || Date.now() - last > wait) { last = Date.now(); await pull(force || Date.now() - fullAt > 15 * 60e3); } st.error = ''; } catch (e) { st.error = S(e.message).slice(0, 200); } finally { busy = false; } }
   if (!process.env.FIN_NOTICK) setInterval(() => tick().catch(() => {}), 20e3).unref();
   if (!meta('finKey')) setMeta('finKey', crypto.randomBytes(24).toString('hex'));
   const keyOk = k => { const h = x => crypto.createHash('sha256').update(S(x)).digest(); return crypto.timingSafeEqual(h(k || ''), h(meta('finKey'))); };
   const status = () => ({ modo: local() ? 'vertice' : 'google', desde: +meta('finAt') || 0, movimientos: rows().length - 1, artistas: artistas().length, skool: skool().clientes.length, porCopiar: q('SELECT COUNT(*) n FROM fin_out')[0].n, noCopiados: q('SELECT COUNT(*) n FROM fin_bad')[0].n, copias: fs.readdirSync(BAK).filter(f => f.endsWith('.gz')).sort().slice(-5), bot: +meta('finBot') || 0, ...st });
-  return { local, get, post, importar, status, tick, dump, keyOk, compare: async () => { const g = {}; for (const a of ['get', 'getArtistas', 'getConfig', 'getSkool']) g[a] = await gGet(a); return compare(g); }, bot: () => setMeta('finBot', S(Date.now())), volver: () => { if (q('SELECT 1 FROM fin_out LIMIT 1')[0]) throw new Error('Todavía hay cambios por copiar a Google'); setMeta('finMode', 'google'); }, backup: () => save('fin-manual-' + Date.now(), dump()) };
+  return { local, get, post, familia, saveFamilia, rowsSinFam, ajeno, importar, status, tick, dump, keyOk, compare: async () => { const g = {}; for (const a of ['get', 'getArtistas', 'getConfig', 'getSkool']) g[a] = await gGet(a); return compare(g); }, bot: () => setMeta('finBot', S(Date.now())), volver: () => { if (q('SELECT 1 FROM fin_out LIMIT 1')[0]) throw new Error('Todavía hay cambios por copiar a Google'); setMeta('finMode', 'google'); }, backup: () => save('fin-manual-' + Date.now(), dump()) };
 };

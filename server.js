@@ -106,13 +106,16 @@ const settings = () => getDoc('settings', 'main') || {};
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 const FIN_PARTS = ['dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes'];
 const finOf = u => { if (u.role === 'admin') return [...FIN_PARTS]; try { const a = JSON.parse(u.fin); return Array.isArray(a) ? FIN_PARTS.filter(x => a.includes(x)) : []; } catch { return []; } };
+/* Presupuesto familia: solo Juanpa (usuario principal) y Valentina, por correo. Se fija una única vez y no se puede dar desde Equipo, ni siquiera a otro administrador */
+if (meta('finFam') == null || meta('finFam') === '') { const v = q("SELECT email,name FROM users WHERE role='admin' AND email<>?", ADMIN || '').filter(x => /^valen/i.test(String(x.name || '').trim())); if (v.length === 1) setMeta('finFam', JSON.stringify([v[0].email])); }
+const famOk = email => { if (!email) return false; if (email === ADMIN) return true; try { return JSON.parse(meta('finFam') || '[]').includes(email); } catch { return false; } };
 const funnelsOf = u => { if (u.role === 'admin') return null; try { const a = JSON.parse(u.funnels); return Array.isArray(a) ? a.map(String) : null; } catch { return null; } };
 const calOf = u => { const cals = (getDoc('settings', 'main') || {}).calendars || []; if (u.cal === 'none') return ''; if (u.cal && cals.some(c => c.id === u.cal)) return u.cal; const n = String(u.name || '').trim().toLowerCase().split(/\s+/)[0]; const m = n && cals.find(c => String(c.name || '').toLowerCase().split(/\s+/)[0] === n); return m ? m.id : ''; };
 const fOk = (me, fid) => !me.funnels || me.funnels.includes(String(fid));
 function userOf(req) {
   const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
   const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
-  const u = q('SELECT email,name,role,perms,cal,funnels,fin FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
+  const u = q('SELECT email,name,role,perms,cal,funnels,fin FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); if (famOk(u.email)) u.fin.push('familia'); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
 }
 const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
@@ -261,9 +264,9 @@ const finLocal = html => { if (!fin.local()) return html; let n = 0; const out =
 const finVePres = me => ['presupuesto', 'movimientos', 'reportes', 'dashboard'].some(x => me.fin.includes(x));
 function finSkin(html, me) {
   const first = String(me.name || '').trim().split(/\s+/)[0], known = ['Juanpa', 'Valen', 'Jhonfer'].find(n => n.toLowerCase() === first.toLowerCase());
-  const ok = me.fin, no = FIN_PARTS.filter(x => !ok.includes(x)), home = ok[0];
-  const hide = no.map(x => 'header nav button:nth-child(' + (FIN_PARTS.indexOf(x) + 1) + '),#' + x).join(',');
-  const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + (hide ? hide + '{display:none!important}' : '') + (ok.length < 2 ? 'header nav{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<script>window.__VERTICE=1</script><title>Finanzas · Vértice</title>';
+  const ok = me.fin, fam = ok.includes('familia'), no = [...FIN_PARTS, 'familia'].filter(x => !ok.includes(x)), home = ok[0];
+  const hide = no.map(x => 'header nav button[onclick*="\'' + x + '\'"],#' + x).join(',');
+  const add = '<style id="vertice-skin">' + FIN_CSS + (known ? 'header .user-badge{display:none!important}' : '') + (hide ? hide + '{display:none!important}' : '') + (ok.length < 2 ? 'header nav{display:none!important}' : '') + '</style>' + (known ? '<script>try{localStorage.setItem("cs_who",' + JSON.stringify(known) + ')}catch(e){}</script>' : '') + '<script>window.__VERTICE=1;window.__FAMILIA=' + fam + '</script><title>Finanzas · Vértice</title>';
   const js = '<script>(function(){var o=window.showSection;if(typeof o!=="function")return;var ok=' + JSON.stringify(ok) + ',home=' + JSON.stringify(home) + ';' + (ok.includes('presupuesto') ? 'window.gfDesbloqueado=function(){return true};' : '')
     + 'window.showSection=function(id){return o(ok.indexOf(id)<0?home:id)};var go=function(){try{var a=document.querySelector(".section.active");if(!a||ok.indexOf(a.id)<0)o(home)}catch(e){}};go();window.addEventListener("load",go);var ov=document.querySelector(".loading-overlay");if(ov)new MutationObserver(go).observe(ov,{attributes:true});})();</script>';
   let i = html.indexOf('</head>'); if (i < 0) return html; html = html.slice(0, i) + add + html.slice(i);
@@ -799,13 +802,17 @@ http.createServer(async (req, res) => {
         const txt = (c, t) => { res.writeHead(c, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(t); };
         if (!me.perms.includes('finanzas') || !me.fin.length) return txt(403, 'ERROR:sin permiso');
         if (!fin.local()) return txt(503, 'ERROR:finanzas todavía no está en Vértice');
-        if (req.method === 'GET') { let d = fin.get(u.searchParams.get('action')); if (d === null) return txt(404, 'ERROR:acción'); if (u.searchParams.get('action') === 'getConfig' && !finVePres(me)) { d = { ...d }; delete d.budgets; } return send(res, 200, d); }
+        const fam = me.fin.includes('familia');
+        if (req.method === 'GET') { if (u.searchParams.get('action') === 'getFamilia') return fam ? send(res, 200, fin.familia()) : txt(403, 'ERROR:sin permiso'); if (!fam && u.searchParams.get('action') === 'get') return send(res, 200, fin.rowsSinFam()); let d = fin.get(u.searchParams.get('action')); if (d === null) return txt(404, 'ERROR:acción'); if (u.searchParams.get('action') === 'getConfig' && !finVePres(me)) { d = { ...d }; delete d.budgets; } return send(res, 200, d); }
         const d = await readBody(req, 20e6); if (d.action === 'saveBudgets' && !finVePres(me)) return txt(403, 'ERROR:sin permiso');
+        if (d.action === 'saveFamilia') return fam ? txt(200, fin.saveFamilia(d, me.email)) : txt(403, 'ERROR:sin permiso');
+        if (d.action === 'delete' && !fam && fin.ajeno(d.id, me.email)) return txt(200, 'SAVED:sin cambios');
         return txt(200, fin.post(d, me.email));
       }
       if (p.startsWith('/api/fin/admin/')) {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const op = p.slice(15);
         if (req.method === 'GET' && op === 'estado') return send(res, 200, fin.status());
+        if (req.method === 'GET' && op === 'copia' && !me.fin.includes('familia')) return send(res, 403, { error: 'Sin permiso' });
         if (req.method === 'GET' && op === 'copia') return send(res, 200, fin.dump(), { 'content-disposition': 'attachment; filename="finanzas-vertice-' + new Date().toISOString().slice(0, 10) + '.json"' });
         if (req.method === 'GET' && op === 'clave-bot') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' }); return res.end('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clave del bot · Vértice</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#040A13;color:#EAF3FB;font:16px/1.5 Inter,Arial,sans-serif"><main style="max-width:460px;padding:26px;border:1px solid #18365A;border-radius:14px;background:#0C1C2E"><h1 style="font-size:22px;margin:0 0 8px">Clave del bot de Telegram</h1><p style="color:#C3D8EA;margin:0 0 16px">Cópiala y pégala en Make. No la compartas con nadie.</p><input id="k" type="password" readonly aria-label="Clave" value="' + esc(meta('finKey')) + '" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #1D4468;background:#10263C;color:#EAF3FB"><button id="b" style="margin-top:14px;width:100%;min-height:46px;border:0;border-radius:12px;background:linear-gradient(135deg,#22D3FF,#4C8DFF);color:#021824;font-weight:700;font-size:16px;cursor:pointer">Copiar clave</button></main><script>b.onclick=async()=>{await navigator.clipboard.writeText(k.value);b.textContent="Copiada"}</script></body></html>'); }
         if (req.method !== 'POST') return send(res, 404, { error: 'No existe' });
