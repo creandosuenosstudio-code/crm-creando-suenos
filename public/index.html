@@ -38,6 +38,7 @@ button{cursor:pointer}
 .lunes h2{font-size:30px;line-height:1.25;text-wrap:balance}.lunes blockquote{margin:0;padding-top:24px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font-size:16px;line-height:1.6;color:var(--soft);text-wrap:pretty}.lunes cite{font-style:normal;font-weight:600;font-size:14px;color:var(--warn)}
 .lunben{font-size:15px;font-weight:600;color:var(--text);text-wrap:balance}
 .lunbtn{min-width:230px;font-variant-numeric:tabular-nums}.lunbtn:disabled{cursor:default;color:var(--text);border-color:var(--line);box-shadow:none;background:linear-gradient(90deg,#17507F var(--p,0%),#0F2740 var(--p,0%))}
+.lunpan{gap:10px;flex:none}.lunpan p{margin:0}.lunpan h2{font-size:21px;line-height:1.3;text-wrap:balance}.lunver{color:var(--soft);line-height:1.55;text-wrap:pretty}.lunver cite{font-style:normal;font-weight:600;color:var(--warn);white-space:nowrap}
 @media (max-width:760px){.lunes{padding:32px 22px 26px;gap:20px}.lunes h2{font-size:24px}.lunes .btn{align-self:stretch}}
 </style>
 </head>
@@ -524,6 +525,7 @@ function viewResumen(){
   main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Hola '+String(S.me.name||'').trim().split(/\s+/)[0]+', aquí tu progreso semanal'),
       canNotif&&np==='default'&&h('button',{class:'btn',onclick:()=>Notification.requestPermission().then(()=>viewResumen())},'Activar avisos del navegador')),
     h('p',{class:'mute',style:'margin:0'},'Lo tuyo: tu semana, tu agenda de hoy, tus tareas y los leads que te enviaron y están por atender.'+(np==='denied'?' Los avisos del navegador están bloqueados; igual te avisamos dentro de Vértice.':'')),
+    ...[lunesPanel()].filter(Boolean),
     weekPanel(),
     ...[pendPanel()].filter(Boolean),
     h('div',{class:'tiles'},
@@ -2057,13 +2059,17 @@ const LUNES=[
 /* mensaje al equipo que cierra el aviso; se turnan cada semana */
 const LUNBEN=['Que tengas una excelente semana. ¡Dios te bendiga!','Gracias por lo que haces en este equipo. ¡Dios te bendiga y feliz semana!','Que Dios respalde todo lo que hagas esta semana. ¡Vamos con toda, equipo!','Que esta semana veas la mano de Dios en cada detalle. ¡Bendiciones!','Eres parte importante de este sueño. ¡Que tengas una semana increíble!','Que Dios te dé fuerzas, ideas y alegría esta semana. ¡Un abrazo, equipo!'];
 let lunesOk='';
+/* mensaje de la semana en la que cae el día d (de lunes a domingo); null antes del primero, el 28 de diciembre de 2026 */
+function lunesDe(d){const n=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7)-Date.UTC(2026,11,28))/6048e5);if(n<0)return null;const L=LUNES[n%LUNES.length];return{f:L[0],v:L[1],c:L[2],b:LUNBEN[n%LUNBEN.length]};}
+/* el mismo mensaje, fijo en Progreso toda la semana para volver a leerlo */
+function lunesPanel(){const m=lunesDe(new Date());return m&&h('section',{class:'panel lunpan','aria-label':'Mensaje de la semana'},h('span',{class:'lunhi small'},'Mensaje de la semana'),h('h2',{},m.f),h('p',{class:'lunver'},m.v+' ',h('cite',{},m.c)),h('p',{class:'lunben'},m.b));}
 function lunesHoy(){if(!S.me||document.hidden)return;const d=new Date();if(d.getDay()!==1||d.getHours()<4)return;const day=dLocal(Date.now()),key='lunes_'+S.me.email;if(lunesOk===day)return;
   try{if(localStorage.getItem(key)===day){lunesOk=day;return;}}catch(e){}
   const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
-  const n=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,28))/6048e5),L=LUNES[((n%LUNES.length)+LUNES.length)%LUNES.length],nom=String(S.me.name||'').trim().split(/\s+/)[0];
+  const m=lunesDe(d);if(!m)return;const nom=String(S.me.name||'').trim().split(/\s+/)[0];
   /* como un anuncio: 10 segundos sin poder saltarlo; la cuenta solo corre con Vértice a la vista */
   let left=10,ok=false;const btn=h('button',{class:'btn pri lunbtn',disabled:true,onclick:()=>{if(left<=0){ok=true;q.close();}}},'Puedes continuar en 10');
-  const q=h('dialog',{id:'lunesDlg','aria-labelledby':'lunesF',closedby:'none'},h('div',{class:'lunes'},h('p',{class:'lunhi'},'Feliz inicio de semana'+(nom?', '+nom:'')),h('h2',{id:'lunesF'},L[0]),h('blockquote',{},h('p',{},L[1]),h('cite',{},L[2])),h('p',{class:'lunben'},LUNBEN[((n%LUNBEN.length)+LUNBEN.length)%LUNBEN.length]),btn));
+  const q=h('dialog',{id:'lunesDlg','aria-labelledby':'lunesF',closedby:'none'},h('div',{class:'lunes'},h('p',{class:'lunhi'},'Feliz inicio de semana'+(nom?', '+nom:'')),h('h2',{id:'lunesF'},m.f),h('blockquote',{},h('p',{},m.v),h('cite',{},m.c)),h('p',{class:'lunben'},m.b),btn));
   const iv=setInterval(()=>{if(document.hidden||document.getElementById('pausaDlg'))return;left--;btn.style.setProperty('--p',(10-left)*10+'%');if(left>0){btn.textContent='Puedes continuar en '+left;return;}clearInterval(iv);btn.disabled=false;btn.textContent='Empezar la semana';btn.focus();},1000);
   q.addEventListener('keydown',e=>{if(e.key==='Escape')e.preventDefault();});q.addEventListener('cancel',e=>e.preventDefault());
   q.addEventListener('close',()=>{if(!ok){q.showModal();return;}clearInterval(iv);try{localStorage.setItem(key,day);}catch(e){}q.remove();render();});lunesOk=day;document.body.append(q);q.showModal();}
