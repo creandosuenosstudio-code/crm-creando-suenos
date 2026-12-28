@@ -963,6 +963,13 @@ http.createServer(async (req, res) => {
         if (l.artId && fin.artistas().some(x => String(x.id) === l.artId)) { if (!me.perms.includes('finanzas') || !me.fin.includes('clientes')) return send(res, 403, { error: 'Este día viene de Finanzas. Pídele a un administrador que lo cambie.' }); fin.setDia(l.artId, day, me.email); }
         l.payDay = day; setDoc('leads', lid, l); return send(res, 200, { ok: true, day });
       }
+      if (p === '/api/lead/pausa') { /* pausa el contrato del artista enlazado hasta el día en que vuelve a pagar */
+        if (!me.perms.includes('finanzas') || !me.fin.includes('clientes')) return send(res, 403, { error: 'Para pausar el contrato necesitas acceso a Artistas en Finanzas.' });
+        const lid = String(b.id || ''), l = getDoc('leads', lid), f = String(b.desde || ''); if (!l || !fOk(me, l.funnel) || !l.artId) return send(res, 404, { error: 'Este chat no está enlazado con un contrato' });
+        if (!/^\d{4}-\d\d-\d\d$/.test(f) || isNaN(Date.parse(f)) || f <= fin.hoyBog()) return send(res, 400, { error: 'La fecha en que vuelve a pagar el contrato debe ser después de hoy.' });
+        const e = fin.pausar(l.artId, f, 'Contrato en pausa mientras paga: ' + String(b.nota || 'otro servicio').slice(0, 200), me.email); if (e) return send(res, 400, { error: e });
+        l.pausa = f; setDoc('leads', lid, l); return send(res, 200, { ok: true });
+      }
       if (p === '/api/cobros') { /* quiénes pagan hoy: artistas de Finanzas que aún deben su cuota y leads con día de pago puesto a mano */
         if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const hoy = fin.hoyBog(), L = all('leads'), A = fin.local() ? fin.cobrosHoy(hoy) : [], ids = new Set((fin.local() ? fin.artistas() : []).map(c => String(c.id)));
         return send(res, 200, { hoy, list: [...A.map(x => { const l = L.find(y => y.data.artId === x.id); return { id: x.id, lead: l ? l.id : '', name: x.nombre || (l && l.data.name) || 'Sin nombre', falta: x.falta, abono: x.abono, moneda: x.moneda }; }),
