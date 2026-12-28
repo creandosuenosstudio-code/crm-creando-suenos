@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function saveFamilia(d, who) { return tx(() => { const old = familia(), n = { ...old, topes: { ...old.topes } };
     if (Array.isArray(d.cats)) n.cats = [...new Set(d.cats.map(nom).filter(okKey))].slice(0, 60);
     if (d.topes !== undefined) { if (!/^\d{4}-\d\d$/.test(S(d.mes)) || !d.topes || typeof d.topes !== 'object' || Array.isArray(d.topes)) return 'ERROR:formato'; const t = {}; for (const [k, v] of Object.entries(d.topes)) if (okKey(nom(k)) && +v > 0 && isFinite(+v)) t[nom(k)] = Math.round(+v); n.topes[d.mes] = t; }
+    if (d.tipos && typeof d.tipos === 'object' && !Array.isArray(d.tipos)) { n.tipos = {}; for (const [k, v] of Object.entries(d.tipos).slice(0, 80)) if (okKey(nom(k)) && (v === 'recibo' || v === 'gasto')) n.tipos[nom(k)] = v; }
+    if (d.pago) { const k = nom(d.pago.cat); if (!/^\d{4}-\d\d$/.test(S(d.mes)) || !okKey(k)) return 'ERROR:formato'; n.pagos = { ...old.pagos, [d.mes]: { ...(old.pagos || {})[d.mes], [k]: !!d.pago.v } }; }
     if (!same(old, n)) { log(who, 'familia:antes', old); put('familia', n); } return 'SAVED:familia'; }); }
   /* para quien no es de la familia: "Juanpa y Valen" no existe, ni en movimientos ni en presupuestos ni en categorías */
   const rowsSinFam = () => rows().filter(r => r[4] !== FAM);
