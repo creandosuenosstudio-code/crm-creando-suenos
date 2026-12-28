@@ -1564,18 +1564,18 @@ function emPaintAud(){const el=document.getElementById('em_aud');if(!el)return;c
 const CS={};
 async function emCamp(){const run=EM.csRun=(EM.csRun||0)+1,L=(EM.list||[]).filter(c=>c.tag).slice(0,12);
   const pt=(id,r)=>{const el=document.getElementById('cs_'+id);if(!el)return;if(r.error){el.replaceChildren(h('span',{class:'mute small'},'No se pudieron consultar los resultados ahora ('+r.error+').'));return;}
-    const pc=(a,b)=>b?Math.round(a*100/b)+'%':'—',k=(n,l,x)=>h('div',{class:'panel',style:'padding:8px 10px;flex:1 1 105px;min-width:100px'},h('div',{style:'font-size:19px;font-weight:700'},String(n)),h('div',{class:'small'},l),x&&h('div',{class:'mute',style:'font-size:11px'},x));
+    const pc=(a,b)=>b?Math.round(a*100/b)+'%':'—',k=(n,l,x)=>h('div',{class:'panel',style:'min-height:0;align-self:stretch;padding:8px 10px;flex:1 1 105px;min-width:100px'},h('div',{style:'font-size:19px;font-weight:700'},String(n)),h('div',{class:'small'},l),x&&h('div',{class:'mute',style:'font-size:11px'},x));
     el.replaceChildren(k(r.entregados,'Entregados',pc(r.entregados,r.enviados)+' de los enviados'),k(r.abrieron,'Abrieron',pc(r.abrieron,r.entregados)+' de los entregados'),k(r.clic,'Hicieron clic',pc(r.clic,r.entregados)+' de los entregados'),k(r.nollego,'No llegaron'),k(r.bajas+r.spam,'Bajas y spam'));};
   for(const c of L)if(CS[c.id])pt(c.id,CS[c.id]);
   for(const c of L){let r;try{r=await api('/api/mail/cstats',{id:c.id});}catch(e){r={error:e.message};}if(run!==EM.csRun)return;if(!r.error||!CS[c.id]){if(!r.error)CS[c.id]=r;pt(c.id,r);}}}
 function emPaintList(){const el=document.getElementById('em_list');if(!el)return;const L=EM.list;if(!L){el.textContent='Cargando…';return;}
   const lab={enviando:'Enviando',enviada:'Enviada',pausada:'Pausada',programada:'🕒 Programada'};
-  el.replaceChildren(...(L.length?L.map(c=>h('div',{class:'panel',style:'padding:12px;display:flex;flex-direction:column;gap:4px'},
+  el.replaceChildren(...(L.length?L.map(c=>h('div',{class:'panel',style:'padding:12px;display:flex;flex-direction:column;gap:4px;min-height:0;flex:0 0 auto'},
     h('div',{class:'row',style:'justify-content:space-between;gap:8px'},h('strong',{style:'min-width:0;overflow-wrap:anywhere'},c.subject),h('span',{class:'chip'+(c.status==='pausada'?' warn':'')},lab[c.status]||c.status)),
     c.status==='programada'&&h('div',{class:'small',style:'color:var(--acctx);font-weight:600'},'Sale sola el '+when(c.when)),
     h('div',{class:'mute small'},when(c.at)+' · Para: '+c.aud+' · '+c.sent+' de '+c.total+' enviados'+(c.fail?' · '+c.fail+' fallaron':'')+(c.skip?' · '+c.skip+' omitidos':'')),
     c.note&&h('div',{class:'small',style:'color:var(--warn)'},c.note),
-    c.tag&&h('div',{id:'cs_'+c.id,class:'row',style:'gap:8px;flex-wrap:wrap;margin:6px 0'},h('span',{class:'mute small'},'Consultando resultados…')),
+    !!c.tag&&h('div',{id:'cs_'+c.id,class:'row',style:'gap:8px;flex-wrap:wrap;margin:6px 0'},h('span',{class:'mute small'},'Consultando resultados…')),
     c.body&&h('details',{class:'small'},h('summary',{style:'cursor:pointer'},'Ver el mensaje'),h('div',{style:'white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0'},c.body+(c.btnText?'\n\n[ '+c.btnText+' ] '+c.btnUrl:''))),
     (c.status==='enviando'||c.status==='programada')&&h('div',{class:'row',style:'justify-content:flex-end'},h('button',{class:'btn',style:'min-height:32px',onclick:async()=>{try{await api('/api/mail/stop',{id:c.id});}catch(e){toast(e.message);}emList();}},'Pausar')),
     c.status==='pausada'&&h('div',{class:'row',style:'justify-content:flex-end'},h('button',{class:'btn',style:'min-height:32px',onclick:async()=>{try{await api('/api/mail/resume',{id:c.id});}catch(e){toast(e.message);}emList();}},'Continuar')))):[h('span',{class:'mute small'},'Todavía no has enviado campañas.')]));
