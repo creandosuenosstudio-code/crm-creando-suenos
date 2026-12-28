@@ -101,8 +101,41 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     setMeta: (d, w) => { if (!d.mes) return 'ERROR:sin mes'; const c = config(); setCfg({ ...c, metas: { ...c.metas, [S(d.mes)]: +d.valor || 0 }, metas_timestamp: Date.now() }, w, 'meta'); return 'SAVED:meta'; },
     skoolAdd: d => { const c = d.cliente, s = skool(); if (!c || c.id == null) return 'ERROR:cliente'; if (s.borrados.map(S).includes(S(c.id))) return 'SAVED:ya borrado'; if (s.clientes.some(x => S(x.id) === S(c.id))) return 'SAVED:ya existía'; s.clientes.push(c); put('skool', s); return 'SAVED:cliente'; },
     skoolDelete: (d, w) => { const s = skool(), old = s.clientes.find(x => S(x.id) === S(d.id)); if (old) log(w, 'skool:antes', old); s.clientes = s.clientes.filter(x => S(x.id) !== S(d.id)); s.borrados = ids(s.borrados, [d.id]); put('skool', s); return 'SAVED:borrado'; },
-    skoolSetInversion: d => { if (!d.mes) return 'ERROR:sin mes'; const s = skool(); s.inversiones[S(d.mes)] = +d.valor || 0; put('skool', s); return 'SAVED:inversion'; },
+    skoolSetInversion: d => { if (!d.mes) return 'ERROR:sin mes'; if (pautaAuto(S(d.mes))) return 'SAVED:automático desde Meta'; const s = skool(); s.inversiones[S(d.mes)] = +d.valor || 0; put('skool', s); return 'SAVED:inversion'; },
   };
+  /* ---------- pauta automática: gasto real de la cuenta publicitaria de Meta (solo lectura) ----------
+     La clave vive solo en la base del servidor y nunca se devuelve. Desde el mes "desde" manda Meta; los meses anteriores quedan como se escribieron a mano. */
+  const GRAPH = process.env.META_API || 'https://graph.facebook.com/v26.0';
+  const pautaCfg = () => { try { return JSON.parse(meta('pauta') || 'null'); } catch { return null; } }, setPauta = o => setMeta('pauta', J(o));
+  const pautaAuto = mes => { const c = pautaCfg(); return !!c && !!(c.meses || {})[mes]; };
+  const pautaInfo = () => { const c = pautaCfg(); return c ? { on: true, cuenta: c.nombre, desde: c.desde, meses: Object.keys(c.meses || {}), at: c.at || 0, err: c.err || '' } : { on: false }; };
+  async function graph(ruta, token) {
+    let r, j; try { r = await fetch(GRAPH + ruta, { headers: { authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(20000), redirect: 'error' }); j = await r.json(); } catch { throw new Error('Meta no respondió. Se vuelve a intentar solo.'); }
+    if (!r.ok || j.error) { const e = j.error || {}; throw new Error(e.code === 190 ? 'La clave de Meta venció o no es válida. Hay que conectarla de nuevo.' : [10, 200, 294].includes(e.code) ? 'La clave no tiene permiso para leer esta cuenta (ads_read).' : 'Meta respondió: ' + S(e.message || r.status).slice(0, 160)); }
+    return j;
+  }
+  const hoyBog = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), mesMas = (m, n) => { const d = new Date(m + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+  async function pautaLeer(c) { const hoy = hoyBog(), ini = [c.desde, mesMas(hoy.slice(0, 7), -2)].sort().pop() + '-01';
+    const j = await graph('/act_' + c.id + '/insights?level=account&fields=spend&time_increment=monthly&time_range=' + encodeURIComponent(J({ since: ini, until: hoy })), c.token), out = {};
+    for (const x of j.data || []) { const m = S(x.date_start).slice(0, 7), v = Math.round(+x.spend); if (/^\d{4}-\d\d$/.test(m) && m >= c.desde && v > 0) out[m] = (out[m] || 0) + v; }
+    return out; }
+  function pautaGuardar(c, gasto) { tx(() => { const s = skool(), antes = {}; let n = 0; for (const [m, v] of Object.entries(gasto)) if (s.inversiones[m] !== v) { if (!(c.meses || {})[m]) antes[m] = s.inversiones[m] || 0; s.inversiones[m] = v; n++; }
+    if (Object.keys(antes).length) log('Meta', 'pauta:valor a mano', antes); if (n) put('skool', s);
+    setPauta({ ...c, meses: { ...c.meses, ...Object.fromEntries(Object.keys(gasto).map(m => [m, 1])) }, at: Date.now(), err: '' }); }); }
+  let pautaBusy = false;
+  async function pautaSync() { const c = pautaCfg(); if (!c || pautaBusy || !local()) return; pautaBusy = true;
+    try { const g = await pautaLeer(c), a = pautaCfg(); if (a && a.token === c.token && a.id === c.id) pautaGuardar(a, g); }
+    catch (e) { const a = pautaCfg(); if (a && a.token === c.token) setPauta({ ...a, err: S(e.message) }); } finally { pautaBusy = false; } }
+  async function pautaConectar(d) {
+    const token = S(d.token || '').trim(), pide = S(d.cuenta || '').trim(); if (!local()) throw new Error('Finanzas todavía no está en Vértice'); if (!/^[\w|.-]{20,600}$/.test(token)) throw new Error('Pega la clave completa de Meta');
+    const k = x => S(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^act_/, '').trim(), L = (await graph('/me/adaccounts?fields=account_id,name,currency&limit=200', token)).data || [];
+    const f = L.filter(x => k(x.name) === k(pide) || S(x.account_id) === k(pide)); if (f.length !== 1) throw new Error(f.length ? 'Hay varias cuentas con ese nombre. Escribe el número de la cuenta.' : L.length ? 'Esa clave no ve la cuenta "' + pide.slice(0, 60) + '". Ve: ' + L.slice(0, 6).map(x => x.name).join(', ') : 'Esa clave no tiene ninguna cuenta publicitaria asignada.');
+    if (f[0].currency !== 'COP') throw new Error('Esa cuenta está en ' + f[0].currency + ' y Finanzas la necesita en pesos (COP).');
+    const hoy = hoyBog(), mes = hoy.slice(0, 7), viejo = pautaCfg(), id = S(f[0].account_id), igual = viejo && viejo.id === id;
+    const c = { token, id, nombre: S(f[0].name).slice(0, 80), desde: igual ? viejo.desde : +hoy.slice(8) <= 10 ? mesMas(mes, -1) : mes, meses: igual ? viejo.meses : {} };
+    pautaGuardar(c, await pautaLeer(c)); return pautaInfo(); }
+  const pautaQuitar = () => { run("DELETE FROM meta WHERE k='pauta'"); return pautaInfo(); };
+  if (!process.env.FIN_NOTICK) { setTimeout(() => pautaSync(), 20e3).unref(); setInterval(() => pautaSync(), 30 * 60e3).unref(); }
   const LAST = { saveArtistas: 1, saveBudgets: 1, saveConfig: 1 };
   function post(d, who) {
     const f = d && Object.hasOwn(OPS, d.action) && OPS[d.action]; if (!f) return 'ERROR:acción';
@@ -110,7 +143,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
       if (!LAST[d.action]) log(who, d.action, d);
       return r; });
   }
-  const get = a => a === 'get' ? rows() : a === 'getArtistas' ? artistas() : a === 'getConfig' ? config() : a === 'getSkool' ? skool() : null;
+  const get = a => a === 'get' ? rows() : a === 'getArtistas' ? artistas() : a === 'getConfig' ? config() : a === 'getSkool' ? { ...skool(), pauta: pautaInfo() } : null;
 
   /* ---------- copias de seguridad ---------- */
   const save = (name, o) => { const f = path.join(BAK, name + '.json.gz'), t = f + '.tmp'; fs.writeFileSync(t, zlib.gzipSync(J(o))); fs.renameSync(t, f); };
@@ -128,5 +161,5 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function catsBot() { const c = config(), f = familia(), L = a => [...new Set((Array.isArray(a) ? a : []).map(nom).filter(Boolean))].join(', '), mes = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7), b = c.budgets || {};
     const m = Object.keys(b).filter(k => /^\d{4}-\d\d$/.test(k) && k <= mes && b[k] && filled(b[k]._programas)).sort().pop(), t = Object.keys(f.topes || {}).filter(k => k <= mes).sort().pop();
     return { familia: L([...(f.cats || []), ...Object.keys((t && f.topes[t]) || {})]), empresa: L((c.expenseCats || []).filter(x => x !== FAM)), programas: L(m ? Object.keys(b[m]._programas) : []), ingresos: L(c.incomeCats) }; }
-  return { local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  return { pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };

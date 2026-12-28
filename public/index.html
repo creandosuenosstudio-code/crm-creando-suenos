@@ -1970,6 +1970,16 @@ function avForm(u){const c=(S.av||{})[u.email]||{on:{}};openForm('Avisos por Wha
 function avRow(u){const c=(S.av||{})[u.email],n=c?AVK.filter(k=>(c.on||{})[k[0]]).length:0,l=(S.avLast||{})[u.email];
   return h('div',{class:'row',style:'flex:1 1 100%;padding-top:8px;border-top:1px solid var(--line)'},h('span',{style:'flex:1 1 240px'},h('strong',{style:'font-weight:600'},'Avisos por WhatsApp '),h('span',{class:'chip'+(n?' ok':'')},!S.av?'…':n?n+' de '+AVK.length+' prendidos':'Apagados'),c&&c.phone&&h('span',{class:'mute small'},' · +'+c.phone),l&&l.err&&h('span',{class:'small',style:'display:block;color:var(--warn)'},'El último no salió: '+l.err)),
     h('button',{class:'btn',disabled:!S.av,onclick:()=>avForm(u)},'Configurar avisos'),c&&c.phone&&h('button',{class:'btn',onclick:async e=>{const b=e.currentTarget;b.disabled=true;try{await api('/api/avisos',{op:'test',email:u.email});toast('Prueba enviada a '+(u.name||u.email)+'.');}catch(x){toast(x.message);}b.disabled=false;}},'Enviar prueba'));}
+/* pauta automática de Meta para Ecosistema Skool */
+function pautaPanel(){
+  const box=h('div',{class:'item'});
+  const go=async(o,msg)=>{try{const r=await api('/api/fin/admin/pauta',o);paint(r);if(r.err)toast(r.err);else if(msg)toast(msg);return true;}catch(e){toast(e.message);return false;}};
+  const form=r=>openForm('Conectar pauta de Meta',[{key:'cuenta',label:'Cuenta publicitaria (nombre o número)',required:true,value:r.cuenta||'Creando Sueños Mensajes'},{key:'token',label:'Clave de Meta (solo lectura)',type:'password',required:true,placeholder:'EAA…'}],o=>go({op:'conectar',...o},'Pauta conectada.'),r.on?Object.assign(()=>go({op:'quitar'},'Pauta desconectada. Los valores ya guardados se quedan.'),{label:'Desconectar'}):undefined);
+  const paint=r=>box.replaceChildren(h('div',{style:'flex:1 1 260px;display:flex;flex-direction:column;gap:4px'},h('strong',{},'Pauta de Meta (Facebook Ads)'),h('span',{class:'mute small'},r.on?r.cuenta+' · se actualiza sola cada 30 minutos en Finanzas, Ecosistema Skool.'+(r.at?' Última vez: '+new Date(r.at).toLocaleString('es-CO',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+'.':''):'Sin conectar. Mientras tanto, la inversión en publicidad se escribe a mano en Ecosistema Skool.'),r.err&&h('span',{class:'small',style:'color:var(--warn)'},r.err)),
+    h('span',{class:'chip '+(r.on&&!r.err?'ok':'warn')},r.on?(r.err?'Con error':'Conectada'):'Sin conectar'),
+    r.on&&h('button',{class:'btn',onclick:async e=>{const b=e.currentTarget;b.disabled=true;await go({op:'ya'},'Pauta actualizada.');b.disabled=false;}},'Actualizar ya'),
+    h('button',{class:'btn'+(r.on?'':' pri'),onclick:()=>form(r)},r.on?'Cambiar':'Conectar pauta'));
+  paint({on:false});api('/api/fin/admin/pauta',{op:'ver'}).then(paint).catch(()=>{box.hidden=true;});return box;}
 function viewTeam(){
   const admin=S.me&&S.me.role==='admin';
   if(admin)avLoad();
@@ -1978,6 +1988,7 @@ function viewTeam(){
       h('span',{class:'chip '+((S.mail||{}).ready?'ok':'warn')},(S.mail||{}).ready?'Conectado':'Sin conectar'),
       (S.mail||{}).ready&&h('button',{class:'btn',onclick:()=>save(api('/api/mail/test',{})).then(ok=>ok&&toast('Correo de prueba enviado a '+S.me.email+'.'))},'Enviar correo de prueba'),
       h('button',{class:'btn'+((S.mail||{}).ready?'':' pri'),onclick:()=>openForm('Conectar correo (Brevo)',[{key:'key',label:(S.mail||{}).ready?'Clave API de Brevo (déjala vacía para no cambiarla)':'Clave API de Brevo',type:'password',placeholder:'xkeysib-…'},{key:'from',label:'Correo remitente (el que verificaste en Brevo)',type:'email',required:true,value:(S.mail||{}).from||S.me.email},{key:'name',label:'Nombre que verá quien recibe',value:(S.mail||{}).name||'Vértice · Creando Sueños'}],o=>save(api('/api/mail/config',o)).then(ok=>{if(ok){toast('Correo conectado. Envía uno de prueba.');S.db.refresh();}return ok;}))},(S.mail||{}).ready?'Cambiar':'Conectar correo')),
+    admin&&(S.pautaNode||(S.pautaNode=pautaPanel())),
     admin&&(S.updNode||(S.updNode=updPanel())),
     h('p',{class:'note',style:'margin:0'},'Cada persona entra con su correo y el código de ingreso que aparece aquí junto a su nombre; con eso crea su propia contraseña. Si alguien la olvida, pulsa "Olvidé mi contraseña" al entrar y tú le das "Reiniciar contraseña".'),
     admin&&h('p',{class:'note',style:'margin:0'},'Marca a qué secciones entra cada persona. El cambio se aplica de inmediato. "WhatsApp por QR" y "Equipo" son solo para administradores.'),
