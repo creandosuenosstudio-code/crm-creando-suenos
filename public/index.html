@@ -1560,6 +1560,14 @@ async function emList(){try{EM.list=(await api('/api/mail/list',{})).list;}catch
 function emPaintAud(){const el=document.getElementById('em_aud');if(!el)return;const a=EM.aud;if(!a){el.textContent='Contando…';return;}if(a.err){el.textContent=a.err;return;}
   el.replaceChildren(h('strong',{style:'font-size:15px'},a.n===1?'Le llega a 1 persona':'Le llega a '+a.n+' personas'),h('div',{class:'mute small',style:'margin-top:4px'},[a.muestra&&a.muestra.length?'Por ejemplo: '+a.muestra.join(', ')+(a.n>a.muestra.length?'…':''):'',a.landing?'Incluye '+a.landing+' correos de quienes reservaron en la landing.':'',a.sin?a.sin+' leads de este grupo no tienen correo.':'',a.baja?a.baja+' quedan por fuera: pidieron la baja, marcaron spam o su correo no funciona.':'','Hoy se han enviado '+a.hoy+' de '+a.tope+' correos permitidos por día.'].filter(Boolean).join(' ')),!a.ready&&h('div',{class:'note',style:'margin-top:8px'},'El correo (Brevo) no está conectado en Vértice. Sin eso no se puede enviar.'));
   const b=document.getElementById('em_go');if(b){b.disabled=!a.n||!a.ready;b.textContent=(EM.when?'Programar':'Enviar')+' campaña'+(a.n?(EM.when?' para ':' a ')+a.n+(a.n===1?' persona':' personas'):'');}}
+/* resultados de cada campaña, aparte de los totales */
+const CS={};
+async function emCamp(){const run=EM.csRun=(EM.csRun||0)+1,L=(EM.list||[]).filter(c=>c.tag).slice(0,12);
+  const pt=(id,r)=>{const el=document.getElementById('cs_'+id);if(!el)return;if(r.error){el.replaceChildren(h('span',{class:'mute small'},'No se pudieron consultar los resultados ahora ('+r.error+').'));return;}
+    const pc=(a,b)=>b?Math.round(a*100/b)+'%':'—',k=(n,l,x)=>h('div',{class:'panel',style:'padding:8px 10px;flex:1 1 105px;min-width:100px'},h('div',{style:'font-size:19px;font-weight:700'},String(n)),h('div',{class:'small'},l),x&&h('div',{class:'mute',style:'font-size:11px'},x));
+    el.replaceChildren(k(r.entregados,'Entregados',pc(r.entregados,r.enviados)+' de los enviados'),k(r.abrieron,'Abrieron',pc(r.abrieron,r.entregados)+' de los entregados'),k(r.clic,'Hicieron clic',pc(r.clic,r.entregados)+' de los entregados'),k(r.nollego,'No llegaron'),k(r.bajas+r.spam,'Bajas y spam'));};
+  for(const c of L)if(CS[c.id])pt(c.id,CS[c.id]);
+  for(const c of L){let r;try{r=await api('/api/mail/cstats',{id:c.id});}catch(e){r={error:e.message};}if(run!==EM.csRun)return;if(!r.error||!CS[c.id]){if(!r.error)CS[c.id]=r;pt(c.id,r);}}}
 function emPaintList(){const el=document.getElementById('em_list');if(!el)return;const L=EM.list;if(!L){el.textContent='Cargando…';return;}
   const lab={enviando:'Enviando',enviada:'Enviada',pausada:'Pausada',programada:'🕒 Programada'};
   el.replaceChildren(...(L.length?L.map(c=>h('div',{class:'panel',style:'padding:12px;display:flex;flex-direction:column;gap:4px'},
@@ -1567,9 +1575,11 @@ function emPaintList(){const el=document.getElementById('em_list');if(!el)return
     c.status==='programada'&&h('div',{class:'small',style:'color:var(--acctx);font-weight:600'},'Sale sola el '+when(c.when)),
     h('div',{class:'mute small'},when(c.at)+' · Para: '+c.aud+' · '+c.sent+' de '+c.total+' enviados'+(c.fail?' · '+c.fail+' fallaron':'')+(c.skip?' · '+c.skip+' omitidos':'')),
     c.note&&h('div',{class:'small',style:'color:var(--warn)'},c.note),
+    c.tag&&h('div',{id:'cs_'+c.id,class:'row',style:'gap:8px;flex-wrap:wrap;margin:6px 0'},h('span',{class:'mute small'},'Consultando resultados…')),
     c.body&&h('details',{class:'small'},h('summary',{style:'cursor:pointer'},'Ver el mensaje'),h('div',{style:'white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0'},c.body+(c.btnText?'\n\n[ '+c.btnText+' ] '+c.btnUrl:''))),
     (c.status==='enviando'||c.status==='programada')&&h('div',{class:'row',style:'justify-content:flex-end'},h('button',{class:'btn',style:'min-height:32px',onclick:async()=>{try{await api('/api/mail/stop',{id:c.id});}catch(e){toast(e.message);}emList();}},'Pausar')),
     c.status==='pausada'&&h('div',{class:'row',style:'justify-content:flex-end'},h('button',{class:'btn',style:'min-height:32px',onclick:async()=>{try{await api('/api/mail/resume',{id:c.id});}catch(e){toast(e.message);}emList();}},'Continuar')))):[h('span',{class:'mute small'},'Todavía no has enviado campañas.')]));
+  emCamp();
   clearTimeout(EM.timer);if(S.view==='email'&&L.some(c=>c.status==='enviando'))EM.timer=setTimeout(()=>{if(S.view==='email'){emList();emAud();}},5000);}
 function viewEmail(){
   if(document.getElementById('em_subject')){const s0=document.getElementById('em_f');if(s0&&s0.options.length!==S.funnels.length+2&&EM.fillF)EM.fillF();return;}
