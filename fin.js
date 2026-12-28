@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   const GRAPH = process.env.META_API || 'https://graph.facebook.com/v26.0';
   const pautaCfg = () => { try { return JSON.parse(meta('pauta') || 'null'); } catch { return null; } }, setPauta = o => setMeta('pauta', J(o));
   const pautaAuto = mes => { const c = pautaCfg(); return !!c && !!(c.meses || {})[mes]; };
-  const pautaInfo = () => { const c = pautaCfg(); return c ? { on: true, cuenta: c.nombre, desde: c.desde, meses: Object.keys(c.meses || {}), at: c.at || 0, err: c.err || '' } : { on: false }; };
+  const pautaInfo = () => { const c = pautaCfg(); return c ? { on: true, cuenta: c.nombre, desde: c.desde, meses: Object.keys(c.meses || {}), at: c.at || 0, via: c.via || '', err: c.err || (c.via === 'make' && Date.now() - (c.at || 0) > 6 * 3600e3 ? 'Hace rato no llega el gasto desde Make. Hay que revisar esa conexión.' : '') } : { on: false }; };
   async function graph(ruta, token) {
     let r, j; try { r = await fetch(GRAPH + ruta, { headers: { authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(20000), redirect: 'error' }); j = await r.json(); } catch { throw new Error('Meta no respondió. Se vuelve a intentar solo.'); }
     if (!r.ok || j.error) { const e = j.error || {}; throw new Error(e.code === 190 ? 'La clave de Meta venció o no es válida. Hay que conectarla de nuevo.' : [10, 200, 294].includes(e.code) ? 'La clave no tiene permiso para leer esta cuenta (ads_read).' : 'Meta respondió: ' + S(e.message || r.status).slice(0, 160)); }
@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     if (Object.keys(antes).length) log('Meta', 'pauta:valor a mano', antes); if (n) put('skool', s);
     setPauta({ ...c, meses: { ...c.meses, ...Object.fromEntries(Object.keys(gasto).map(m => [m, 1])) }, at: Date.now(), err: '' }); }); }
   let pautaBusy = false, pautaTry = 0;
-  async function pautaSync() { const c = pautaCfg(); if (!c || pautaBusy || !local()) return; pautaBusy = true; pautaTry = Date.now();
+  async function pautaSync() { const c = pautaCfg(); if (!c || !c.token || pautaBusy || !local()) return; pautaBusy = true; pautaTry = Date.now();
     try { const g = await pautaLeer(c), a = pautaCfg(); if (a && a.token === c.token && a.id === c.id) pautaGuardar(a, g); }
     catch (e) { const a = pautaCfg(); if (a && a.token === c.token) setPauta({ ...a, err: S(e.message) }); } finally { pautaBusy = false; } }
   async function pautaConectar(d) {
@@ -134,8 +134,13 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     const hoy = hoyBog(), mes = hoy.slice(0, 7), viejo = pautaCfg(), id = S(f[0].account_id), igual = viejo && viejo.id === id;
     const c = { token, id, nombre: S(f[0].name).slice(0, 80), desde: igual ? viejo.desde : +hoy.slice(8) <= 10 ? mesMas(mes, -1) : mes, meses: igual ? viejo.meses : {} };
     pautaGuardar(c, await pautaLeer(c)); return pautaInfo(); }
+  /* el gasto también puede llegar desde Make, que lo lee con el Facebook del dueño: una fila por mes. Solo se acepta el mes en curso y el anterior */
+  function pautaRecibir(d) { const mes = S(d.mes).slice(0, 7), v = Math.round(+d.gasto), hoy = hoyBog(), act = hoy.slice(0, 7), viejo = pautaCfg(), id = S(d.cuenta || '').replace(/^act_/, '');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || !(v >= 0 && v < 1e10) || !/^\d{5,25}$/.test(id)) return 'ERROR:formato'; if (viejo && viejo.token) return 'SAVED:ya hay conexión directa'; if (viejo && viejo.id !== id) return 'ERROR:otra cuenta'; if (S(d.moneda || 'COP') !== 'COP') return 'ERROR:moneda';
+    const c = viejo || { via: 'make', id, nombre: S(d.nombre || 'Meta').slice(0, 80), desde: +hoy.slice(8) <= 10 ? mesMas(act, -1) : act, meses: {} };
+    pautaGuardar(c, v > 0 && mes >= c.desde && mes <= act && mes >= mesMas(act, -1) ? { [mes]: v } : {}); return 'SAVED:pauta'; }
   /* al abrir Reportes se pide el gasto del momento; como mucho una consulta cada 2 minutos y sin demorar la pantalla más de 4 segundos */
-  const pautaFresca = async () => { if (pautaCfg() && Date.now() - pautaTry > 120e3) await Promise.race([pautaSync(), new Promise(k => setTimeout(k, 4000))]); };
+  const pautaFresca = async () => { if ((pautaCfg() || {}).token && Date.now() - pautaTry > 120e3) await Promise.race([pautaSync(), new Promise(k => setTimeout(k, 4000))]); };
   const pautaQuitar = () => { run("DELETE FROM meta WHERE k='pauta'"); return pautaInfo(); };
   if (!process.env.FIN_NOTICK) { setTimeout(() => pautaSync(), 20e3).unref(); setInterval(() => pautaSync(), 10 * 60e3).unref(); }
   const LAST = { saveArtistas: 1, saveBudgets: 1, saveConfig: 1 };
@@ -163,5 +168,5 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function catsBot() { const c = config(), f = familia(), L = a => [...new Set((Array.isArray(a) ? a : []).map(nom).filter(Boolean))].join(', '), mes = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7), b = c.budgets || {};
     const m = Object.keys(b).filter(k => /^\d{4}-\d\d$/.test(k) && k <= mes && b[k] && filled(b[k]._programas)).sort().pop(), t = Object.keys(f.topes || {}).filter(k => k <= mes).sort().pop();
     return { familia: L([...(f.cats || []), ...Object.keys((t && f.topes[t]) || {})]), empresa: L((c.expenseCats || []).filter(x => x !== FAM)), programas: L(m ? Object.keys(b[m]._programas) : []), ingresos: L(c.incomeCats) }; }
-  return { pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  return { pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };

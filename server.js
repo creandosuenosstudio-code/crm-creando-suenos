@@ -751,6 +751,7 @@ http.createServer(async (req, res) => {
       const t = (c, x) => { res.writeHead(c, { 'content-type': 'text/plain; charset=utf-8' }); res.end(x); };
       if (!fin.keyOk(req.headers['x-api-key'])) { if (limited(ip)) return t(429, 'ERROR:espera'); return t(401, 'ERROR:clave'); }
       if (!fin.local()) return t(503, 'ERROR:finanzas no está activa'); let d; try { d = await readBody(req, 1e5); } catch { return t(400, 'ERROR:formato'); }
+      if (d.action === 'pauta') { const r = fin.pautaRecibir(d); return t(r.startsWith('SAVED') ? 200 : 400, r); }
       if (!['add', 'delete'].includes(d.action)) return t(400, 'ERROR:acción'); const r = fin.post(d, 'telegram'); if (r.startsWith('SAVED')) fin.bot(); return t(r.startsWith('SAVED') ? 200 : 400, r); }
     if (p === '/hook/reserva') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'cache-control': 'no-store' }); if (req.method !== 'POST') return res.end();
       let raw = ''; req.on('data', c => { raw += c; if (raw.length > 4000) req.destroy(); }); req.on('end', () => { try { if (limited(ip)) return; let o; try { o = JSON.parse(raw); } catch { o = Object.fromEntries(new URLSearchParams(raw)); } if (String(o.origen || '') === 'landing') reservaNueva(o); } catch {} }); return res.end(); }
