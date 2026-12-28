@@ -1969,14 +1969,8 @@ function updPanel(){
         h('button',{class:'btn pri',style:'align-self:flex-start',onclick:async e=>{e.currentTarget.disabled=true;try{const r=await api('/api/admin/update',{op:'apply',next:c.next});if(r.restart){say('Reiniciando Vértice… esta página se recarga sola.');wait();}else location.reload();}catch(x){say(x.message);}}},c.restart?'Actualizar y reiniciar':'Actualizar ahora'));
     }catch(e){say(e.message);}btn.disabled=false;}},'Buscar actualización');
   return h('section',{class:'panel',style:'flex:0 0 auto'},h('h3',{},'Actualizar Vértice'),btn,out);}
-/* avisos por WhatsApp de cada persona */
-const AVK=[['ses','5 minutos antes de cada sesión de su calendario'],['rec','A la hora de cada recordatorio o tarea con hora'],['dia','Tareas de hoy sin hora: una a las 10:00 a. m. y otra a las 2:30 p. m.'],['fin','5:30 p. m., si quedaron tareas de hoy sin marcar'],['meta','Metas: lunes 8:00 a. m. y domingo 7:00 p. m. (sin decir cuáles son)']];
-async function avLoad(){if(S.avAt&&Date.now()-S.avAt<30000)return;S.avAt=Date.now();try{const j=await api('/api/avisos',{op:'get'});S.av=j.list;S.avLast=j.last||{};if(S.view==='equipo')render();}catch(e){}}
-function avForm(u){const c=(S.av||{})[u.email]||{on:{}};openForm('Avisos por WhatsApp de '+(u.name||u.email),[{key:'phone',label:'Celular personal, con código del país',type:'tel',value:c.phone||'',placeholder:'57 300 123 4567'},...AVK.map(k=>({key:k[0],label:k[1],type:'check',value:(c.on||{})[k[0]]}))],
-  async o=>{try{const on={};AVK.forEach(k=>on[k[0]]=o[k[0]]);const j=await api('/api/avisos',{op:'set',email:u.email,phone:o.phone,on});S.av=j.list;toast('Avisos de '+(u.name||u.email)+' guardados.');}catch(e){toast(e.message);return false;}});}
-function avRow(u){const c=(S.av||{})[u.email],n=c?AVK.filter(k=>(c.on||{})[k[0]]).length:0,l=(S.avLast||{})[u.email];
-  return h('div',{class:'row',style:'flex:1 1 100%;padding-top:8px;border-top:1px solid var(--line)'},h('span',{style:'flex:1 1 240px'},h('strong',{style:'font-weight:600'},'Avisos por WhatsApp '),h('span',{class:'chip'+(n?' ok':'')},!S.av?'…':n?n+' de '+AVK.length+' prendidos':'Apagados'),c&&c.phone&&h('span',{class:'mute small'},' · +'+c.phone),l&&l.err&&h('span',{class:'small',style:'display:block;color:var(--warn)'},'El último no salió: '+l.err)),
-    h('button',{class:'btn',disabled:!S.av,onclick:()=>avForm(u)},'Configurar avisos'),c&&c.phone&&h('button',{class:'btn',onclick:async e=>{const b=e.currentTarget;b.disabled=true;try{await api('/api/avisos',{op:'test',email:u.email});toast('Prueba enviada a '+(u.name||u.email)+'.');}catch(x){toast(x.message);}b.disabled=false;}},'Enviar prueba'));}
+/* recordatorio por correo de cada sesión */
+function smRow(u){return h('p',{class:'mute small',style:'flex:1 1 100%;margin:0;padding-top:8px;border-top:1px solid var(--line)'},h('strong',{style:'font-weight:600'},'Recordatorio por correo: '),u.cal?'30 minutos antes de cada sesión, a '+u.email:'elige su calendario para que le lleguen los avisos de sus sesiones');}
 /* pauta automática de Meta para Ecosistema Skool */
 function pautaPanel(){
   const box=h('div',{class:'item'});
@@ -1989,7 +1983,6 @@ function pautaPanel(){
   paint({on:false});api('/api/fin/admin/pauta',{op:'ver'}).then(paint).catch(()=>{box.hidden=true;});return box;}
 function viewTeam(){
   const admin=S.me&&S.me.role==='admin';
-  if(admin)avLoad();
   main.replaceChildren(h('div',{class:'row'},h('h1',{style:'font-size:26px;flex:1 1 220px'},'Equipo'),admin&&h('button',{class:'btn pri',onclick:()=>openForm('Agregar persona',[{key:'name',label:'Nombre',required:true},{key:'email',label:'Correo',type:'email',required:true}],async o=>{try{const r=await api('/api/users',o);toast(r.mailed?'Le enviamos la invitación a '+o.email+'.':r.mailError?'Persona agregada, pero el correo no salió: '+r.mailError:'Persona agregada. Pásale el enlace y su código de ingreso.');S.db.refresh();}catch(e){toast(e.message);return false;}})},'Agregar persona')),
     admin&&h('div',{class:'item'},h('div',{style:'flex:1 1 260px;display:flex;flex-direction:column;gap:4px'},h('strong',{},'Correos de Vértice (Brevo)'),h('span',{class:'mute small'},(S.mail||{}).ready?'Conectado. Salen desde '+S.mail.from+'. Las invitaciones y los códigos de "Olvidé mi contraseña" llegan por correo.':'Sin conectar. Mientras tanto, tú le pasas a cada persona su código de ingreso.')),
       h('span',{class:'chip '+((S.mail||{}).ready?'ok':'warn')},(S.mail||{}).ready?'Conectado':'Sin conectar'),
@@ -2013,7 +2006,7 @@ function viewTeam(){
           !isAdm&&perms.includes('embudos')&&h('fieldset',{style:'border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px;flex:2 1 300px'},h('legend',{class:'small mute',style:'padding:0 0 4px'},'Embudos que puede ver'),
             allF.map(f=>{const on=!u.funnels||u.funnels.includes(f.id);return h('label',{style:'display:flex;flex-direction:row;align-items:center;gap:6px;min-height:32px;font-weight:400'},h('input',{type:'checkbox',checked:on,style:'width:18px;height:18px',onchange:e=>{const cur=u.funnels?[...u.funnels]:allF.map(x=>x.id),nx=e.target.checked?[...new Set([...cur,f.id])]:cur.filter(x=>x!==f.id);save(api('/api/users',{op:'funnels',email:u.email,funnels:allF.every(x=>nx.includes(x.id))?null:nx})).then(()=>S.db.refresh());}}),f.name);})),
           (cfg().calendars||[]).length>0&&h('label',{for:'cal_'+u.email,class:'small mute',style:'display:flex;flex-direction:column;gap:3px;flex:0 1 220px'},'Su calendario (para avisos y resumen)',h('select',{class:'inp',id:'cal_'+u.email,style:'min-height:38px;padding:6px 10px',onchange:e=>save(api('/api/users',{op:'cal',email:u.email,cal:e.target.value})).then(()=>S.db.refresh())},[h('option',{value:'none',selected:!u.cal},'Ninguno'),...(cfg().calendars||[]).map(c=>h('option',{value:c.id,selected:u.cal===c.id},c.name))]))),
-        admin&&avRow(u),
+        admin&&smRow(u),
         admin&&h('button',{class:'btn',onclick:()=>openForm('Cambiar nombre',[{key:'name',label:'Nombre',required:true,value:u.name||''}],o=>save(api('/api/users',{op:'name',email:u.email,name:o.name})).then(ok=>{if(ok)S.db.refresh();return ok;}))},'Cambiar nombre'),
         admin&&!main_&&h('button',{class:'btn',onclick:()=>setP(perms.filter(x=>SECS.some(y=>y[0]===x)),!isAdm)},isAdm?'Quitar administrador':'Hacer administrador'),
         admin&&u.code&&(S.mail||{}).ready&&h('button',{class:'btn',onclick:async()=>{try{const r=await api('/api/users',{op:'invite',email:u.email});toast(r.mailed?'Invitación enviada a '+u.email+'.':'No salió el correo: '+(r.mailError||'revisa la conexión'));}catch(e){toast(e.message);}}},'Reenviar invitación'),
