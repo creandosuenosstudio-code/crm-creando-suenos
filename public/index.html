@@ -199,7 +199,7 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .fchip{min-height:34px;padding:0 12px;border-radius:17px;border:1px solid #1D4468;background:var(--panel);color:var(--soft);font-weight:600;font-size:13px}.fchip[aria-pressed=true]{background:linear-gradient(135deg,var(--acc),var(--acc2));border-color:transparent;color:#021824}
 .resgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}.panel.res{flex:initial;min-height:150px}
 .mtcats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.mtcat[aria-pressed=true]{border-color:var(--mc);box-shadow:inset 0 -3px 0 var(--mc)}
-.mtgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:14px}.mtc .mty{margin-top:auto}
+.mtgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr));gap:14px}.mtc .mty{margin-top:auto}.mtc.ok{border-color:#2BD98E}.mtgot{margin-top:auto;padding:10px 12px;border-radius:12px;background:rgba(43,217,142,.15);color:#8CF3C6}
 .mty{display:flex;flex-direction:column;gap:4px}.mtr{display:flex;gap:4px;align-items:center}.mtq{flex:0 0 56px;font-size:11.5px;color:var(--mute)}
 .mtw{flex:1 1 0;min-width:0;height:26px;padding:0;border-radius:6px;border:1px solid var(--line);background:#0A1828;color:#7F9BB5;font-size:11px;font-weight:600}.mtw:disabled{cursor:default}.mtw:not(:disabled):hover{border-color:var(--acc)}
 .mtw.si{background:#1E9E5A;border-color:#2BD98E;color:#fff;font-size:13px}.mtw.no{background:#4A2027;border-color:#B4474C;color:#FFB3B5}.mtw.due{border-color:var(--warn);color:var(--warn);background:var(--warnbg)}.mtw.na{opacity:.35}.mtw.now{box-shadow:0 0 0 2px var(--acc)}
@@ -548,22 +548,22 @@ const mtSd=v=>new Date(v+'T12:00').toLocaleDateString('es-CO',{day:'numeric',mon
 const mtRng=w=>mtSd(w.a)+' al '+mtSd(w.b);
 const mtDay=v=>new Date(v+'T12:00').toLocaleDateString('es-CO',{day:'numeric',month:'short',year:'numeric'}).replace(/ de /g,' ');
 const mtToday=()=>dLocal(Date.now());
-const mtIn=(m,w)=>w.b>=dLocal(m.at||0);/* la meta ya existía esa semana */
+const mtIn=(m,w)=>!m.once&&w.b>=dLocal(m.at||0);/* la meta ya existía esa semana */
 const mtAns=(m,w)=>(m.weeks||{})[w.k];
 const mtDue=(m,w)=>mtIn(m,w)&&mtToday()>=w.b&&mtAns(m,w)===undefined;/* la semana ya cerró y falta responder */
-function mtStat(m){const W=mtWeeks(mtYear()).filter(w=>mtIn(m,w)),si=W.filter(w=>mtAns(m,w)===1).length;return{n:W.length,si,no:W.filter(w=>mtAns(m,w)===0).length,p:W.length?Math.round(100*si/W.length):0};}
+function mtStat(m){if(m.once)return{n:0,si:0,no:0,p:m.done?100:0};const W=mtWeeks(mtYear()).filter(w=>mtIn(m,w)),si=W.filter(w=>mtAns(m,w)===1).length;return{n:W.length,si,no:W.filter(w=>mtAns(m,w)===0).length,p:W.length?Math.round(100*si/W.length):0};}
 const mtPend=()=>MT.list?mtWeeks(mtYear()).filter(w=>MT.list.some(m=>mtDue(m,w))):[];
 const mtSet=(m,w,v)=>mtOp({op:'week',id:m.id,k:w.k,v});
 const mtIco=(c,n)=>{const s=document.createElement('span');s.setAttribute('aria-hidden','true');s.style.cssText='display:inline-flex;color:'+c[3];s.innerHTML='<svg viewBox="0 0 24 24" width="'+n+'" height="'+n+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+c[4]+'"/></svg>';return s;};
 function mtEdit(m){const c=MCAT.find(x=>x[0]===(m?m.cat:MT.cat));
   const del=()=>askPick('¿Eliminar esta meta?','Se borra con todo su progreso del año y no se puede recuperar.',[{label:'Sí, eliminar',value:1,dan:true}]).then(v=>v?mtOp({op:'delete',id:m.id}):false);
-  openForm(m?'Editar meta':'Nueva meta '+c[2],[{key:'title',label:'¿Cuál es la meta?',type:'area',required:true,value:m&&m.title},{key:'cat',label:'Categoría',type:'select',value:c[0],options:MCAT.map(x=>({value:x[0],label:x[1]}))},{key:'why',label:'¿Por qué es importante? (opcional)',type:'area',value:m&&m.why},{key:'due',label:'Fecha para cumplirla (opcional)',type:'date',value:m&&m.due}],
+  openForm(m?'Editar meta':'Nueva meta '+c[2],[{key:'title',label:'¿Cuál es la meta?',type:'area',required:true,value:m&&m.title},{key:'cat',label:'Categoría',type:'select',value:c[0],options:MCAT.map(x=>({value:x[0],label:x[1]}))},{key:'why',label:'¿Por qué es importante? (opcional)',type:'area',value:m&&m.why},{key:'due',label:'Fecha para cumplirla (opcional)',type:'date',value:m&&m.due},{key:'once',label:'Se logra una sola vez (no preguntar cada semana)',type:'check',value:m&&m.once}],
     async o=>{const ok=await mtOp({op:'save',id:m?m.id:'',...o});if(ok)MT.cat=o.cat;return ok;},m?del:null);}
 async function mtCell(m,w){const a=mtAns(m,w),v=await askPick('Semana '+w.n+' · '+mtRng(w),m.title,[{label:'Sí, la cumplí',value:'si',pri:a!==0},{label:'No la cumplí',value:'no'},...(a===undefined?[]:[{label:'Borrar respuesta',value:'x'}])]);if(v)mtSet(m,w,v==='si'?1:v==='no'?0:null);}
 function mtYearBox(m){const W=mtWeeks(mtYear()),t=mtToday(),rows=[0,13,26,39].map((a,k)=>W.slice(a,k===3?99:a+13));
   return h('div',{class:'mty'},rows.map((r,q)=>h('div',{class:'mtr'},h('span',{class:'mtq'},['Ene–Mar','Abr–Jun','Jul–Sep','Oct–Dic'][q]),r.map(w=>{const a=mtAns(m,w),now=t>=w.a&&t<=w.b,open=mtIn(m,w)&&t>=w.a,cl=a===1?' si':a===0?' no':!mtIn(m,w)?' na':mtDue(m,w)?' due':'',st=a===1?'cumplida':a===0?'no cumplida':!mtIn(m,w)?'antes de crear la meta':mtDue(m,w)?'falta responder':now?'semana actual':'por venir';
     return h('button',{type:'button',class:'mtw'+cl+(now?' now':''),disabled:!open,title:'Semana '+w.n+' · '+mtRng(w)+' · '+st,'aria-label':'Semana '+w.n+', '+st,onclick:()=>mtCell(m,w)},a===1?'✓':a===0?'✕':w.n);}))));}
-function mtCard(m){const x=mtStat(m),W=mtWeeks(mtYear()).filter(w=>mtDue(m,w)),w=W[0];
+function mtCard(m){if(m.once)return mtOnce(m);const x=mtStat(m),W=mtWeeks(mtYear()).filter(w=>mtDue(m,w)),w=W[0];
   return h('section',{class:'panel mtc','aria-label':m.title},
     h('div',{class:'row',style:'flex-wrap:nowrap;align-items:flex-start'},h('div',{style:'flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:6px;align-items:flex-start'},h('h3',{style:'font-size:16px;line-height:1.4;overflow-wrap:anywhere'},m.title),m.due&&h('span',{class:'chip'},'Para el '+mtDay(m.due))),
       h('button',{class:'colbtn','aria-label':'Editar '+m.title,title:'Editar meta',onclick:()=>mtEdit(m)},'⋯')),
@@ -572,6 +572,12 @@ function mtCard(m){const x=mtStat(m),W=mtWeeks(mtYear()).filter(w=>mtDue(m,w)),w
     h('div',{class:'row',style:'flex-wrap:nowrap'},h('div',{class:'wbar'+(x.p===100?' top':' good'),style:'flex:1 1 auto',role:'progressbar','aria-label':'Progreso del año','aria-valuenow':String(x.p),'aria-valuemin':'0','aria-valuemax':'100'},h('i',{style:'width:'+x.p+'%'})),h('strong',{},x.p+'%')),
     h('div',{class:'small mute'},x.si+' de '+x.n+' semanas cumplidas'+(x.no?' · '+x.no+(x.no===1?' no cumplida':' no cumplidas'):'')),
     mtYearBox(m));}
+/* metas de una sola vez: un botón en lugar de las semanas */
+function mtOnce(m){return h('section',{class:'panel mtc'+(m.done?' ok':''),'aria-label':m.title},
+    h('div',{class:'row',style:'flex-wrap:nowrap;align-items:flex-start'},h('div',{style:'flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:6px;align-items:flex-start'},h('h3',{style:'font-size:16px;line-height:1.4;overflow-wrap:anywhere'},m.title),h('div',{class:'row',style:'gap:6px'},h('span',{class:'chip'},'Se logra una sola vez'),m.due&&h('span',{class:'chip'},'Para el '+mtDay(m.due)))),
+      h('button',{class:'colbtn','aria-label':'Editar '+m.title,title:'Editar meta',onclick:()=>mtEdit(m)},'⋯')),
+    m.why&&h('p',{style:'margin:0;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere'},m.why),
+    m.done?h('div',{class:'row mtgot'},h('strong',{style:'flex:1 1 150px'},'✓ Lograda'+(m.doneAt?' el '+mtDay(dLocal(m.doneAt)):'')),h('button',{class:'btn',onclick:()=>mtOp({op:'done',id:m.id,done:false})},'Deshacer')):h('button',{class:'btn pri',style:'align-self:stretch;margin-top:auto',onclick:()=>mtOp({op:'done',id:m.id,done:true})},'Lograda'));}
 /* pregunta semanal: todas las metas juntas, de la semana pendiente más vieja a la más nueva */
 function mtCheck(){const P=mtPend();if(!P.length||document.getElementById('mtDlg'))return;MT.ck=P[0].k;const a=document.getElementById('mtAsk');a&&a.remove();
   const d=h('dialog',{id:'mtDlg','aria-label':'Metas de la semana'},h('div',{class:'dbody',id:'mtBody'}));d.addEventListener('close',()=>{d.remove();MT.ck=null;render();mtAsk();});document.body.append(d);mtCkDraw();d.showModal();}

@@ -910,7 +910,7 @@ http.createServer(async (req, res) => {
         if (b.op === 'save') {
           const title = txt(b.title, 600); if (!title) return bad('Escribe la meta'); if (!METAS.includes(b.cat)) return bad('Categoría inválida');
           if (!m) { if (all('metas').filter(x => x.data.owner === me.email).length >= 300) return bad('Llegaste al máximo de metas. Elimina alguna primero.'); id = newId(); m = { owner: me.email, steps: [], at: Date.now() }; }
-          Object.assign(m, { title, cat: b.cat, why: txt(b.why, 2000), due: day(b.due) });
+          Object.assign(m, { title, cat: b.cat, why: txt(b.why, 2000), due: day(b.due), once: b.once === undefined ? m.once === true : b.once === true });
         } else if (!m) return bad('Esa meta ya no existe', 404);
         else if (b.op === 'delete') { run('DELETE FROM docs WHERE coll=? AND id=?', 'metas', id); return send(res, 200, { ok: true }); }
         else if (b.op === 'done') { m.done = b.done === true; m.doneAt = m.done ? Date.now() : 0; }
