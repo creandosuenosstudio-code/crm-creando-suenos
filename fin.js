@@ -197,6 +197,14 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     return { id: S(c.id), nombre: S(c.nombreArt || c.nombre || ''), dia, moneda: c.moneda || 'COP', falta: Math.min(Math.max(cuota - cerca, 0) || cuota, saldo), abono: cerca,
       toca: c.estado === 'activo' && esHoy(dia, hoy) && saldo > 0 && !(ini && mes < ini) && !(cuota > 0 && (cerca >= cuota || alDia)) }; }
   const cobrosHoy = hoy => artistas().map(c => cobro(c, hoy)).filter(x => x.toca);
+  /* atrasados: cuotas que vencieron antes de hoy menos todo lo pagado en cuotas, sin importar la fecha de cada pago (los abonos a capital no cuentan). Nunca más que el saldo */
+  const diaDe = (mes, dia) => mes + '-' + S(Math.min(dia, new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).getUTCDate())).padStart(2, '0');
+  function atraso(c, hoy) { const dia = diaVale(c.diaPago), cuota = +c.cuota || 0, ini = S(c.mesInicioCobro || ''); if (c.estado !== 'activo' || !dia || !(cuota > 0) || !/^\d{4}-\d\d$/.test(ini)) return null;
+    const P = (c.pagos || []).filter(p => p && p.monto > 0), sum = l => l.reduce((s, p) => s + (+p.monto || 0), 0), K = P.filter(p => p.tipo !== 'capital'), pag = sum(K), saldo = (+c.total || 0) - (+c.abonoHistorico || 0) - sum(P), V = [];
+    for (let m = ini, i = 0; i < 240 && diaDe(m, dia) < hoy; m = mesMas(m, 1), i++) V.push(diaDe(m, dia));
+    const h = cobro(c, hoy), debe = Math.round(Math.min(V.length * cuota - pag, saldo - (h.toca ? h.falta : 0)) * 100) / 100; if (!(debe > 0)) return null;
+    return { id: S(c.id), nombre: h.nombre, moneda: h.moneda, debe, desde: V[Math.min(Math.floor(pag / cuota + 1e-9), V.length - 1)], ult: K.map(p => S(p.fecha || '').slice(0, 10)).sort().pop() || '' }; }
+  const atrasados = hoy => artistas().map(c => atraso(c, hoy)).filter(Boolean);
   const setDia = (id, dia, who) => tx(() => { const l = artistas(), c = l.find(x => S(x.id) === S(id)); if (!c) return false; if ((+c.diaPago || 0) !== dia) { c.diaPago = dia; setArt(l, who, 'dia de pago'); } return true; });
-  return { artistas, cobrosHoy, setDia, esHoy, diaVale, hoyBog, pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, deBot, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  return { artistas, cobrosHoy, atrasados, setDia, esHoy, diaVale, hoyBog, pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, deBot, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };
