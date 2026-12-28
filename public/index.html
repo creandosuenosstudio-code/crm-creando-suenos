@@ -358,7 +358,7 @@ function whenShort(ts){if(!ts)return'';try{const d=new Date(ts),n=new Date();ret
 async function save(p){try{await p;return true;}catch(e){toast((e&&e.message)||'No se pudo guardar. Revisa la conexión.');return false;}}
 const byOrder=(a,b)=>(a.order||0)-(b.order||0);
 function curFunnel(){const fs=[...S.funnels].sort(byOrder);return fs.find(f=>f.id===S.funnel)||fs.find(f=>S.me&&f.id===S.me.main)||fs[0]||null;}
-async function setMain(f){const on=S.me.main!==f.id;S.funnel=f.id;if(!await save(api('/api/me/main',{id:on?f.id:''})))return;S.me.main=on?f.id:'';render();const b=document.getElementById('fl_main');if(b)b.focus({preventScroll:true});toast(on?'«'+f.name+'» es tu embudo principal. Vértice te abrirá siempre en este.':'Ya no tienes embudo principal.');}
+async function setMain(f){const on=S.me.main!==f.id;S.funnel=f.id;if(!await save(api('/api/me/main',{id:on?f.id:''})))return;S.me.main=on?f.id:'';render();const b=document.getElementById('emb_main');if(b)b.focus({preventScroll:true});toast(on?'«'+f.name+'» es tu embudo principal. Vértice te abrirá siempre en este.':'Ya no tienes embudo principal.');}
 function uid(){return 'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
 
 /* ---------- formulario genérico ---------- */
@@ -1238,7 +1238,7 @@ function viewEmbudos(){
     h('label',{for:'fl_fun',style:'position:absolute;left:-9999px'},'Embudo'),
     h('span',{class:'funwrap'},h('select',{class:'funsel',id:'fl_fun',title:'Cambiar de embudo',onchange:e=>{const v=e.target.value;e.target.blur();if(v==='__new'){e.target.value=f?f.id:'';editFunnel(null);return;}S.funnel=v;render();}},
       fs.map(x=>h('option',{value:x.id,selected:!!(f&&x.id===f.id)},(S.me&&x.id===S.me.main?'★ ':'')+x.name)),h('option',{value:'__new'},'＋ Nuevo embudo…'))),
-    f&&(()=>{const on=!!S.me&&S.me.main===f.id,t=on?'Este es tu embudo principal. Toca para quitarlo':'Marcar como mi embudo principal';return h('button',{class:'btn mainst'+(on?' on':''),id:'fl_main',title:t,'aria-label':'Mi embudo principal','aria-pressed':String(on),onclick:()=>setMain(f)},on?'★':'☆');})(),
+    f&&(()=>{const on=!!S.me&&S.me.main===f.id,t=on?'Este es tu embudo principal. Toca para quitarlo':'Marcar como mi embudo principal';return h('button',{class:'btn mainst'+(on?' on':''),id:'emb_main',title:t,'aria-label':'Mi embudo principal','aria-pressed':String(on),onclick:()=>setMain(f)},on?'★':'☆');})(),
     f&&h('button',{class:'btn',onclick:()=>editFunnel(f)},'Editar embudo'),
     f&&h('button',{class:'btn',onclick:()=>editColumn(f,null)},'Nueva columna'),
     f&&(f.columns||[]).length>1&&h('button',{class:'btn',onclick:()=>groupDlg(f,'')},'Agrupar columnas'),
