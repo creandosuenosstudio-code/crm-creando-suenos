@@ -1029,7 +1029,7 @@ http.createServer(async (req, res) => {
         if (b.op === 'save') {
           const name = txt(b.name, 80), rol = txt(b.rol, 60); if (!name) return bad('Escribe el nombre'); if (!rol) return bad('Escribe qué hace');
           if (!t) { id = newId(); t = { items: [], at: Date.now(), by: me.email }; }
-          Object.assign(t, { name, rol, val: num(b.val) });
+          Object.assign(t, { name, rol, val: num(b.val) }); if (b.acc !== undefined) t.acc = txt(b.acc, 400);
         } else if (!t) return bad('Esa persona ya no existe', 404);
         else if (b.op === 'delete') { run('DELETE FROM docs WHERE coll=? AND id=?', 'terceros', id); return send(res, 200, { ok: true }); }
         else if (b.op === 'add') { if (t.items.length >= 1000) return bad('Esta persona ya tiene demasiadas canciones'); t.items.push({ id: newId(), song: '', artist: '', val: t.val || 0, sent: '', back: '', paid: '', note: '', at: Date.now() }); }
