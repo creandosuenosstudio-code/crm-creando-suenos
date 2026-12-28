@@ -38,7 +38,7 @@ button{cursor:pointer}
 .lunes h2{font-size:30px;line-height:1.25;text-wrap:balance}.lunes blockquote{margin:0;padding-top:24px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font-size:16px;line-height:1.6;color:var(--soft);text-wrap:pretty}.lunes cite{font-style:normal;font-weight:600;font-size:14px;color:var(--warn)}
 .lunben{font-size:15px;font-weight:600;color:var(--text);text-wrap:balance}
 .lunbtn{min-width:230px;font-variant-numeric:tabular-nums}.lunbtn:disabled{cursor:default;color:var(--text);border-color:var(--line);box-shadow:none;background:linear-gradient(90deg,#17507F var(--p,0%),#0F2740 var(--p,0%))}
-.panel.lunpan{gap:10px;flex:none;min-height:0}.lunpan p{margin:0}.lunpan h2{font-size:21px;line-height:1.3;text-wrap:balance}.lunver{color:var(--soft);line-height:1.55;text-wrap:pretty}.lunver cite{font-style:normal;font-weight:600;color:var(--warn);white-space:nowrap}
+.panel.lunpan{gap:10px;flex:none;min-height:0}.lunpan p{margin:0}.luntop{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.luntop .btn{min-height:36px;padding:0 14px;font-size:13px}@media (pointer:coarse){.luntop .btn{min-height:44px}}.lunpan h2{font-size:21px;line-height:1.3;text-wrap:balance}.lunver{color:var(--soft);line-height:1.55;text-wrap:pretty}.lunver cite{font-style:normal;font-weight:600;color:var(--warn);white-space:nowrap}
 @media (max-width:760px){.lunes{padding:32px 22px 26px;gap:20px}.lunes h2{font-size:24px}.lunes .btn{align-self:stretch}}
 </style>
 </head>
@@ -2105,7 +2105,28 @@ let lunesOk='';
 /* mensaje de la semana en la que cae el día d (de lunes a domingo); null antes del primero, el 28 de diciembre de 2026 */
 function lunesDe(d){const n=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7)-Date.UTC(2026,11,28))/6048e5);if(n<0)return null;const L=LUNES[n%LUNES.length];return{f:L[0],v:L[1],c:L[2],b:LUNBEN[n%LUNBEN.length]};}
 /* el mismo mensaje, fijo en Progreso toda la semana para volver a leerlo */
-function lunesPanel(){const m=lunesDe(new Date());return m&&h('section',{class:'panel lunpan','aria-label':'Mensaje de la semana'},h('span',{class:'lunhi small'},'Mensaje de la semana'),h('h2',{},m.f),h('p',{class:'lunver'},m.v+' ',h('cite',{},m.c)),h('p',{class:'lunben'},m.b));}
+function lunesPanel(){const m=lunesDe(new Date());return m&&h('section',{class:'panel lunpan','aria-label':'Mensaje de la semana'},h('div',{class:'luntop'},h('span',{class:'lunhi small'},'Mensaje de la semana'),h('div',{class:'row',style:'gap:8px'},h('button',{class:'btn',title:'Descargar como imagen para el estado de WhatsApp',onclick:e=>lunesBajar(e.currentTarget,m)},'Descargar'),lunComp()?h('button',{class:'btn',onclick:e=>lunesBajar(e.currentTarget,m,true)},'Compartir'):null)),h('h2',{},m.f),h('p',{class:'lunver'},m.v+' ',h('cite',{},m.c)),h('p',{class:'lunben'},m.b));}
+/* imagen vertical (1080 x 1920) del mensaje para subirla a un estado; arriba y abajo queda aire porque WhatsApp tapa esas zonas. La bendición es siempre la general, porque algunas le hablan solo al equipo */
+const lunComp=()=>{try{return matchMedia('(pointer:coarse)').matches&&navigator.canShare({files:[new File([''],'a.png',{type:'image/png'})]});}catch(e){return false;}};
+async function lunesImg(m){
+  const W=1080,H=1920,c=document.createElement('canvas'),g=c.getContext('2d'),SG="'Space Grotesk',Inter,sans-serif",IN='Inter,system-ui,sans-serif';c.width=W;c.height=H;
+  const logo=new Image();logo.src='/logo.png';
+  await Promise.all([logo.decode().catch(()=>{}),...["600 80px 'Space Grotesk'",'400 40px Inter','600 40px Inter'].map(f=>document.fonts.load(f,'áñ¡A').catch(()=>{}))]);
+  g.fillStyle='#040A13';g.fillRect(0,0,W,H);
+  [[1000,120,1000,'76,141,255',.34],[60,1840,950,'34,211,255',.24]].forEach(([x,y,R,k,a])=>{const d=g.createRadialGradient(x,y,0,x,y,R);d.addColorStop(0,'rgba('+k+','+a+')');d.addColorStop(1,'rgba('+k+',0)');g.fillStyle=d;g.fillRect(0,0,W,H);});
+  const wrap=(t,w)=>{const o=[];let l='';t.split(/\s+/).forEach(p=>{const n=l?l+' '+p:p;if(l&&g.measureText(n).width>w){o.push(l);l=p;}else l=n;});o.push(l);return o;};
+  /* renglones parejos: el ancho más angosto que no agrega renglones */
+  const par=(t,f,w)=>{g.font=f;const n=wrap(t,w).length;let a=w*.4,b=w;while(b-a>4){const x=(a+b)/2,q=wrap(t,x);if(q.length<=n&&q.every(l=>g.measureText(l).width<=x))b=x;else a=x;}return wrap(t,b);};
+  let z=96,B;for(;;z-=4){const v=Math.round(z*.47),k=Math.round(z*.42);B=[{l:par(m.f,'600 '+z+'px '+SG,880),f:'600 '+z+'px '+SG,h:z*1.2,c:'#EAF3FB',s:0},{r:1,h:3,s:64},{l:par(m.v,'400 '+v+'px '+IN,820),f:'400 '+v+'px '+IN,h:v*1.5,c:'#C3D8EA',s:60},{l:[m.c],f:'600 '+k+'px '+IN,h:k*1.4,c:'#F5C56B',s:22},{l:par('Que tengas una excelente semana. ¡Dios te bendiga!','600 '+k+'px '+IN,820),f:'600 '+k+'px '+IN,h:k*1.4,c:'#EAF3FB',s:64}];B.T=B.reduce((n,b)=>n+b.s+(b.r?b.h:b.l.length*b.h),0);if(B.T<=1080||z<=56)break;}
+  g.textAlign='center';g.textBaseline='middle';let y=270+(1130-B.T)/2;
+  B.forEach(b=>{y+=b.s;if(b.r){g.fillStyle='#22D3FF';g.fillRect(W/2-60,y,120,b.h);y+=b.h;return;}g.font=b.f;g.fillStyle=b.c;b.l.forEach(l=>{g.fillText(l,W/2,y+b.h/2);y+=b.h;});});
+  if(logo.naturalWidth){const w=290,q=w*logo.naturalHeight/logo.naturalWidth;g.drawImage(logo,(W-w)/2,1450,w,q);}
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('x')),'image/png'));}
+async function lunesBajar(btn,m,comp){btn.disabled=true;
+  try{const f=new File([await lunesImg(m)],'Mensaje de la semana - '+dLocal(Date.now())+'.png',{type:'image/png'});
+    if(comp){try{await navigator.share({files:[f]});return;}catch(e){if(e.name==='AbortError')return;}}
+    const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Imagen descargada. Ya la puedes subir a tu estado.');
+  }catch(e){toast('No se pudo crear la imagen. Intenta de nuevo.');}finally{btn.disabled=false;}}
 function lunesHoy(){if(!S.me||document.hidden)return;const d=new Date();if(d.getDay()!==1||d.getHours()<4)return;const day=dLocal(Date.now()),key='lunes_'+S.me.email;if(lunesOk===day)return;
   try{if(localStorage.getItem(key)===day){lunesOk=day;return;}}catch(e){}
   const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
