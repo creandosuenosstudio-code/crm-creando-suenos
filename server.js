@@ -914,6 +914,10 @@ http.createServer(async (req, res) => {
         } else if (!m) return bad('Esa meta ya no existe', 404);
         else if (b.op === 'delete') { run('DELETE FROM docs WHERE coll=? AND id=?', 'metas', id); return send(res, 200, { ok: true }); }
         else if (b.op === 'done') { m.done = b.done === true; m.doneAt = m.done ? Date.now() : 0; }
+        else if (b.op === 'week') { /* respuesta de una semana del año: 1 cumplida, 0 no cumplida, null borra la respuesta */
+          const w = /^(20\d\d)-([1-9]|[1-4]\d|5[0-3])$/.exec(String(b.k || '')); if (!w || +w[1] < 2027 || ![0, 1, null].includes(b.v)) return bad('Semana inválida');
+          if (Date.UTC(+w[1], 0, 1 + (w[2] - 1) * 7) > Date.now()) return bad('Esa semana todavía no ha empezado');
+          m.weeks = m.weeks || {}; if (b.v === null) delete m.weeks[b.k]; else m.weeks[b.k] = b.v; }
         else if (b.op === 'step') {
           const s = b.sid ? m.steps.find(x => x.id === b.sid) : null; if (b.sid && !s) return bad('Ese paso ya no existe', 404);
           if (b.remove) { if (!s) return bad('Ese paso ya no existe', 404); m.steps = m.steps.filter(x => x !== s); }
