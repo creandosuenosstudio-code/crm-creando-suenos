@@ -212,6 +212,8 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .mtl{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.mtl span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 #mtAsk{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:40;width:min(380px,calc(100vw - 36px))}
 @media (max-width:760px){.mtq{flex-basis:46px;font-size:10px}.mtr{gap:2px}.mtw{height:28px;font-size:10px;border-radius:4px}}
+#pausaDlg{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;background:radial-gradient(900px 600px at 50% 35%,#0B2F52,#040A13 75%)}#pausaDlg:not([open]){display:none}
+.pz{min-height:100%;box-sizing:border-box;padding:32px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center}.pz p{margin:0}.pz h1{font-size:clamp(28px,5vw,52px);line-height:1.15;max-width:18ch;text-wrap:balance}.pzi{font-size:64px;line-height:1}.pzk{color:var(--acc);font-weight:600;font-size:20px}.pzs{color:var(--soft);font-size:17px;max-width:46ch;white-space:pre-line}.pzb{min-height:54px;padding:0 24px;font-size:16px}.pzc{font:600 clamp(72px,16vw,150px)/1 'Space Grotesk',sans-serif;font-variant-numeric:tabular-nums}
 .calmonth{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
 .calcell{min-height:104px;padding:4px;border-left:1px solid var(--line);border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px;cursor:cell;min-width:0}
 .calcell:nth-child(7n+1){border-left:0}.calcell.out{background:rgba(0,0,0,.22)}.calcell.out .calnum{color:var(--mute)}.calcell.today{background:rgba(34,211,255,.08)}
@@ -390,6 +392,25 @@ async function loadMine(){
   if(!S.me||!S.me.cal||!(S.cal||{}).ready)return;if(S.myEvAt&&Date.now()-S.myEvAt<120000)return;S.myEvAt=Date.now();
   try{const a=new Date();a.setHours(0,0,0,0);const j=await api('/api/cal/events',{mine:true,from:a.getTime(),to:a.getTime()+2*864e5});S.myEv=j.events||[];if(S.view==='resumen'&&!document.querySelector('dialog[open]'))viewResumen();}catch(e){}
 }
+/* pausa a pantalla completa: eventos del calendario propio que llevan #pausa en la descripción */
+const isPausa=e=>/#pausa\b/i.test(e.desc||'');
+const pzKey=()=>'pausa_'+S.me.email;
+function pzGet(){let o=S.pzMem||{};try{o=JSON.parse(localStorage.getItem(pzKey())||'null')||o;}catch(e){}return o;}
+function pzSet(o){S.pzMem=o;try{localStorage.setItem(pzKey(),JSON.stringify(o));}catch(e){}pzTick();}
+function pzBeep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,.35,.7].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=t===.7?880:660;g.gain.setValueAtTime(.0001,a.currentTime+t);g.gain.exponentialRampToValueAtTime(.2,a.currentTime+t+.03);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+t+.3);o.connect(g).connect(a.destination);o.start(a.currentTime+t);o.stop(a.currentTime+t+.32);});}catch(e){}}
+function pzTick(){if(!S.me)return;const now=Date.now(),e=[...(S.pzDemo?[S.pzDemo]:[]),...(S.myEv||[]).filter(x=>!x.allDay&&isPausa(x))].find(x=>{const t=+new Date(x.start),o=pzGet(),mine=o.id===x.id+x.start;if(mine&&(o.st==='run'||o.st==='fin'))return true;if(mine&&o.st==='ok')return false;return now>=(mine&&o.at||t)&&now<t+3600e3;});
+  const d=document.getElementById('pausaDlg');if(!e){if(d)d.close();return;}pzDraw(e,d);}
+function pzDraw(e,d){const id=e.id+e.start,o=pzGet(),mine=o.id===id,min=Math.max(1,Math.round((new Date(e.end)-new Date(e.start))/60000)),name=e.title.replace(/^[^\p{L}\p{N}]+/u,''),sub=String(e.desc||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'').replace(/#pausa\b/gi,'').replace(/Creado en Vértice por.*/,'').trim(),st=mine&&(o.st==='run'||o.st==='fin')?o.st:'ask';
+  if(!d){d=h('dialog',{id:'pausaDlg','aria-label':'Pausa: '+name});d.addEventListener('cancel',x=>x.preventDefault());d.addEventListener('close',()=>{d.remove();if(S.pzTitle){document.title=S.pzTitle;S.pzTitle='';}});document.body.append(d);d.showModal();S.pzTitle=document.title;
+    if(st==='ask'){document.title='⏸ Pausa: '+name;try{if(window.Notification&&Notification.permission==='granted'){const n=new Notification('Pausa: llegaron tus '+min+' minutos',{body:name+' · Vértice',icon:'/icon.png',tag:'pz'+id,requireInteraction:true});n.onclick=()=>{window.focus();n.close();};}}catch(x){}}}
+  if(st==='run'){const left=o.end-Date.now();if(left<=0){pzBeep();pzSet({id,st:'fin'});return;}const s=Math.ceil(left/1000),c=document.getElementById('pzClock');if(c){c.textContent=Math.floor(s/60)+':'+pad2(s%60);document.getElementById('pzBar').style.width=Math.min(100,100-left/(min*600))+'%';return;}}
+  if(d.dataset.st===id+st)return;d.dataset.st=id+st;const end=()=>{S.pzDemo=null;pzSet({id,st:'ok'});},big=t=>h('h1',{},t),np=window.Notification&&Notification.permission;
+  d.replaceChildren(h('div',{class:'pz'},h('div',{class:'pzi','aria-hidden':'true'},st==='fin'?'🎉':'📖'),
+    st==='ask'?[h('p',{class:'pzk'},'Pausa, '+String(S.me.name||'').split(' ')[0]),big('Llegaron tus '+min+' minutos de '+name.charAt(0).toLowerCase()+name.slice(1)),sub&&h('p',{class:'pzs'},sub),h('div',{class:'row',style:'justify-content:center'},h('button',{class:'btn pri pzb',autofocus:true,onclick:()=>pzSet({id,st:'run',end:Date.now()+min*60000})},'Empezar mis '+min+' minutos'),h('button',{class:'btn pzb',onclick:()=>pzSet({id,st:'wait',at:Date.now()+300000})},'En 5 minutos'),h('button',{class:'btn pzb',onclick:end},'Hoy no puedo')),
+      np==='default'&&h('button',{class:'btn',style:'background:none;border:0',onclick:x=>{const b=x.currentTarget;Notification.requestPermission().then(()=>b.remove());}},'Avisarme también cuando esté en otra pestaña')]
+    :st==='run'?[h('p',{class:'pzk'},name),h('div',{id:'pzClock',class:'pzc',role:'timer'},min+':00'),h('div',{class:'wbar good',style:'width:min(420px,80vw)'},h('i',{id:'pzBar',style:'width:0%'})),sub&&h('p',{class:'pzs'},sub),h('button',{class:'btn',onclick:end},'Salir antes')]
+    :[big('¡Cumpliste tus '+min+' minutos!'),h('p',{class:'pzs'},'Un día más cerca de tu meta.'),h('button',{class:'btn pri pzb',autofocus:true,onclick:end},'Volver al trabajo')]));if(st==='run')pzTick();}
+setInterval(pzTick,1000);
 /* tareas de hoy sin hora: una a las 10:00, otra a las 2:30 y a las 5:30 las que faltan por marcar; solo en pantalla */
 function remDia(){let o={};try{o=JSON.parse(localStorage.getItem('remDia_'+S.me.email)||'{}')||{};}catch(e){}return o.day===dLocal(Date.now())?o:{day:dLocal(Date.now()),seen:[],ids:{}};}
 function remDiaSave(o){S.remDiaMem=o;try{localStorage.setItem('remDia_'+S.me.email,JSON.stringify(o));}catch(e){}}
@@ -401,7 +422,7 @@ function dayRem(){const d=new Date(),m=d.getHours()*60+d.getMinutes(),k=m>=1050&
   return{...base,kind:'Recuerda que hoy debes hacer',title:c.text,sub:P.length>1?'Y te '+(P.length===2?'queda 1 más':'quedan '+(P.length-1)+' más')+' para hoy.':''};}
 function tickRem(){
   if(!S.me)return;loadMine();const now=Date.now(),seen=remSeen(),out=[];
-  for(const e of S.myEv||[]){if(e.allDay)continue;const t=new Date(e.start).getTime();if(t-now<=10*60000&&now-t<=5*60000)out.push({id:'e'+e.id+e.start,at:t,title:e.title,kind:'Cita',meet:e.meet});}
+  for(const e of S.myEv||[]){if(e.allDay||isPausa(e))continue;const t=new Date(e.start).getTime();if(t-now<=10*60000&&now-t<=5*60000)out.push({id:'e'+e.id+e.start,at:t,title:e.title,kind:'Cita',meet:e.meet});}
   const b=S.boards.find(x=>x.owner===S.me.email);for(const li of (b&&b.lists)||[])for(const c of li.cards||[]){if(!c.due||c.done)continue;const t=new Date(c.due).getTime();if(t-now<=10*60000&&now-t<=5*60000)out.push({id:'t'+c.id+c.due,at:t,title:c.text,kind:c.kind==='rem'?'Recordatorio':'Tarea'});}
   S.remNow=(S.remNow||[]).filter(r=>r.dia||!seen.has(r.id)&&now-r.at<30*60000);
   {const r=dayRem();S.remNow=S.remNow.filter(x=>!x.dia||(r&&x.id===r.id));if(r){const i=S.remNow.findIndex(x=>x.id===r.id);if(i>=0)S.remNow[i]={...r,at:S.remNow[i].at};else{S.remNow.push(r);try{if(window.Notification&&Notification.permission==='granted')new Notification(r.kind+(r.dia==='fin'?'':': '+r.title),{body:(r.dia==='fin'?r.title+' ':'')+'· Vértice',icon:'/icon.png',tag:r.id});}catch(e){}}}}
