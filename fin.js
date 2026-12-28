@@ -190,15 +190,17 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   const esHoy = (dia, hoy) => !!dia && Math.min(dia, new Date(Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7), 0)).getUTCDate()) === +hoy.slice(8, 10);
   // Cuotas que debe un artista, de la más vieja a la más nueva: cada pago cubre primero lo vencido. Un abono a capital también tapa primero lo que
   // estaba vencido ese día, y solo lo que sobra es capital. cuotasAntes guarda el valor viejo cuando la cuota cambia: [{ hasta: 'AAAA-MM', cuota }].
+  // Si hay un plan (acuerdo u Otro Sí con fechas y valores propios: plan { desde, cuotas: [{ fecha, valor }], nota }), manda el plan y solo cuentan los pagos desde ese día.
   // ESTA FUNCIÓN ESTÁ IGUAL en fin.js (Vértice) y en finanzas_CS_compartida.html (Finanzas): si se cambia una, cambiar la otra.
   function cuotasPendientes(c, hoy) {
-    const ini = String(c.mesInicioCobro || ''), dia = +c.diaPago || 0; if (c.estado !== 'activo' || c.sinCobro || !(dia >= 1 && dia <= 31) || !(+c.cuota > 0) || !/^\d{4}-\d\d$/.test(ini)) return [];
+    const plan = c.plan && Array.isArray(c.plan.cuotas) && c.plan.cuotas.length ? c.plan : null; if (c.estado !== 'activo' || c.sinCobro) return [];
+    const ini = String(c.mesInicioCobro || ''), dia = +c.diaPago || 0; if (!plan && (!(dia >= 1 && dia <= 31) || !(+c.cuota > 0) || !/^\d{4}-\d\d$/.test(ini))) return [];
     const P = (c.pagos || []).filter(p => p && +p.monto > 0).map(p => ({ f: String(p.fecha || '').slice(0, 10), m: +p.monto, cap: p.tipo === 'capital' })).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : a.cap - b.cap);
     let saldo = (+c.total || 0) - (+c.abonoHistorico || 0) - P.reduce((s, p) => s + p.m, 0); if (!(saldo > 0)) return [];
-    const antes = (c.cuotasAntes || []).slice().sort((a, b) => a.hasta < b.hasta ? -1 : 1), V = []; let [y, m] = ini.split('-').map(Number);
-    for (let i = 0; i < 240; i++) { const mes = y + '-' + String(m).padStart(2, '0'), f = mes + '-' + String(Math.min(dia, new Date(Date.UTC(y, m, 0)).getUTCDate())).padStart(2, '0'); if (f > hoy) break;
+    const antes = (c.cuotasAntes || []).slice().sort((a, b) => a.hasta < b.hasta ? -1 : 1), V = plan ? plan.cuotas.filter(v => v.fecha <= hoy).map(v => ({ fecha: v.fecha, valor: +v.valor || 0 })).sort((a, b) => a.fecha < b.fecha ? -1 : 1) : []; let [y, m] = ini.split('-').map(Number);
+    if (!plan) for (let i = 0; i < 240; i++) { const mes = y + '-' + String(m).padStart(2, '0'), f = mes + '-' + String(Math.min(dia, new Date(Date.UTC(y, m, 0)).getUTCDate())).padStart(2, '0'); if (f > hoy) break;
       V.push({ fecha: f, valor: +(antes.find(a => mes <= a.hasta) || c).cuota }); if (++m > 12) { m = 1; y++; } }
-    let cub = 0; for (const p of P) cub += p.cap ? Math.min(Math.max(V.reduce((s, v) => s + (v.fecha <= p.f ? v.valor : 0), 0) - cub, 0), p.m) : p.m;
+    let cub = 0; for (const p of P) if (!plan || p.f >= plan.desde) cub += p.cap ? Math.min(Math.max(V.reduce((s, v) => s + (v.fecha <= p.f ? v.valor : 0), 0) - cub, 0), p.m) : p.m;
     const out = []; for (const v of V) { const falta = Math.round(Math.min(Math.max(v.valor - cub, 0), saldo) * 100) / 100; cub = Math.max(cub - v.valor, 0); if (falta > 0) { out.push({ ...v, falta }); saldo -= falta; } }
     return out;
   }
