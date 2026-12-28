@@ -370,6 +370,26 @@ function fichaOp(id, b, me) {
   }
   f.at = Date.now(); f.by = me.email; putFicha(id, f); return f;
 }
+/* Retención: un caso por solicitud de cancelación. El catálogo de ofertas vive solo en la base de datos, no en este repositorio (es público). No sube "version" */
+const RET_TXT = { artista: 200, leadId: 60, fecha: 10, canal: 40, motivo: 80, notas: 20000, oferta1: 60, resp1: 20, oferta2: 60, resp2: 20, resultado: 20, cierre: 10, estado: 40, proximo: 10, accion: 2000, estado30: 40, estado90: 40 };
+const RET_BEN = { oferta: 60, beneficio: 500, responsable: 120, limite: 10, entrega: 10, notas: 2000 };
+function retOp(b, me, admin) {
+  const err = (m, st) => { const e = new Error(m); e.st = st; throw e; };
+  if (b.op === 'list') return { casos: all('cop_ret').map(x => ({ ...x.data, id: x.id })), cat: getDoc('cop_cfg', 'ret') };
+  if (b.op === 'cat') { if (!admin) err('Solo el administrador', 403); const c = b.cat; if (!c || !Array.isArray(c.ofertas) || !Array.isArray(c.motivos) || JSON.stringify(c).length > 60000) err('Catálogo inválido'); setQuiet('cop_cfg', 'ret', c); return { ok: true }; }
+  const id = String(b.id || ''), cur = b.op === 'add' ? null : /^[\w-]{1,60}$/.test(id) && getDoc('cop_ret', id);
+  if (b.op !== 'add' && !cur) err('Ese caso ya no existe', 404);
+  if (b.op === 'del') { run('DELETE FROM docs WHERE coll=? AND id=?', 'cop_ret', id); return { ok: true }; }
+  if (b.op !== 'add' && b.op !== 'save') err('Operación inválida');
+  if (cur && cur.at !== b.rev) err('Otra persona cambió este caso. Se cargó la versión más reciente.', 409);
+  const d = b.data || {}, n = cur ? { ...cur } : { creado: Date.now(), por: me.email };
+  for (const k in RET_TXT) n[k] = copTxt(d[k], RET_TXT[k]).trim();
+  if (!n.artista) err('Escribe el nombre del artista.');
+  n.tarifa = Math.min(100000, Math.max(0, Number(d.tarifa) || 0));
+  n.beneficios = (Array.isArray(d.beneficios) ? d.beneficios : []).slice(0, 40).map(x => { const o = {}; for (const k in RET_BEN) o[k] = copTxt((x || {})[k], RET_BEN[k]).trim(); return o; });
+  if (!cur) n.idCaso = 'R ' + String(all('cop_ret').reduce((m, x) => Math.max(m, Number(String(x.data.idCaso || '').replace(/\D/g, '')) || 0), 0) + 1).padStart(3, '0');
+  n.at = Math.max(Date.now(), ((cur && cur.at) || 0) + 1); n.by = me.email; const nid = cur ? id : newId(); setQuiet('cop_ret', nid, n); return { ok: true, id: nid, at: n.at, idCaso: n.idCaso, by: n.by, creado: n.creado };
+}
 /* actualizar Vértice sin entrar a Hostinger: trae la versión nueva de este mismo repositorio; las pantallas cambian al instante y solo se reinicia si cambió el servidor */
 const execFile = (cmd, args) => new Promise((ok, ko) => require('child_process').execFile(cmd, args, { cwd: __dirname, timeout: 60000, maxBuffer: 5e6 }, (e, out, er) => e ? ko(new Error(String(er || e.message).trim().slice(0, 300))) : ok(String(out).trim())));
 const pageVer = () => { try { return crypto.createHash('sha1').update(fs.readFileSync(path.join(__dirname, 'public', 'index.html'))).digest('hex').slice(0, 12); } catch { return ''; } };
@@ -1127,6 +1147,7 @@ http.createServer(async (req, res) => {
         if (p === '/api/cop/ficha') { const id = String(b.id || ''), l = /^[\w-]{1,60}$/.test(id) && getDoc('leads', id); if (!l || !fOk(me, l.funnel)) return send(res, 404, { error: 'Ese artista ya no existe' });
           if (b.op === 'get') return send(res, 200, { ficha: getDoc('cop_fichas', id) || {} });
           try { const f = fichaOp(id, b, me); return send(res, 200, { ok: true, at: f.at, by: f.by }); } catch (e) { return send(res, 400, { error: e.message }); } }
+        if (p === '/api/cop/ret') { try { return send(res, 200, retOp(b, me, admin)); } catch (e) { return send(res, e.st || 400, { error: e.message }); } }
         if (p === '/api/cop/cfg') { const c = copCfg(); setDoc('cop_cfg', 'main', { ...c, metodo: copTxt(b.metodo, 60000), reglas: copTxt(b.reglas, 60000), extra: copTxt(b.extra, 60000), coord: copTxt(b.coord, 60), at: Date.now() }); return send(res, 200, { ok: true }); }
         if (p === '/api/cop/clase') { const id = String(b.id || ''); if (b.op === 'delete') { if (!getDoc('cop_clases', id)) return send(res, 404, { error: 'Esa clase ya no existe' }); delDoc('cop_clases', id); return send(res, 200, { ok: true }); }
           const d = b.data || {}, titulo = copTxt(d.titulo, 300).trim(); if (!titulo) return send(res, 400, { error: 'Escribe el título de la clase' }); if (id && !getDoc('cop_clases', id)) return send(res, 404, { error: 'Esa clase ya no existe' });
