@@ -146,7 +146,7 @@ button{cursor:pointer}
 .tfile{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;padding:6px 8px;border:1px solid var(--line);border-radius:10px;font-weight:500;font-size:13px}.tfile a{color:var(--acctx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}.tfile img{width:54px;height:54px;object-fit:cover;border-radius:8px;flex:0 0 auto}.tfile audio{flex:1 1 auto;min-width:0;height:36px}
 .tcard .thumb{display:block;width:100%;max-height:96px;object-fit:cover;border-radius:8px;margin:0 0 5px}
 .colhead.tint h3,.colhead.tint .colbtn{color:#06131F}.colhead.tint .chip{background:rgba(6,19,31,.22);color:#06131F}
-.kindpick{display:flex;gap:12px;flex-wrap:wrap}.kindpick button{flex:1 1 180px;min-height:92px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;padding:12px 16px;white-space:normal}.kindpick button span{font-weight:500;font-size:13px;color:var(--mute)}
+.kindpick .btn.pri span{color:#021824!important}.kindpick{display:flex;gap:12px;flex-wrap:wrap}.kindpick button{flex:1 1 180px;min-height:92px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;text-align:left;padding:12px 16px;white-space:normal}.kindpick button span{font-weight:500;font-size:13px;color:var(--mute)}
 .card.tcard{display:flex;flex-direction:row;gap:8px;align-items:flex-start;flex-wrap:nowrap}
 .tcard .ck{flex:0 0 22px;width:22px;height:22px;min-height:22px;border-radius:50%;border:2px solid #6C8BAA;background:#fff;color:#fff;font-size:13px;line-height:1;padding:0}
 .tcard .del{flex:0 0 24px;width:24px;height:24px;min-height:24px;padding:0;border:0;border-radius:6px;background:none;font-size:14px;line-height:1;opacity:0;transition:opacity .12s}.tcard:hover .del,.tcard:focus-within .del{opacity:1}.tcard .del:hover,.tcard .del:focus-visible{background:rgba(229,72,77,.25)}
@@ -881,13 +881,17 @@ function viewFinanzas(){
   const fr=h('iframe',{id:'finFrame','data-sig':sig,title:'Finanzas',src:'/api/fin/app',style:'display:block;width:100%;height:calc(100vh - 92px);min-height:520px;border:0;background:transparent;color-scheme:dark'});
   main.replaceChildren(h('h1',{style:'font-size:26px'},'Finanzas'),fr);}
 const FINP=[['dashboard','Dashboard'],['registro','Registrar Transacción'],['movimientos','Movimientos'],['presupuesto','Presupuesto empresa'],['clientes','Artistas'],['reportes','Reportes']];
+/* evento que se repite: pregunta si el cambio es solo para ese día o para toda la serie; null = cancelar */
+async function calScope(e,t){if(!e.rec)return 'one';S.calDrag=true;try{return await askPick('Este evento se repite','¿A cuáles les aplico el cambio?',[{value:'one',label:'Solo este evento',sub:new Date(t).toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'}),pri:true},{value:'all',label:'Todos los eventos',sub:'Todas las veces que se repite'}]);}finally{S.calDrag=false;}}
+const calScTx=(e,sc)=>e.rec?(sc==='all'?' · en todos los eventos de la serie':' · solo este evento'):'';
 function calGrip(x,c,H,d1){
   const g=h('span',{class:'rz',title:'Arrastra para alargar o acortar','aria-hidden':'true'});let y0=0,h0=0,dur=0,box=null,lab=null;const q=15*6e4;
   const move=ev=>{const px=Math.max(H/4,h0+ev.clientY-y0);dur=Math.max(q,Math.round(px/H*36e5/q)*q);dur=Math.min(dur,d1-x.s);box.style.height=Math.max(18,dur/36e5*H-2)+'px';if(lab)lab.textContent=hm(x.s)+' a '+hm(x.s+dur);};
   const up=async ev=>{g.releasePointerCapture(ev.pointerId);g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up);box.classList.remove('rzing');S.calDrag=false;S.calNoClick=true;setTimeout(()=>S.calNoClick=false,250);
     const st=new Date(x.e.start).getTime(),en=st+dur;if(en===new Date(x.e.end).getTime()){viewCalendario();return;}
+    const sc=await calScope(x.e,st);if(!sc){viewCalendario();return;}
     x.e.end=new Date(en).toISOString();
-    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:st,end:en});S.myEvAt=0;toast('Nueva hora de fin: '+hm(en)+(x.e.rec?' · solo cambió este día de la serie':''));}catch(e){toast(e.message);}
+    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:st,end:en,scope:sc});S.myEvAt=0;toast('Nueva hora de fin: '+hm(en)+calScTx(x.e,sc));}catch(e){toast(e.message);}
     loadCal(true);};
   g.addEventListener('pointerdown',ev=>{if(ev.button)return;ev.preventDefault();ev.stopPropagation();box=g.parentElement;lab=box.querySelector('small');y0=ev.clientY;h0=box.getBoundingClientRect().height+2;dur=x.t-x.s;S.calDrag=true;box.classList.add('rzing');g.setPointerCapture(ev.pointerId);g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);});
   g.addEventListener('click',ev=>{ev.stopPropagation();ev.preventDefault();});
@@ -902,8 +906,9 @@ function calMove(box,x,c,H,d0,d1){
   const up=async ev=>{box.removeEventListener('pointermove',move);box.removeEventListener('pointerup',up);box.removeEventListener('pointercancel',up);if(!on)return;
     try{box.releasePointerCapture(pid);}catch(e){}on=false;box.classList.remove('rzing');S.calDrag=false;S.calNoClick=true;setTimeout(()=>S.calNoClick=false,250);
     if(ev.type==='pointercancel'||ns===x.s){viewCalendario();return;}
+    const sc=await calScope(x.e,x.s);if(!sc){viewCalendario();return;}
     x.e.start=new Date(ns).toISOString();x.e.end=new Date(ns+dur).toISOString();
-    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:ns,end:ns+dur});S.myEvAt=0;toast('Movida a '+(nd0!==d0?new Date(ns).toLocaleDateString('es-CO',{weekday:'long',day:'numeric'})+', ':'')+hm(ns)+(x.e.rec?' · solo cambió este día de la serie':''));}catch(e){toast(e.message);}
+    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:ns,end:ns+dur,scope:sc});S.myEvAt=0;toast('Movida a '+(nd0!==d0?new Date(ns).toLocaleDateString('es-CO',{weekday:'long',day:'numeric'})+', ':'')+hm(ns)+calScTx(x.e,sc));}catch(e){toast(e.message);}
     loadCal(true);};
   box.addEventListener('pointerdown',ev=>{if(ev.button||ev.pointerType==='touch'||(ev.target.classList&&ev.target.classList.contains('rz')))return;y0=ev.clientY;x0=ev.clientX;pid=ev.pointerId;on=false;ns=x.s;nd0=d0;box.addEventListener('pointermove',move);box.addEventListener('pointerup',up);box.addEventListener('pointercancel',up);});
   box.addEventListener('dragstart',ev=>ev.preventDefault());}

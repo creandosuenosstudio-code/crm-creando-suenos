@@ -1026,8 +1026,16 @@ http.createServer(async (req, res) => {
           const mp = {}; for (const k of ['summary', 'location', 'description', 'colorId']) if (patch[k] !== undefined) mp[k] = patch[k];
           const mixed = () => send(res, 400, { error: 'Para cambiar entre "todo el día" y con hora, hazlo solo en este evento.' });
           if (b.allDay) { if (!master.start.date || !inst.start.date) return mixed(); const dl = tOf({ date: b.date }) - tOf(inst.start); if (dl) { const dur = tOf(master.end) - tOf(master.start), ns = tOf(master.start) + dl; mp.start = { date: new Date(ns).toISOString().slice(0, 10) }; mp.end = { date: new Date(ns + dur).toISOString().slice(0, 10) }; } }
-          else if (b.start != null) { if (!master.start.dateTime || !inst.start.dateTime) return mixed(); const dl = +b.start - tOf(inst.start), dur = +b.end - +b.start; if (dl || dur !== tOf(inst.end) - tOf(inst.start)) { const ns = tOf(master.start) + dl, tz = master.start.timeZone || 'America/Bogota'; mp.start = { dateTime: new Date(ns).toISOString(), timeZone: tz }; mp.end = { dateTime: new Date(ns + dur).toISOString(), timeZone: (master.end && master.end.timeZone) || tz }; } }
-          const r = await gj(murl, 'PATCH', mp); if (!r.ok) return fail(r.st); calCache.clear(); return send(res, 200, { ok: true, scope: 'all' });
+          else if (b.start != null) { if (!master.start.dateTime || !inst.start.dateTime) return mixed(); const dur = +b.end - +b.start; if (+b.start !== tOf(inst.start) || dur !== tOf(inst.end) - tOf(inst.start)) { const dl = +b.start - tOf(inst.originalStartTime || inst.start), ns = tOf(master.start) + dl, tz = master.start.timeZone || 'America/Bogota';
+            /* si cambia de día, la regla de repetición también se corre (ej. de miércoles a jueves) */
+            const dayN = ms => Math.round(Date.parse(new Date(ms).toLocaleDateString('en-CA', { timeZone: tz }) + 'T00:00:00Z') / 864e5), dd = dayN(ns) - dayN(tOf(master.start));
+            if (dd) { const rl = (master.recurrence || []).find(x => /^RRULE:/i.test(x)) || '', by = (/;?BYDAY=([^;]*)/i.exec(rl) || [])[1] || '', W = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+              if (/FREQ=DAILY/i.test(rl) || /BY(MONTHDAY|SETPOS|MONTH)=/i.test(rl) || (by && !(/FREQ=WEEKLY/i.test(rl) && W.includes(by.toUpperCase())))) return send(res, 400, { error: 'Esta serie se repite en varios días. Para pasarla a otro día, hazlo solo en este evento.' });
+              if (by) mp.recurrence = master.recurrence.map(x => x === rl ? x.replace(/BYDAY=[^;]*/i, 'BYDAY=' + W[(((W.indexOf(by.toUpperCase()) + dd) % 7) + 7) % 7]) : x); } mp.start = { dateTime: new Date(ns).toISOString(), timeZone: tz }; mp.end = { dateTime: new Date(ns + dur).toISOString(), timeZone: (master.end && master.end.timeZone) || tz }; } }
+          const r = await gj(murl, 'PATCH', mp); if (!r.ok) return fail(r.st);
+          /* si este día ya tenía un horario propio, Google lo conserva: se iguala al de la serie */
+          if (mp.start && mp.start.dateTime && tOf(mp.start) === tOf(master.start) && (tOf(inst.start) !== tOf(inst.originalStartTime) || tOf(inst.end) - tOf(inst.start) !== tOf(master.end) - tOf(master.start))) { const r2 = await gj(url, 'PATCH', { start: patch.start, end: patch.end }); if (!r2.ok) { calCache.clear(); return fail(r2.st); } }
+          calCache.clear(); return send(res, 200, { ok: true, scope: 'all' });
         }
         const r = await fetch(url, { method: 'PATCH', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(patch), signal: AbortSignal.timeout(15000) });
         if (!r.ok) return fail(r.status);
