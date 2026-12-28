@@ -33,9 +33,10 @@ button{cursor:pointer}
 .mute{color:var(--mute)}.small{font-size:12px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#lunesDlg{width:min(600px,92vw);border-color:var(--acc);box-shadow:0 0 70px rgba(34,211,255,.22)}
+#lunesDlg{outline:none;width:min(600px,92vw);border-color:var(--acc);box-shadow:0 0 70px rgba(34,211,255,.22)}
 .lunes{padding:44px 44px 36px;display:flex;flex-direction:column;align-items:center;gap:24px;text-align:center}.lunes p{margin:0}.lunhi{color:var(--acctx);font-weight:600}
 .lunes h2{font-size:30px;line-height:1.25;text-wrap:balance}.lunes blockquote{margin:0;padding-top:24px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font-size:16px;line-height:1.6;color:var(--soft);text-wrap:pretty}.lunes cite{font-style:normal;font-weight:600;font-size:14px;color:var(--warn)}
+.lunbtn{min-width:230px;font-variant-numeric:tabular-nums}.lunbtn:disabled{cursor:default;color:var(--text);border-color:var(--line);box-shadow:none;background:linear-gradient(90deg,#17507F var(--p,0%),#0F2740 var(--p,0%))}
 @media (max-width:760px){.lunes{padding:32px 22px 26px;gap:20px}.lunes h2{font-size:24px}.lunes .btn{align-self:stretch}}
 </style>
 </head>
@@ -2044,8 +2045,12 @@ function lunesHoy(){if(!S.me||document.hidden)return;const d=new Date();if(d.get
   try{if(localStorage.getItem(key)===day){lunesOk=day;return;}}catch(e){}
   const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
   const n=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,28))/6048e5),L=LUNES[((n%LUNES.length)+LUNES.length)%LUNES.length],nom=String(S.me.name||'').trim().split(/\s+/)[0];
-  const q=h('dialog',{id:'lunesDlg','aria-labelledby':'lunesF'},h('div',{class:'lunes'},h('p',{class:'lunhi'},'Feliz inicio de semana'+(nom?', '+nom:'')),h('h2',{id:'lunesF'},L[0]),h('blockquote',{},h('p',{},L[1]),h('cite',{},L[2])),h('button',{class:'btn pri',autofocus:true,onclick:()=>q.close()},'Empezar la semana')));
-  q.addEventListener('click',e=>{if(e.target===q)q.close();});q.addEventListener('close',()=>{try{localStorage.setItem(key,day);}catch(e){}q.remove();render();});lunesOk=day;document.body.append(q);q.showModal();}
+  /* como un anuncio: 10 segundos sin poder saltarlo; la cuenta solo corre con Vértice a la vista */
+  let left=10,ok=false;const btn=h('button',{class:'btn pri lunbtn',disabled:true,onclick:()=>{if(left<=0){ok=true;q.close();}}},'Puedes continuar en 10');
+  const q=h('dialog',{id:'lunesDlg','aria-labelledby':'lunesF',closedby:'none'},h('div',{class:'lunes'},h('p',{class:'lunhi'},'Feliz inicio de semana'+(nom?', '+nom:'')),h('h2',{id:'lunesF'},L[0]),h('blockquote',{},h('p',{},L[1]),h('cite',{},L[2])),btn));
+  const iv=setInterval(()=>{if(document.hidden||document.getElementById('pausaDlg'))return;left--;btn.style.setProperty('--p',(10-left)*10+'%');if(left>0){btn.textContent='Puedes continuar en '+left;return;}clearInterval(iv);btn.disabled=false;btn.textContent='Empezar la semana';btn.focus();},1000);
+  q.addEventListener('keydown',e=>{if(e.key==='Escape')e.preventDefault();});q.addEventListener('cancel',e=>e.preventDefault());
+  q.addEventListener('close',()=>{if(!ok){q.showModal();return;}clearInterval(iv);try{localStorage.setItem(key,day);}catch(e){}q.remove();render();});lunesOk=day;document.body.append(q);q.showModal();}
 setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy);
 
 /* ---------- arranque ---------- */
