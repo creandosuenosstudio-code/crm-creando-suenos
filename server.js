@@ -253,6 +253,11 @@ header .header-right{margin-left:auto}
 ::-webkit-scrollbar-corner{background:transparent}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#18365A;border-radius:6px}::-webkit-scrollbar-track{background:transparent}
 `;
+const FIN_GURL = process.env.FIN_GURL || 'https://script.google.com/macros/s/AKfycbyCAKaoYnqtcKXWPmP_cp2JHP8G975cVk6a40hDx_aZoGrJ0KpaCCQAPPfwv1P59HAk/exec';
+const fin = require('./fin.js')({ db, q, run, meta, setMeta, DATA, gurl: () => FIN_GURL });
+/* la app de Finanzas lee y guarda en Vértice en vez de Google */
+const finLocal = html => { if (!fin.local()) return html; let n = 0; const out = html.replace(/const SCRIPT_URL = '[^']*';/, () => { n++; return "const SCRIPT_URL = '/api/fin/data';"; }); if (!n) throw new Error('la app de finanzas cambió y no se pudo conectar a Vértice'); return out; };
+const finVePres = me => ['presupuesto', 'movimientos', 'reportes', 'dashboard'].some(x => me.fin.includes(x));
 function finSkin(html, me) {
   const first = String(me.name || '').trim().split(/\s+/)[0], known = ['Juanpa', 'Valen', 'Jhonfer'].find(n => n.toLowerCase() === first.toLowerCase());
   const ok = me.fin, no = FIN_PARTS.filter(x => !ok.includes(x)), home = ok[0];
@@ -688,6 +693,11 @@ http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress);
     if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req, 45e6)); } catch {} return send(res, 200, { ok: true }); }
+    if (p === '/hook/finanzas' && req.method === 'POST') {
+      const t = (c, x) => { res.writeHead(c, { 'content-type': 'text/plain; charset=utf-8' }); res.end(x); };
+      if (!fin.keyOk(req.headers['x-api-key'])) { if (limited(ip)) return t(429, 'ERROR:espera'); return t(401, 'ERROR:clave'); }
+      if (!fin.local()) return t(503, 'ERROR:finanzas no está activa'); let d; try { d = await readBody(req, 1e5); } catch { return t(400, 'ERROR:formato'); }
+      if (!['add', 'delete'].includes(d.action)) return t(400, 'ERROR:acción'); const r = fin.post(d, 'telegram'); if (r.startsWith('SAVED')) fin.bot(); return t(r.startsWith('SAVED') ? 200 : 400, r); }
     if (p === '/hook/reserva') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'cache-control': 'no-store' }); if (req.method !== 'POST') return res.end();
       let raw = ''; req.on('data', c => { raw += c; if (raw.length > 4000) req.destroy(); }); req.on('end', () => { try { if (limited(ip)) return; let o; try { o = JSON.parse(raw); } catch { o = Object.fromEntries(new URLSearchParams(raw)); } if (String(o.origen || '') === 'landing') reservaNueva(o); } catch {} }); return res.end(); }
     if (req.method === 'GET' && p.startsWith('/baja/')) { const [, , lid, tok] = p.split('/'); const page = t => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Creando Sueños Studio</title><body style="font-family:Arial,sans-serif;background:#081423;color:#EAF3FB;display:flex;min-height:90vh;align-items:center;justify-content:center;text-align:center;padding:24px"><div><h1 style="font-size:22px">Creando Sueños Studio</h1><p style="font-size:16px;line-height:1.5;max-width:420px">' + t + '</p></div></body>'); };
@@ -732,7 +742,24 @@ http.createServer(async (req, res) => {
       if (req.method === 'GET' && p === '/api/fin/app') {
         if (!me.perms.includes('finanzas') || !me.fin.length) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#C3D8EA">Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.</p>'); }
         if (!finCache.html || Date.now() - finCache.at > 60000) { try { const r = await fetch(FIN_URL, { signal: AbortSignal.timeout(15000), redirect: 'error' }); if (!r.ok) throw new Error('GitHub respondió ' + r.status); const t = await r.text(); if (t.length < 1000 || t.length > 5e6) throw new Error('archivo inesperado'); finCache = { html: t, at: Date.now() }; } catch (e) { if (!finCache.html) { res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#fff">No se pudo cargar Finanzas (' + String(e.message).replace(/[<>&]/g, '') + '). Intenta de nuevo en un momento.</p>'); } } }
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finCache.html, me));
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'SAMEORIGIN' }); return res.end(finSkin(finLocal(finCache.html), me));
+      }
+      if (p === '/api/fin/data') {
+        const txt = (c, t) => { res.writeHead(c, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(t); };
+        if (!me.perms.includes('finanzas') || !me.fin.length) return txt(403, 'ERROR:sin permiso');
+        if (!fin.local()) return txt(503, 'ERROR:finanzas todavía no está en Vértice');
+        if (req.method === 'GET') { let d = fin.get(u.searchParams.get('action')); if (d === null) return txt(404, 'ERROR:acción'); if (u.searchParams.get('action') === 'getConfig' && !finVePres(me)) { d = { ...d }; delete d.budgets; } return send(res, 200, d); }
+        const d = await readBody(req, 20e6); if (d.action === 'saveBudgets' && !finVePres(me)) return txt(403, 'ERROR:sin permiso');
+        return txt(200, fin.post(d, me.email));
+      }
+      if (p.startsWith('/api/fin/admin/')) {
+        if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const op = p.slice(15);
+        if (req.method === 'GET' && op === 'estado') return send(res, 200, fin.status());
+        if (req.method === 'GET' && op === 'copia') return send(res, 200, fin.dump(), { 'content-disposition': 'attachment; filename="finanzas-vertice-' + new Date().toISOString().slice(0, 10) + '.json"' });
+        if (req.method === 'GET' && op === 'clave-bot') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' }); return res.end('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clave del bot · Vértice</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#040A13;color:#EAF3FB;font:16px/1.5 Inter,Arial,sans-serif"><main style="max-width:460px;padding:26px;border:1px solid #18365A;border-radius:14px;background:#0C1C2E"><h1 style="font-size:22px;margin:0 0 8px">Clave del bot de Telegram</h1><p style="color:#C3D8EA;margin:0 0 16px">Cópiala y pégala en Make. No la compartas con nadie.</p><input id="k" type="password" readonly aria-label="Clave" value="' + esc(meta('finKey')) + '" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #1D4468;background:#10263C;color:#EAF3FB"><button id="b" style="margin-top:14px;width:100%;min-height:46px;border:0;border-radius:12px;background:linear-gradient(135deg,#22D3FF,#4C8DFF);color:#021824;font-weight:700;font-size:16px;cursor:pointer">Copiar clave</button></main><script>b.onclick=async()=>{await navigator.clipboard.writeText(k.value);b.textContent="Copiada"}</script></body></html>'); }
+        if (req.method !== 'POST') return send(res, 404, { error: 'No existe' });
+        try { if (op === 'importar') return send(res, 200, await fin.importar(false)); if (op === 'activar') return send(res, 200, await fin.importar(true)); if (op === 'comparar') return send(res, 200, await fin.compare()); if (op === 'sincronizar') { await fin.tick(true); return send(res, 200, fin.status()); } if (op === 'respaldo') { fin.backup(); return send(res, 200, fin.status()); } if (op === 'volver') { fin.volver(); return send(res, 200, fin.status()); } } catch (e) { return send(res, 400, { error: e.message }); }
+        return send(res, 404, { error: 'No existe' });
       }
       if (req.method === 'GET' && p.startsWith('/api/res/img/')) {
         const id = path.basename(p), r = /^[\w-]{1,40}$/.test(id) && ((settings().resources || []).find(x => x && x.id === id));
