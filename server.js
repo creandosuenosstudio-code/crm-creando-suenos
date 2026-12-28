@@ -803,11 +803,11 @@ http.createServer(async (req, res) => {
         if (!me.perms.includes('finanzas') || !me.fin.length) return txt(403, 'ERROR:sin permiso');
         if (!fin.local()) return txt(503, 'ERROR:finanzas todavía no está en Vértice');
         const fam = me.fin.includes('familia');
-        if (req.method === 'GET') { if (u.searchParams.get('action') === 'getFamilia') return fam ? send(res, 200, fin.familia()) : txt(403, 'ERROR:sin permiso'); if (!fam && u.searchParams.get('action') === 'get') return send(res, 200, fin.rowsSinFam()); let d = fin.get(u.searchParams.get('action')); if (d === null) return txt(404, 'ERROR:acción'); if (u.searchParams.get('action') === 'getConfig' && !finVePres(me)) { d = { ...d }; delete d.budgets; } return send(res, 200, d); }
+        if (req.method === 'GET') { if (u.searchParams.get('action') === 'getFamilia') return fam ? send(res, 200, fin.familia()) : txt(403, 'ERROR:sin permiso'); if (!fam && u.searchParams.get('action') === 'get') return send(res, 200, fin.rowsSinFam()); let d = !fam && u.searchParams.get('action') === 'getConfig' ? fin.configSinFam() : fin.get(u.searchParams.get('action')); if (d === null) return txt(404, 'ERROR:acción'); if (u.searchParams.get('action') === 'getConfig' && !finVePres(me)) { d = { ...d }; delete d.budgets; } return send(res, 200, d); }
         const d = await readBody(req, 20e6); if (d.action === 'saveBudgets' && !finVePres(me)) return txt(403, 'ERROR:sin permiso');
         if (d.action === 'saveFamilia') return fam ? txt(200, fin.saveFamilia(d, me.email)) : txt(403, 'ERROR:sin permiso');
         if (d.action === 'delete' && !fam && fin.ajeno(d.id, me.email)) return txt(200, 'SAVED:sin cambios');
-        return txt(200, fin.post(d, me.email));
+        return txt(200, fin.post(fam ? d : fin.completar(d), me.email));
       }
       if (p.startsWith('/api/fin/admin/')) {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const op = p.slice(15);
