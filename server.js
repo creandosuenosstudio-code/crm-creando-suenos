@@ -965,8 +965,7 @@ http.createServer(async (req, res) => {
       }
       if (p === '/api/cobros') { /* quiénes pagan hoy: artistas de Finanzas que aún deben su cuota y leads con día de pago puesto a mano */
         if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const hoy = fin.hoyBog(), L = all('leads'), A = fin.local() ? fin.cobrosHoy(hoy) : [], ids = new Set((fin.local() ? fin.artistas() : []).map(c => String(c.id)));
-        const late = (fin.local() ? fin.atrasados(hoy) : []).map(x => { const l = L.find(y => y.data.artId === x.id); return { id: x.id, lead: l ? l.id : '', name: x.nombre || (l && l.data.name) || 'Sin nombre', falta: x.debe, desde: x.desde, ult: x.ult, moneda: x.moneda }; });
-        return send(res, 200, { hoy, late, list: [...A.map(x => { const l = L.find(y => y.data.artId === x.id); return { id: x.id, lead: l ? l.id : '', name: x.nombre || (l && l.data.name) || 'Sin nombre', falta: x.falta, abono: x.abono, moneda: x.moneda }; }),
+        return send(res, 200, { hoy, list: [...A.map(x => { const l = L.find(y => y.data.artId === x.id); return { id: x.id, lead: l ? l.id : '', name: x.nombre || (l && l.data.name) || 'Sin nombre', falta: x.falta, abono: x.abono, moneda: x.moneda }; }),
           ...L.filter(y => !(y.data.artId && ids.has(y.data.artId)) && fin.esHoy(fin.diaVale(y.data.payDay), hoy)).map(y => ({ id: y.id, lead: y.id, name: y.data.name || 'Sin nombre', falta: 0, abono: 0, moneda: '' }))].sort((x, y) => x.name.localeCompare(y.name, 'es')) });
       }
       if (p === '/api/lead/merge') {

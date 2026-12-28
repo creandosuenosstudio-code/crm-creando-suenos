@@ -472,9 +472,13 @@ function dayRem(){const d=new Date(),m=d.getHours()*60+d.getMinutes(),k=m>=1050&
 /* quiénes pagan hoy y quiénes están atrasados: solo administradores. La lista sale en Finanzas > Resumen (la pide el marco con cobFin) y los de hoy como aviso una vez al día */
 const cobVal=x=>x.falta?(x.moneda==='USD'?'USD $':'$')+Number(x.falta).toLocaleString('es-CO',{maximumFractionDigits:2}):'';
 /* quien está en una columna de cancelados ("Servicios Cancelados", "Cancelo suscripcion") ya no cuenta para cobrar */
-function cobList(k){return ((S.cob||{})[k||'list']||[]).filter(x=>{const l=x.lead&&S.leads.find(y=>y.id===x.lead),f=l&&S.funnels.find(y=>y.id===l.funnel),c=f&&(f.columns||[]).find(y=>y.id===l.column);return !(c&&/cancel/i.test(c.name));});}
+const leadCancel=l=>{const f=l&&S.funnels.find(y=>y.id===l.funnel),c=f&&(f.columns||[]).find(y=>y.id===l.column);return !!(c&&/cancel/i.test(c.name));};
+/* las usa Finanzas (marco) para que Artistas y Por cobrar digan lo mismo que los embudos */
+function artLead(id){const l=S.leads.find(x=>x.artId===String(id));return l?l.id:'';}
+function artCancel(id){return leadCancel(S.leads.find(x=>x.artId===String(id)));}
+function cobList(){return ((S.cob||{}).list||[]).filter(x=>!(x.lead&&leadCancel(S.leads.find(y=>y.id===x.lead))));}
 async function loadCob(){if(!S.me||S.me.role!=='admin'||Date.now()-(S.cobAt||0)<120000)return;S.cobAt=Date.now();try{const r=await api('/api/cobros',{}),sg=JSON.stringify(r);if(sg!==S.cobSig){S.cobSig=sg;S.cob=r;tickRem();}}catch(e){}}
-async function cobFin(){if(!S.me||S.me.role!=='admin')return null;if(Date.now()-(S.cobAt||0)>4000)S.cobAt=0;await loadCob();return S.cob?{hoy:cobList(),late:cobList('late')}:null;}
+async function cobFin(){if(!S.me||S.me.role!=='admin')return null;if(Date.now()-(S.cobAt||0)>4000)S.cobAt=0;await loadCob();return S.cob?{hoy:cobList()}:null;}
 function cobRem(){if(!S.me||S.me.role!=='admin'||!S.cob||S.cob.hoy!==dLocal(Date.now())||!S.ready.leads||!cobList().length)return null;let v='';try{v=localStorage.getItem('cob_'+S.me.email)||'';}catch(e){}if(v===S.cob.hoy||S.cobSeen===S.cob.hoy)return null;const L=cobList();
   return{id:'cob'+S.cob.hoy,cob:1,at:Date.now(),title:L.length===1?L[0].name:L.length+' artistas',sub:L.length===1?cobVal(L[0]):L.slice(0,6).map(x=>x.name).join(', ')+(L.length>6?' y '+(L.length-6)+' más':'')};}
 function tickRem(){

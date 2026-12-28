@@ -185,26 +185,24 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
     const r = post({ ...d, programa: '', note: (x.t === 'ahorro' ? 'Ahorro: ' : 'Abono: ') + x.n }, who); if (r !== 'SAVED:movimiento') return r;
       const a = saveDeudas({ op: 'abono', id: x.id, monto: d.amount, fecha: S(d.date).slice(0, 10), tx: d.id }, who); if (!a.startsWith('SAVED')) return r;
       const f = faltaDe(deudas(), x), v = '$' + f.toLocaleString('es-CO'); return r + '|' + (f ? (x.t === 'ahorro' ? 'Para la meta faltan ' : 'Quedan por pagar ') + v : x.t === 'ahorro' ? '🎉 ¡Meta completa!' : '🎉 ¡Deuda pagada!'); }
-  /* ---------- día de pago ----------
-     Un artista toca hoy si es su día, su contrato está activo, le falta saldo y esta cuota no está cubierta. Cubierta = pagó la cuota en los 20 días antes,
-     o lo pagado en cuotas desde que empezó el cobro alcanza hasta este mes (así un pago tarde del mes pasado no tapa el de este). */
+  /* ---------- día de pago ---------- */
   const diaVale = v => { const n = Math.round(+v); return n >= 1 && n <= 31 ? n : 0; };
   const esHoy = (dia, hoy) => !!dia && Math.min(dia, new Date(Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7), 0)).getUTCDate()) === +hoy.slice(8, 10);
-  function cobro(c, hoy) { const dia = diaVale(c.diaPago), cuota = +c.cuota || 0, P = (c.pagos || []).filter(p => p && p.monto > 0), sum = l => l.reduce((s, p) => s + (+p.monto || 0), 0), mes = hoy.slice(0, 7), ini = S(c.mesInicioCobro || '');
-    const saldo = Math.max((+c.total || 0) - (+c.abonoHistorico || 0) - sum(P), 0), F = p => S(p.fecha || '').slice(0, 10), K = P.filter(p => p.tipo !== 'capital');
-    const des = new Date(Date.parse(hoy + 'T00:00:00Z') - 20 * 864e5).toISOString().slice(0, 10), cerca = sum(K.filter(p => F(p) >= des && F(p) <= hoy));
-    const n = /^\d{4}-\d\d$/.test(ini) ? (+mes.slice(0, 4) - +ini.slice(0, 4)) * 12 + +mes.slice(5) - +ini.slice(5) + 1 : 0, alDia = n > 0 && sum(K.filter(p => F(p) >= ini + '-01')) >= n * cuota;
-    return { id: S(c.id), nombre: S(c.nombreArt || c.nombre || ''), dia, moneda: c.moneda || 'COP', falta: Math.min(Math.max(cuota - cerca, 0) || cuota, saldo), abono: cerca,
-      toca: c.estado === 'activo' && esHoy(dia, hoy) && saldo > 0 && !(ini && mes < ini) && !(cuota > 0 && (cerca >= cuota || alDia)) }; }
-  const cobrosHoy = hoy => artistas().map(c => cobro(c, hoy)).filter(x => x.toca);
-  /* atrasados: cuotas que vencieron antes de hoy menos todo lo pagado en cuotas, sin importar la fecha de cada pago (los abonos a capital no cuentan). Nunca más que el saldo */
-  const diaDe = (mes, dia) => mes + '-' + S(Math.min(dia, new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).getUTCDate())).padStart(2, '0');
-  function atraso(c, hoy) { const dia = diaVale(c.diaPago), cuota = +c.cuota || 0, ini = S(c.mesInicioCobro || ''); if (c.estado !== 'activo' || !dia || !(cuota > 0) || !/^\d{4}-\d\d$/.test(ini)) return null;
-    const P = (c.pagos || []).filter(p => p && p.monto > 0), sum = l => l.reduce((s, p) => s + (+p.monto || 0), 0), K = P.filter(p => p.tipo !== 'capital'), pag = sum(K), saldo = (+c.total || 0) - (+c.abonoHistorico || 0) - sum(P), V = [];
-    for (let m = ini, i = 0; i < 240 && diaDe(m, dia) < hoy; m = mesMas(m, 1), i++) V.push(diaDe(m, dia));
-    const h = cobro(c, hoy), debe = Math.round(Math.min(V.length * cuota - pag, saldo - (h.toca ? h.falta : 0)) * 100) / 100; if (!(debe > 0)) return null;
-    return { id: S(c.id), nombre: h.nombre, moneda: h.moneda, debe, desde: V[Math.min(Math.floor(pag / cuota + 1e-9), V.length - 1)], ult: K.map(p => S(p.fecha || '').slice(0, 10)).sort().pop() || '' }; }
-  const atrasados = hoy => artistas().map(c => atraso(c, hoy)).filter(Boolean);
+  // Cuotas que debe un artista, de la más vieja a la más nueva: cada pago cubre primero lo vencido. Un abono a capital también tapa primero lo que
+  // estaba vencido ese día, y solo lo que sobra es capital. cuotasAntes guarda el valor viejo cuando la cuota cambia: [{ hasta: 'AAAA-MM', cuota }].
+  // ESTA FUNCIÓN ESTÁ IGUAL en fin.js (Vértice) y en finanzas_CS_compartida.html (Finanzas): si se cambia una, cambiar la otra.
+  function cuotasPendientes(c, hoy) {
+    const ini = String(c.mesInicioCobro || ''), dia = +c.diaPago || 0; if (c.estado !== 'activo' || !(dia >= 1 && dia <= 31) || !(+c.cuota > 0) || !/^\d{4}-\d\d$/.test(ini)) return [];
+    const P = (c.pagos || []).filter(p => p && +p.monto > 0).map(p => ({ f: String(p.fecha || '').slice(0, 10), m: +p.monto, cap: p.tipo === 'capital' })).sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : a.cap - b.cap);
+    let saldo = (+c.total || 0) - (+c.abonoHistorico || 0) - P.reduce((s, p) => s + p.m, 0); if (!(saldo > 0)) return [];
+    const antes = (c.cuotasAntes || []).slice().sort((a, b) => a.hasta < b.hasta ? -1 : 1), V = []; let [y, m] = ini.split('-').map(Number);
+    for (let i = 0; i < 240; i++) { const mes = y + '-' + String(m).padStart(2, '0'), f = mes + '-' + String(Math.min(dia, new Date(Date.UTC(y, m, 0)).getUTCDate())).padStart(2, '0'); if (f > hoy) break;
+      V.push({ fecha: f, valor: +(antes.find(a => mes <= a.hasta) || c).cuota }); if (++m > 12) { m = 1; y++; } }
+    let cub = 0; for (const p of P) cub += p.cap ? Math.min(Math.max(V.reduce((s, v) => s + (v.fecha <= p.f ? v.valor : 0), 0) - cub, 0), p.m) : p.m;
+    const out = []; for (const v of V) { const falta = Math.round(Math.min(Math.max(v.valor - cub, 0), saldo) * 100) / 100; cub = Math.max(cub - v.valor, 0); if (falta > 0) { out.push({ ...v, falta }); saldo -= falta; } }
+    return out;
+  }
+  const cobrosHoy = hoy => artistas().map(c => { const x = cuotasPendientes(c, hoy).find(v => v.fecha === hoy); return x && { id: S(c.id), nombre: S(c.nombreArt || c.nombre || ''), moneda: c.moneda || 'COP', falta: x.falta, abono: Math.max(x.valor - x.falta, 0) }; }).filter(Boolean);
   const setDia = (id, dia, who) => tx(() => { const l = artistas(), c = l.find(x => S(x.id) === S(id)); if (!c) return false; if ((+c.diaPago || 0) !== dia) { c.diaPago = dia; setArt(l, who, 'dia de pago'); } return true; });
-  return { artistas, cobrosHoy, atrasados, setDia, esHoy, diaVale, hoyBog, pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, deBot, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
+  return { artistas, cobrosHoy, setDia, esHoy, diaVale, hoyBog, pautaRecibir, pautaFresca, pautaInfo, pautaSync, pautaConectar, pautaQuitar, local, get, post, familia, catsBot, saveFamilia, deudas, saveDeudas, rowsSinFam, configSinFam, completar, ajeno, status, dump, keyOk, deBot, bot: () => setMeta('finBot', S(Date.now())), backup: () => save('fin-manual-' + Date.now(), dump()) };
 };
