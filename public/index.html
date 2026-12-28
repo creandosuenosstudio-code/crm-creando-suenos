@@ -1078,7 +1078,7 @@ function calGrip(x,c,H,d1){
     const st=new Date(x.e.start).getTime(),en=st+dur;if(en===new Date(x.e.end).getTime()){viewCalendario();return;}
     const sc=await calScope(x.e,st);if(!sc){viewCalendario();return;}
     x.e.end=new Date(en).toISOString();
-    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:st,end:en,scope:sc});S.myEvAt=0;toast('Nueva hora de fin: '+hm(en)+calScTx(x.e,sc));}catch(e){toast(e.message);}
+    try{const r=await api('/api/cal/update',{cal:c.id,id:x.e.id,start:st,end:en,scope:sc});S.myEvAt=0;toast('Nueva hora de fin: '+hm(en)+calScTx(x.e,sc)+'.'+calAlso(r));}catch(e){toast(e.message);}
     loadCal(true);};
   g.addEventListener('pointerdown',ev=>{if(ev.button)return;ev.preventDefault();ev.stopPropagation();box=g.parentElement;lab=box.querySelector('small');y0=ev.clientY;h0=box.getBoundingClientRect().height+2;dur=x.t-x.s;S.calDrag=true;box.classList.add('rzing');g.setPointerCapture(ev.pointerId);g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);});
   g.addEventListener('click',ev=>{ev.stopPropagation();ev.preventDefault();});
@@ -1095,10 +1095,11 @@ function calMove(box,x,c,H,d0,d1){
     if(ev.type==='pointercancel'||ns===x.s){viewCalendario();return;}
     const sc=await calScope(x.e,x.s);if(!sc){viewCalendario();return;}
     x.e.start=new Date(ns).toISOString();x.e.end=new Date(ns+dur).toISOString();
-    try{await api('/api/cal/update',{cal:c.id,id:x.e.id,start:ns,end:ns+dur,scope:sc});S.myEvAt=0;toast('Movida a '+(nd0!==d0?new Date(ns).toLocaleDateString('es-CO',{weekday:'long',day:'numeric'})+', ':'')+hm(ns)+calScTx(x.e,sc));}catch(e){toast(e.message);}
+    try{const r=await api('/api/cal/update',{cal:c.id,id:x.e.id,start:ns,end:ns+dur,scope:sc});S.myEvAt=0;toast('Movida a '+(nd0!==d0?new Date(ns).toLocaleDateString('es-CO',{weekday:'long',day:'numeric'})+', ':'')+hm(ns)+calScTx(x.e,sc)+'.'+calAlso(r));}catch(e){toast(e.message);}
     loadCal(true);};
   box.addEventListener('pointerdown',ev=>{if(ev.button||ev.pointerType==='touch'||(ev.target.classList&&ev.target.classList.contains('rz')))return;y0=ev.clientY;x0=ev.clientX;pid=ev.pointerId;on=false;ns=x.s;nd0=d0;box.addEventListener('pointermove',move);box.addEventListener('pointerup',up);box.addEventListener('pointercancel',up);});
   box.addEventListener('dragstart',ev=>ev.preventDefault());}
+const calAlso=r=>((r&&r.also||[]).length?' También en el calendario de '+r.also.join(', ')+'.':'')+((r&&r.bad||[]).length?' No se pudo revisar o cambiar en el de '+r.bad.join(', ')+'.':'');
 const calGrp=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(x=>x.toString(16).padStart(2,'0')).join('');
 function calEdit(e,c){
   const st=e.allDay?new Date(e.start+'T09:00').getTime():new Date(e.start).getTime(),en=e.allDay?st+36e5:new Date(e.end).getTime();let busy=false;
@@ -1111,9 +1112,9 @@ function calEdit(e,c){
       if(o.allDay){body.allDay=true;body.date=o.date;}else{if(!o.from||!o.to){toast('Pon la hora de inicio y de fin.');return false;}const a=new Date(o.date+'T'+o.from).getTime();let z=new Date(o.date+'T'+o.to).getTime();if(z<=a)z+=864e5;body.start=a;body.end=z;}
       if(e.rec){const sc=await askRec(st);if(!sc)return false;body.scope=sc;}
       const grp=(o.copy||[]).length&&(!e.rec||body.scope==='one')?(!e.rec&&e.grp)||calGrp():'';if(grp)body.group=grp;
-      try{await api('/api/cal/update',body);}catch(x){toast(x.message);return false;}
+      let ur;try{ur=await api('/api/cal/update',body);}catch(x){toast(x.message);return false;}
       const okN=[],bad=[];for(const x of others){if(!(o.copy||[]).includes(x.id))continue;const nb={cal:x.id,title:o.title,where:o.where,color:o.color,desc:e.descLong?(e.desc||''):o.desc};if(grp)nb.group=grp;if(o.allDay){nb.allDay=true;nb.date=o.date;}else{nb.start=body.start;nb.end=body.end;}try{await api('/api/cal/create',nb);okN.push(x.name);}catch(z){bad.push(x.name+': '+z.message);}}
-      done('Evento actualizado en el calendario de '+c.name+'.'+(okN.length?' Copiado a '+okN.join(', ')+'.':'')+(bad.length?' No se pudo copiar a '+bad.join('; '):''),o.date);},
+      done('Evento actualizado en el calendario de '+c.name+'.'+calAlso(ur)+(okN.length?' Copiado a '+okN.join(', ')+'.':'')+(bad.length?' No se pudo copiar a '+bad.join('; '):''),o.date);},
     async()=>{if(busy)return false;busy=true;try{let sc='one';
       if(e.rec){sc=await askPick('Eliminar evento que se repite','Se borra del calendario de '+c.name+(e.grp?' y de los demás calendarios donde lo compartiste.':'.'),[{value:'one',label:'Solo este evento',pri:true},{value:'next',label:'Este y los siguientes'},{value:'all',label:'Todos los eventos',sub:'Toda la serie',dan:true}]);if(!sc)return false;}
       let r;try{r=await api('/api/cal/delete',{cal:c.id,id:e.id,scope:sc});}catch(x){toast(x.message);return false;}
