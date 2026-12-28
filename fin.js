@@ -158,6 +158,14 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function daily() { const d = new Date(Date.now() - 5 * 3600e3), day = d.toISOString().slice(0, 10); if (d.getUTCHours() < 3 || meta('finBak') === day) return; save('fin-' + day, dump()); setMeta('finBak', day);
     const old = fs.readdirSync(BAK).filter(f => /^fin-.*\.gz$/.test(f)).sort(); for (const f of old.slice(0, -90)) fs.unlinkSync(path.join(BAK, f)); run("DELETE FROM fin_log WHERE op LIKE '%:antes' AND at<?", Date.now() - 60 * 864e5); }
   migrarFam();
+  /* una sola vez: lo que registró alguien distinto de Juanpa, Valen o Jhonfer quedaba firmado como "Juanpa". Se corrige con el usuario que de verdad lo guardó */
+  if (local() && !meta('finFirmas')) tx(() => {
+    const quien = {}; for (const u of q('SELECT email,name FROM users')) { const n = S(u.name || '').trim(); if (n && !/^(juanpa|valen|jhonfer|administrador)\b/i.test(n)) quien[u.email] = n.slice(0, 30); }
+    for (const r of q('SELECT id,row,who FROM fin_tx')) { const n = Object.hasOwn(quien, r.who || '') && quien[r.who], R = n && JSON.parse(r.row); if (R && R[7] !== n) { log('sistema', 'firma:antes', { id: r.id, who: R[7] }); R[7] = n; run('UPDATE fin_tx SET row=? WHERE id=?', J(R), r.id); } }
+    const pagos = new Map(); for (const r of q("SELECT who,data FROM fin_log WHERE op='addPago'")) if (Object.hasOwn(quien, r.who || '')) { const d = JSON.parse(r.data); if (d.pago) pagos.set(S(d.clienteId) + '|' + S(d.pago.id), quien[r.who]); }
+    const l = artistas(); for (const c of l) for (const p of c.pagos || []) { const n = pagos.get(S(c.id) + '|' + S(p.id)); if (n) p.registradoPor = n; }
+    if (pagos.size) setArt(l, 'sistema', 'firmas');
+    setMeta('finFirmas', S(Date.now())); });
   if (local() && config().budgets) tx(() => setCfg(config(), 'sistema', 'familia a empresa'));
   const tick = () => { if (local()) daily(); };
   if (!process.env.FIN_NOTICK) setInterval(() => { try { tick(); } catch (e) { console.error('Copia de finanzas:', e.message); } }, 60e3).unref();
