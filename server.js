@@ -960,13 +960,13 @@ http.createServer(async (req, res) => {
         if (b.op === 'save') {
           const title = txt(b.title, 600); if (!title) return bad('Escribe la meta'); if (!METAS.includes(b.cat)) return bad('Categoría inválida');
           if (!m) { if (all('metas').filter(x => x.data.owner === me.email).length >= 300) return bad('Llegaste al máximo de metas. Elimina alguna primero.'); id = newId(); m = { owner: me.email, steps: [], at: Date.now() }; }
-          Object.assign(m, { title, cat: b.cat, why: txt(b.why, 2000), due: day(b.due), once: b.once === undefined ? m.once === true : b.once === true });
+          Object.assign(m, { title, cat: b.cat, why: txt(b.why, 2000), due: day(b.due) }); { const old = m.freq || (m.once ? 'anual' : 'sem'); m.freq = ['sem', 'mes', 'tri', 'anual'].includes(b.freq) ? b.freq : b.once === true ? 'anual' : b.once === false && old === 'anual' ? 'sem' : old; m.once = m.freq === 'anual'; }
         } else if (!m) return bad('Esa meta ya no existe', 404);
         else if (b.op === 'delete') { run('DELETE FROM docs WHERE coll=? AND id=?', 'metas', id); return send(res, 200, { ok: true }); }
         else if (b.op === 'done') { m.done = b.done === true; m.doneAt = m.done ? Date.now() : 0; }
-        else if (b.op === 'week') { /* respuesta de una semana del año: 1 cumplida, 0 no cumplida, null borra la respuesta */
-          const w = /^(20\d\d)-([1-9]|[1-4]\d|5[0-3])$/.exec(String(b.k || '')); if (!w || +w[1] < 2027 || ![0, 1, null].includes(b.v)) return bad('Semana inválida');
-          if (Date.UTC(+w[1], 0, 1 + (w[2] - 1) * 7) > Date.now()) return bad('Esa semana todavía no ha empezado');
+        else if (b.op === 'week') { /* respuesta de una semana (2027-3), un mes (m2027-3) o un trimestre (t2027-1): 1 cumplida, 0 no cumplida, null borra la respuesta */
+          const w = /^([mt]?)(20\d\d)-([1-9]|[1-4]\d|5[0-3])$/.exec(String(b.k || '')); if (!w || +w[2] < 2027 || ![0, 1, null].includes(b.v) || (w[1] === 'm' && +w[3] > 12) || (w[1] === 't' && +w[3] > 4)) return bad('Periodo inválido');
+          if ((w[1] ? Date.UTC(+w[2], (w[3] - 1) * (w[1] === 'm' ? 1 : 3), 1) : Date.UTC(+w[2], 0, 1 + (w[3] - 1) * 7)) > Date.now()) return bad('Ese periodo todavía no ha empezado');
           m.weeks = m.weeks || {}; if (b.v === null) delete m.weeks[b.k]; else m.weeks[b.k] = b.v; }
         else if (b.op === 'step') {
           const s = b.sid ? m.steps.find(x => x.id === b.sid) : null; if (b.sid && !s) return bad('Ese paso ya no existe', 404);
