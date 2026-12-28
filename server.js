@@ -474,7 +474,7 @@ function mailAudience(me, a) {
   return { list, sin, baja, total };
 }
 function mailHtml(c, r) {
-  const first = String(r.name || '').replace(/[^\p{L}\p{N} .'-]/gu, ' ').trim().split(/\s+/)[0] || '', fill = t => String(t).replace(/\{nombre\}/gi, first);
+  const first = String(r.name || '').replace(/[^\p{L}\p{N} .'-]/gu, ' ').trim().split(/\s+/)[0] || '', fill = t => String(t).replace(first ? /\{nombre\}/gi : /[ \t]*\{nombre\}/gi, first); /* sin nombre: "Hola," y no "Hola ," */
   const para = esc(fill(c.body)).split(/\n{2,}/).map(p => '<p style="margin:0 0 14px">' + p.replace(/\n/g, '<br>').replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" style="color:#0b6fc2">$1</a>') + '</p>').join('');
   const btn = c.btnText && /^https:\/\/[^\s"<>]+$/.test(c.btnUrl || '') ? '<p style="margin:22px 0;text-align:center"><a href="' + esc(c.btnUrl) + '" style="display:inline-block;background:#1AA6F0;color:#ffffff;font-weight:bold;text-decoration:none;padding:13px 26px;border-radius:26px">' + esc(fill(c.btnText)) + '</a></p>' : '';
   const out = String(r.id).startsWith('e:') ? PUB + '/baja/e/' + Buffer.from(r.email).toString('base64url') + '/' + bajaTok('e:' + r.email) : PUB + '/baja/' + r.id + '/' + bajaTok(r.id);
