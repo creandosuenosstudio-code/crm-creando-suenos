@@ -62,10 +62,11 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
       n.abonos.push(a); }
     else if (d.op === 'borrarAbono') { const a = n.abonos.find(x => x.id === S(d.id)); if (!a) return 'SAVED:ya no existe'; n.abonos = n.abonos.filter(x => x !== a); if (a.auto) { run('UPDATE fin_tx SET del=1 WHERE id=?', a.tx); log(who, 'delete', { id: a.tx }); } }
     else if (d.op === 'orden') { if (!Array.isArray(d.ids)) return 'ERROR:formato'; n.orden = [...new Set(d.ids.map(S))].filter(i => de(i)); }
+    else if (d.op === 'fijo') n.fijo = { d: plata(d.d), a: plata(d.a) };
     else if (d.op === 'ignorar') n.ignorar = ids(n.ignorar, [d.tx]).slice(-500);
     else if (d.op === 'meta') { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(S(d.meta))) return 'ERROR:formato'; n.meta = d.meta; }
     else return 'ERROR:acción';
-    log(who, 'deudas:antes', old); put('deudas', n); return 'SAVED:deudas'; }); }
+    log(who, 'deudas:antes', old); put('deudas', n); if (d.op === 'fijo') setCfg(config(), who, 'deudas a empresa'); return 'SAVED:deudas'; }); }
   /* para quien no es de la familia: "Juanpa y Valen" no existe, ni en movimientos ni en presupuestos ni en categorías */
   const rowsSinFam = () => rows().filter(r => r[4] !== FAM);
   const esObj = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -84,7 +85,8 @@ CREATE TABLE IF NOT EXISTS fin_log(n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEG
   function migrarFam() { if (!local() || q("SELECT 1 FROM fin_doc WHERE k='familia'")[0]) return; tx(() => { const c = config(), topes = {}; for (const [m, b] of Object.entries(c.budgets || {})) if (/^\d{4}-\d\d$/.test(m) && b && b._familia) topes[m] = b._familia; put('familia', { topes, cats: null });
     if (Object.keys(topes).length) { setCfg(c, 'sistema', 'familia aparte'); } }); }
   /* "Juanpa y Valen" del presupuesto empresa = total del Presupuesto familia de ese mes (o del último mes anterior que tenga). Los meses anteriores al primero de familia no se tocan */
-  const ligar = b => { const T = familia().topes || {}, ms = Object.keys(T).sort(), o = { ...b }; for (const m of Object.keys(o)) { if (!/^\d{4}-\d\d$/.test(m) || !o[m] || typeof o[m] !== 'object') continue; const k = ms.filter(x => x <= m).pop(); if (!k) continue; const t = Object.values(T[k]).reduce((s, v) => s + (+v || 0), 0); if (t > 0 && o[m][FAM] !== t) o[m] = { ...o[m], [FAM]: t }; } return o; };
+  const ligarDeudas = o => { const f = deudas().fijo, hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7); if (f && f.d) for (const m of Object.keys(o)) if (/^\d{4}-\d\d$/.test(m) && m >= '2027-01' && m >= hoy && o[m] && typeof o[m] === 'object' && o[m].Deudas !== f.d) o[m] = { ...o[m], Deudas: f.d }; return o; }; /* el pago fijo de deudas manda en "Deudas" del presupuesto empresa, de este mes en adelante */
+  const ligar = b => { const T = familia().topes || {}, ms = Object.keys(T).sort(), o = { ...b }; for (const m of Object.keys(o)) { if (!/^\d{4}-\d\d$/.test(m) || !o[m] || typeof o[m] !== 'object') continue; const k = ms.filter(x => x <= m).pop(); if (!k) continue; const t = Object.values(T[k]).reduce((s, v) => s + (+v || 0), 0); if (t > 0 && o[m][FAM] !== t) o[m] = { ...o[m], [FAM]: t }; } return ligarDeudas(o); };
   const setCfg = (c, who, op) => { if (c.budgets) c = { ...c, budgets: ligar(sinFam(c.budgets)) }; const old = config(), t = x => ({ ...x, timestamp: 0, budgets_timestamp: 0, metas_timestamp: 0 }); if (!same(t(old), t(c))) log(who, op + ':antes', old); put('config', c); };
   const filled = x => x && typeof x === 'object' && Object.keys(x).length > 0;
   const OPS = {
