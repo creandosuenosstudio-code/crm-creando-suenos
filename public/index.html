@@ -39,7 +39,8 @@ button{cursor:pointer}
 .lunben{font-size:15px;font-weight:600;color:var(--text);text-wrap:balance}
 .lunbtn{min-width:230px;font-variant-numeric:tabular-nums}.lunbtn:disabled{cursor:default;color:var(--text);border-color:var(--line);box-shadow:none;background:linear-gradient(90deg,#17507F var(--p,0%),#0F2740 var(--p,0%))}
 .panel.lunpan{gap:10px;flex:none;min-height:0}.lunpan p{margin:0}.luntop{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.luntop .btn{min-height:36px;padding:0 14px;font-size:13px}@media (pointer:coarse){.luntop .btn{min-height:44px}}.lunpan h2{font-size:21px;line-height:1.3;text-wrap:balance}.lunver{color:var(--soft);line-height:1.55;text-wrap:pretty}.lunver cite{font-style:normal;font-weight:600;color:var(--warn);white-space:nowrap}
-@media (max-width:760px){.lunes{padding:32px 22px 26px;gap:20px}.lunes h2{font-size:24px}.lunes .btn{align-self:stretch}}
+#orgDlg{width:min(560px,94vw);border-color:var(--acc)}.org{padding:28px;display:flex;flex-direction:column;gap:16px}.org p{margin:0;line-height:1.5;color:var(--soft)}.org h2{font-size:24px;line-height:1.25;text-wrap:balance}.orgl{border:1px solid var(--line);border-radius:12px;max-height:34vh;overflow:auto}.orgl label{display:flex;flex-direction:row;align-items:flex-start;gap:10px;padding:10px 14px;cursor:pointer;font-size:14px;overflow-wrap:anywhere}.orgl label+label{border-top:1px solid var(--line)}.orgl input{flex:0 0 auto;width:18px;height:18px;margin:1px 0 0;accent-color:var(--acc)}.orgl small{display:block;color:var(--mute);font-size:12px}
+@media (max-width:760px){.org{padding:22px 18px}.org .btn{flex:1 1 100%}.lunes{padding:32px 22px 26px;gap:20px}.lunes h2{font-size:24px}.lunes .btn{align-self:stretch}}
 </style>
 </head>
 <body>
@@ -1064,7 +1065,7 @@ function viewTareas(){
     return h('section',{class:'col','aria-label':li.name,'data-list':li.id},
       h('div',{class:'row colhead'+(tcol(li.color)?' tint':''),style:tcol(li.color)?'background:'+tcol(li.color)+';border-bottom-color:'+tcol(li.color):null},h('h3',{},li.name),h('span',{class:'row',style:'gap:2px;flex-wrap:nowrap'},h('span',{class:'chip'},(li.cards||[]).length),h('button',{class:'colbtn','aria-label':'Editar lista '+li.name,onclick:()=>editList(li)},'⋯'))),
       (li.cards||[]).map((c,ci,CA)=>h('div',{'data-card':c.id,ondragend:e=>{e.currentTarget.classList.remove('dragging');insC(null);mark(null);S.tDrag=0;if(S.tLate){S.tLate=false;if(S.view==='tareas')viewTareas();}},class:'card slim tcard'+(c.done?' done':''),style:tcol(c.color)?'border-left:6px solid '+tcol(c.color)+';box-shadow:inset 0 0 0 999px '+tcol(c.color)+'40':null,draggable:true,ondragstart:e=>{e.dataTransfer.setData('text/plain',li.id+'|'+c.id);e.dataTransfer.effectAllowed='move';e.currentTarget.classList.add('dragging');S.tDrag=Date.now();}},
-        h('button',{class:'ck','aria-label':(c.done?'Marcar pendiente: ':'Marcar hecha: ')+c.text,'aria-pressed':String(!!c.done),onclick:()=>saveB(L=>L.map(x=>x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?{...y,done:!y.done}:y)}:x))},c.done?'✓':''),
+        h('button',{class:'ck','aria-label':(c.done?'Marcar pendiente: ':'Marcar hecha: ')+c.text,'aria-pressed':String(!!c.done),onclick:()=>saveB(L=>L.map(x=>x.id===li.id?{...x,cards:x.cards.map(y=>y.id===c.id?{...y,done:!y.done,doneAt:y.done?null:Date.now()}:y)}:x))},c.done?'✓':''),
         h('button',{class:'tx',onclick:()=>editCard(li,c)},(c.files||[]).some(x=>x.k==='image')&&h('img',{class:'thumb',alt:'',loading:'lazy',src:'/api/media/'+c.files.find(x=>x.k==='image').f}),(c.kind==='rem'&&!c.due?'🔔 ':'')+c.text,(c.files||[]).length>0&&h('span',{class:'chip',style:'display:inline-block;margin:3px 4px 0 0'},'📎 '+c.files.length),c.note&&h('span',{class:'mute',style:'display:block;font-size:11px'},'Con descripción'),c.due&&h('span',{class:'chip '+(c.done?'':dueCls(c.due)),style:'display:inline-block;margin-top:3px'},dueTxt(c)),c.calId&&h('span',{class:'chip ok',style:'display:inline-block;margin:3px 0 0 4px'},'En calendario'+(c.calName?' · '+c.calName:'')),c.from&&h('span',{class:'chip warn',style:'display:inline-block;margin:3px 0 0 4px'},'Enviada por '+c.from)),
         CA.length>1&&h('span',{class:'mv'},[['↑','Subir',ci===0,()=>CA[ci-1].id],['↓','Bajar',ci===CA.length-1,()=>(CA[ci+2]||{}).id||null]].map(m=>h('button',{type:'button','data-mv':m[1],'aria-label':m[1]+' tarea: '+c.text,title:m[1],disabled:m[2],onclick:()=>{placeCard(li.id,c.id,li.id,m[3]());}},m[0]))),
         h('button',{class:'del','aria-label':'Borrar tarea: '+c.text,title:'Borrar tarea',onclick:()=>{saveB(L=>L.map(x=>x.id===li.id?{...x,cards:x.cards.filter(y=>y.id!==c.id)}:x));toast('Tarea borrada.','Deshacer',()=>saveB(L=>L.map(x=>x.id===li.id&&!(x.cards||[]).some(y=>y.id===c.id)?{...x,cards:[...(x.cards||[]),c]}:x)));}},'🗑'))),
@@ -2138,6 +2139,33 @@ function lunesHoy(){if(!S.me||document.hidden)return;const d=new Date();if(d.get
   q.addEventListener('keydown',e=>{if(e.key==='Escape')e.preventDefault();});q.addEventListener('cancel',e=>e.preventDefault());
   q.addEventListener('close',()=>{if(!ok){q.showModal();return;}clearInterval(iv);try{localStorage.setItem(key,day);}catch(e){}q.remove();render();});lunesOk=day;document.body.append(q);q.showModal();}
 setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy);
+
+/* organizar la semana: desde el lunes, después de la frase, hasta que cada quien arma su tablero. Quita lo ya hecho de lunes a sábado para que el avance arranque de cero; lo pendiente y las demás listas no se tocan */
+const orgNm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase(),orgDia=n=>/^(lunes|martes|miercoles|jueves|viernes|sabado)(?![a-z])/.test(orgNm(n));
+let orgAt=0;
+function orgSemana(){if(!S.me||document.hidden||!can('tareas')||Date.now()<orgAt)return;const d=new Date(),w=d.getDay();if(!w||(w===1&&(d.getHours()<4||lunesOk!==dLocal(Date.now()))))return;
+  const b=S.boards.find(x=>x.owner===S.me.email);if(!b)return;const mon=new Date(d.getFullYear(),d.getMonth(),d.getDate()-w+1),key=dLocal(+mon),lk='orgTarde_'+S.me.email;if(b.semana===key)return;
+  try{if(+localStorage.getItem(lk)>Date.now())return;}catch(e){}
+  const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
+  const dias=(b.lists||[]).filter(l=>orgDia(l.name)),H=dias.flatMap(l=>(l.cards||[]).filter(c=>c.done).map(c=>({c,l}))),P=dias.flatMap(l=>(l.cards||[]).filter(c=>!c.done)).length,N=(b.lists||[]).filter(l=>/proxima semana/.test(orgNm(l.name))).flatMap(l=>(l.cards||[]).filter(c=>!c.done)).length;
+  /* lo marcado esta misma semana viene sin seleccionar, para no perder ese avance */
+  const sel=new Set(H.filter(x=>!(x.c.doneAt>=+mon)).map(x=>x.c.id)),nom=String(S.me.name||'').trim().split(/\s+/)[0];
+  const go=h('button',{class:'btn pri'}),paint=()=>{go.textContent=sel.size?'Borrar '+(sel.size===1?'1 hecha':sel.size+' hechas')+' y organizar':'Organizar mi semana';};paint();
+  const q=h('dialog',{id:'orgDlg','aria-labelledby':'orgT'},h('div',{class:'org'},h('h2',{id:'orgT'},(nom?nom+', o':'O')+'rganiza tu semana'),
+    h('p',{},H.length?'Borra lo que ya hiciste la semana pasada y reparte lo nuevo de lunes a sábado. Así tu progreso arranca otra vez desde cero.':'Reparte tus tareas de lunes a sábado para que tu progreso de esta semana empiece a contar.'),
+    H.length>0&&h('div',{class:'orgl',role:'group','aria-label':'Tareas hechas para borrar'},H.map(({c,l})=>h('label',{},h('input',{type:'checkbox',checked:sel.has(c.id),onchange:e=>{e.target.checked?sel.add(c.id):sel.delete(c.id);paint();}}),h('span',{},c.text,h('small',{},l.name))))),
+    H.length>0&&h('p',{class:'small'},'Desmarca las que hiciste esta semana, para que sigan contando.'),
+    P+N>0&&h('p',{},[P&&(P===1?'Tienes 1 tarea sin hacer en tus días: revisa si sigue en el día correcto.':'Tienes '+P+' tareas sin hacer en tus días: revisa si siguen en el día correcto.'),N&&(N===1?'Hay 1 en «Próxima semana»: arrástrala a su día.':'Hay '+N+' en «Próxima semana»: arrástralas a su día.')].filter(Boolean).join(' ')),
+    h('div',{class:'row',style:'justify-content:flex-end'},h('button',{class:'btn',onclick:()=>q.close()},'Recordarme en 1 hora'),go)));
+  let ok=false;
+  go.onclick=async()=>{go.disabled=true;const B=S.boards.find(x=>x.owner===S.me.email)||b,quit=[];
+    const lists=(B.lists||[]).map(l=>orgDia(l.name)?{...l,cards:(l.cards||[]).filter(c=>{if(c.done&&sel.has(c.id)){quit.push([l.id,c]);return false;}return true;})}:l);
+    if(!await save(S.db.doc('boards/'+B.id).update({lists,semana:key}))){go.disabled=false;return;}
+    B.lists=lists;B.semana=key;ok=true;q.close();S.tWho=null;if(location.hash==='#tareas')render();else location.hash='#tareas';loadWeek(true);
+    if(quit.length)toast(quit.length===1?'Se borró 1 tarea hecha.':'Se borraron '+quit.length+' tareas hechas.','Deshacer',async()=>{const X=S.boards.find(x=>x.id===B.id)||B,L=(X.lists||[]).map(l=>{const r=quit.filter(y=>y[0]===l.id&&!(l.cards||[]).some(c=>c.id===y[1].id)).map(y=>y[1]);return r.length?{...l,cards:[...r,...(l.cards||[])]}:l;});if(await save(S.db.doc('boards/'+X.id).update({lists:L}))){X.lists=L;render();loadWeek(true);}});};
+  q.addEventListener('close',()=>{if(!ok){orgAt=Date.now()+36e5;try{localStorage.setItem(lk,String(orgAt));}catch(e){}}q.remove();});
+  document.body.append(q);q.showModal();go.focus();}
+setInterval(orgSemana,2000);
 
 /* ---------- arranque ---------- */
 function render(){
