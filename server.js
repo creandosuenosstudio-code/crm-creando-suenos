@@ -95,7 +95,7 @@ try { run('ALTER TABLE users ADD COLUMN fin TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
-for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
+for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT', 'main TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
 const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email', 'ventas'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
@@ -115,7 +115,7 @@ const fOk = (me, fid) => !me.funnels || me.funnels.includes(String(fid));
 function userOf(req) {
   const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
   const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
-  const u = q('SELECT email,name,role,perms,cal,funnels,fin FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); if (famOk(u.email)) u.fin.push('familia', 'deudas'); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
+  const u = q('SELECT email,name,role,perms,cal,funnels,fin,main FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); if (famOk(u.email)) u.fin.push('familia', 'deudas'); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
 }
 const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
@@ -983,6 +983,10 @@ http.createServer(async (req, res) => {
         const r = await evo('GET', '/group/fetchAllGroups/' + encodeURIComponent(inst) + '?getParticipants=false');
         const arr = Array.isArray(r) ? r : (r && r.groups) || [];
         return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
+      }
+      if (p === '/api/me/main') { /* embudo principal: cada quien marca el suyo y con ese le abre Embudos */
+        const id = String(b.id || ''); if (id && (!getDoc('funnels', id) || !fOk(me, id))) return send(res, 400, { error: 'Ese embudo no está disponible.' });
+        run('UPDATE users SET main=? WHERE email=?', id || null, me.email); version++; return send(res, 200, { ok: true, main: id });
       }
       if (p === '/api/metas') { /* privadas: cada quien ve y maneja solo las suyas, ni los administradores ven las de otros */
         const bad = (m, c) => send(res, c || 400, { error: m }), txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n), day = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '';

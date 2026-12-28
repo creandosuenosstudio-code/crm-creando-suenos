@@ -186,6 +186,7 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 #board .col.grp{flex-basis:60vw;width:60vw}
 }
 #qres:empty{display:none}
+.embar>.row>.mainst{flex:0 0 42px!important;padding:0;font-size:19px;line-height:1}.embar .mainst.on{background:rgba(255,201,77,.14);color:#FFC94D;border:1px solid #FFC94D;box-shadow:none}
 @media (max-width:760px){.embar{margin:0}.emhead{margin:0}#main:has(#board){gap:8px;padding-top:8px}}
 .funwrap{position:relative;display:inline-flex}.funwrap::after{content:'▾';position:absolute;right:16px;top:50%;transform:translateY(-50%);color:#021824;pointer-events:none;font-size:14px}
 .funsel option{background:#0C1C2E;color:#EAF3FB;font-weight:500}
@@ -356,7 +357,8 @@ function when(ts){if(!ts)return'';try{return new Date(ts).toLocaleString('es-CO'
 function whenShort(ts){if(!ts)return'';try{const d=new Date(ts),n=new Date();return d.toDateString()===n.toDateString()?d.toLocaleTimeString('es-CO',{hour:'numeric',minute:'2-digit'}):d.toLocaleDateString('es-CO',{day:'numeric',month:'short'});}catch(e){return'';}}
 async function save(p){try{await p;return true;}catch(e){toast((e&&e.message)||'No se pudo guardar. Revisa la conexión.');return false;}}
 const byOrder=(a,b)=>(a.order||0)-(b.order||0);
-function curFunnel(){const fs=[...S.funnels].sort(byOrder);return fs.find(f=>f.id===S.funnel)||fs[0]||null;}
+function curFunnel(){const fs=[...S.funnels].sort(byOrder);return fs.find(f=>f.id===S.funnel)||fs.find(f=>S.me&&f.id===S.me.main)||fs[0]||null;}
+async function setMain(f){const on=S.me.main!==f.id;S.funnel=f.id;if(!await save(api('/api/me/main',{id:on?f.id:''})))return;S.me.main=on?f.id:'';render();const b=document.getElementById('fl_main');if(b)b.focus({preventScroll:true});toast(on?'«'+f.name+'» es tu embudo principal. Vértice te abrirá siempre en este.':'Ya no tienes embudo principal.');}
 function uid(){return 'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
 
 /* ---------- formulario genérico ---------- */
@@ -1242,7 +1244,8 @@ function viewEmbudos(){
   const tabs=h('div',{class:'row tabs',role:'group','aria-label':'Embudo'},
     h('label',{for:'fl_fun',style:'position:absolute;left:-9999px'},'Embudo'),
     h('span',{class:'funwrap'},h('select',{class:'funsel',id:'fl_fun',title:'Cambiar de embudo',onchange:e=>{const v=e.target.value;e.target.blur();if(v==='__new'){e.target.value=f?f.id:'';editFunnel(null);return;}S.funnel=v;render();}},
-      fs.map(x=>h('option',{value:x.id,selected:!!(f&&x.id===f.id)},x.name)),h('option',{value:'__new'},'＋ Nuevo embudo…'))),
+      fs.map(x=>h('option',{value:x.id,selected:!!(f&&x.id===f.id)},(S.me&&x.id===S.me.main?'★ ':'')+x.name)),h('option',{value:'__new'},'＋ Nuevo embudo…'))),
+    f&&(()=>{const on=!!S.me&&S.me.main===f.id,t=on?'Este es tu embudo principal. Toca para quitarlo':'Marcar como mi embudo principal';return h('button',{class:'btn mainst'+(on?' on':''),id:'fl_main',title:t,'aria-label':'Mi embudo principal','aria-pressed':String(on),onclick:()=>setMain(f)},on?'★':'☆');})(),
     f&&h('button',{class:'btn',onclick:()=>editFunnel(f)},'Editar embudo'),
     f&&h('button',{class:'btn',onclick:()=>editColumn(f,null)},'Nueva columna'),
     f&&(f.columns||[]).length>1&&h('button',{class:'btn',onclick:()=>groupDlg(f,'')},'Agrupar columnas'),
