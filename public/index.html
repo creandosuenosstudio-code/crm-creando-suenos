@@ -481,7 +481,38 @@ const leadCancel=l=>{const f=l&&S.funnels.find(y=>y.id===l.funnel),c=f&&(f.colum
 function artLead(id){const l=S.leads.find(x=>x.artId===String(id));return l?l.id:'';}
 function artCancel(id){return leadCancel(S.leads.find(x=>x.artId===String(id)));}
 function leadSkool(id){const l=S.leads.find(x=>x.id===id),f=l&&S.funnels.find(x=>x.id===l.funnel);return !!f&&/skool/i.test(f.name||'');}
-function cobList(){return ((S.cob||{}).list||[]).filter(x=>!(x.lead&&leadCancel(S.leads.find(y=>y.id===x.lead))));}
+function cobList(){return ((S.cob||{}).list||[]).filter(x=>{const l=x.lead&&S.leads.find(y=>y.id===x.lead);return !l||!leadCancel(l)&&!(skMes(l)&&skPago(l,S.cob.hoy));});}
+/* barra de cobros de Clientes Skool: la ve todo el que tenga acceso al embudo. Vértice no se entera de los pagos de Skool, así que alguien toca «Ya pagó» (skPagos: {'AAAA-MM':{by,at}} en el lead);
+   si no, al día siguiente pasa a mora. Se cuenta desde SK0 (o desde payDesde, el día en que le pusieron día de pago) para no marcar pagos viejos */
+const SK0='2026-12-29',skMes=l=>!!l&&!l.artId&&!!l.payDay&&leadSkool(l.id),skPago=(l,f)=>!!((l.skPagos||{})[f.slice(0,7)]),masDias=(f,n)=>{const [y,m,d]=f.split('-').map(Number);return new Date(Date.UTC(y,m-1,d+n)).toISOString().slice(0,10);};
+function skDebe(l,lim){if(!skMes(l)||leadCancel(l))return[];const ini=l.payDesde>SK0?l.payDesde:SK0,out=[];let [y,m]=ini.split('-').map(Number);
+  for(let i=0;i<120;i++){const f=y+'-'+pad2(m)+'-'+pad2(Math.min(l.payDay,new Date(Date.UTC(y,m,0)).getUTCDate()));if(f>lim)break;if(f>=ini&&!skPago(l,f))out.push(f);if(++m>12){m=1;y++;}}return out;}
+function skCobros(fid){const hoy=dLocal(Date.now()),lim=masDias(hoy,5),R={hoy:[],mora:[],prox:[],sin:[]},F=S.funnels.filter(f=>fid?f.id===fid:/skool/i.test(f.name||''));
+  for(const f of F){const men=new Set((f.columns||[]).filter(c=>/mensual/i.test(c.name)).map(c=>c.id));
+    for(const l of S.leads){if(l.funnel!==f.id||leadCancel(l))continue;const b={lead:l.id,name:l.name||l.phone||'Sin nombre'};
+      const D=skDebe(l,lim),v=D.filter(x=>x<hoy);if(v.length)R.mora.push({...b,fecha:v[0],n:v.length,F:v});for(const x of D)if(x>=hoy)R[x===hoy?'hoy':'prox'].push({...b,fecha:x,n:1,F:[x]});
+      for(const x of exPend(l))if(x.fecha<=lim)R[x.fecha<hoy?'mora':x.fecha===hoy?'hoy':'prox'].push({...b,fecha:x.fecha,n:1,ex:x});
+      if(men.has(l.column)&&!l.artId&&!l.payDay)R.sin.push(b);}}
+  const o=(a,b)=>a.fecha<b.fecha?-1:a.fecha>b.fecha?1:a.name.localeCompare(b.name,'es');R.mora.sort(o);R.hoy.sort(o);R.prox.sort(o);R.sin.sort((a,b)=>a.name.localeCompare(b.name,'es'));return R;}
+async function skSet(id,M,si){const l=S.leads.find(x=>x.id===id);if(!l)return false;const P={...(l.skPagos||{})};for(const f of M){if(si)P[f.slice(0,7)]={by:S.me.email,at:Date.now()};else delete P[f.slice(0,7)];}const ok=await save(S.db.doc('leads/'+id).update({skPagos:P}));if(ok)drawSk(curFunnel());return ok;}
+async function skYa(x){if(x.ex)return exPago(x.lead,x.ex);let M=x.F;if(M.length>1){const r=await askPick('¿Qué pagó '+x.name+'?','Debe '+M.length+' meses.',[{value:'todo',label:'Pagó los '+M.length+' meses',sub:'Queda al día',pri:true},{value:'uno',label:'Pagó solo un mes',sub:'Se cubre el más viejo'}]);if(!r)return;if(r==='uno')M=M.slice(0,1);}
+  if(await skSet(x.lead,M,true))toast(x.name+': pago anotado.','Deshacer',()=>skSet(x.lead,M,false));}
+/* guarda el día de pago. Si antes no tenía, la mora empieza a contar desde hoy */
+async function setPayDay(id,d){const l=S.leads.find(x=>x.id===id)||{},nuevo=d&&!l.payDay;if(!await save(api('/api/lead/pay',{id,day:d})))return false;if(nuevo)await save(S.db.doc('leads/'+id).update({payDesde:dLocal(Date.now())}));toast(d?'Día de pago guardado: el '+d+' de cada mes.':'Sin día de pago.');S.cobAt=0;S.db.refresh();return true;}
+const payOpts=d=>[h('option',{value:'0'},'Sin día'),...Array.from({length:31},(_,i)=>h('option',{value:String(i+1),selected:d===i+1},'El '+(i+1)))];
+function drawSk(f){const box=document.getElementById('skBar');if(!box)return;if(!f||!/skool/i.test(f.name||'')){if(box.firstChild)box.replaceChildren();return;}
+  const R=skCobros(f.id),hoy=dLocal(Date.now()),sig=JSON.stringify([f.id,hoy,!!S.skOpen,R]);if(box.firstChild&&sig===S.skSig)return;S.skSig=sig;const old=box.querySelector('.sklist'),sy=old?old.scrollTop:0,foc=document.activeElement&&document.activeElement.id==='sk_bar';
+  const cnt=(t,n,c)=>h('span',{style:n?'color:'+c+';font-weight:600':'color:var(--mute)'},t+': '+n),dia=x=>x.fecha===hoy?'Paga hoy':x.fecha>hoy?exDia(x.fecha):x.n>1?'Debe '+x.n+' meses, desde el '+exDia(x.fecha).replace('Venció el ',''):'Le tocaba el '+exDia(x.fecha).replace('Venció el ',''),
+    hace=x=>{const n=Math.round((Date.parse(hoy)-Date.parse(x.fecha))/864e5);return n>0?' · hace '+(n===1?'1 día':n+' días'):'';},
+    row=(x,c)=>h('div',{class:'item',style:'display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-color:'+c},h('span',{style:'flex:1 1 150px;min-width:0;overflow-wrap:anywhere'},h('strong',{style:'display:block'},x.name),h('span',{class:'small mute'},(x.ex?[x.ex.txt,cobVal({falta:x.ex.monto,moneda:x.ex.moneda})].filter(Boolean).join(' ')+' · ':'')+dia(x)+hace(x))),
+      h('span',{style:'display:flex;gap:6px'},h('button',{class:'btn',style:'min-height:34px;padding:0 10px;font-size:13px','aria-label':'Abrir el chat de '+x.name,onclick:()=>goChat(x.lead)},'Abrir chat'),h('button',{class:'btn pri',style:'min-height:34px;padding:0 10px;font-size:13px','aria-label':'Ya pagó '+x.name,onclick:e=>{const b=e.currentTarget;b.disabled=true;skYa(x).finally(()=>b.disabled=false);}},'Ya pagó'))),
+    sec=(t,L,c,fn)=>L.length?[h('div',{style:'margin:12px 0 6px;font-weight:600;font-size:13px;color:'+c},t+' · '+L.length),h('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:8px'},L.map(x=>fn(x)))]:[];
+  box.replaceChildren(h('section',{class:'panel',style:'margin:8px 0;padding:10px 14px'+(R.mora.length?';border-color:#E5484D':R.hoy.length?';border-color:#E0A93B':''),'aria-label':'Cobros de Clientes Skool'},
+    h('button',{type:'button',id:'sk_bar','aria-expanded':String(!!S.skOpen),style:'display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;width:100%;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer',onclick:()=>{S.skOpen=!S.skOpen;drawSk(curFunnel());}},h('strong',{},(S.skOpen?'▾':'▸')+' 💰 Cobros'),cnt('Pagan hoy',R.hoy.length,'#FFD27A'),cnt('En mora',R.mora.length,'#FF9C9F'),cnt('Próximos 5 días',R.prox.length,'var(--text)'),R.sin.length?cnt('Sin día de pago',R.sin.length,'var(--soft)'):null),
+    S.skOpen&&h('div',{class:'sklist',style:'max-height:44vh;overflow:auto'},...sec('En mora',R.mora,'#FF9C9F',x=>row(x,'#E5484D')),...sec('Pagan hoy',R.hoy,'#FFD27A',x=>row(x,'#E0A93B')),...sec('Próximos 5 días',R.prox,'var(--acctx)',x=>row(x,'var(--line)')),
+      ...(R.sin.length?[h('div',{style:'margin:12px 0 6px;font-size:13px;color:var(--soft)'},h('strong',{},'Mensuales sin día de pago · '+R.sin.length),' Ponles el día para que salgan aquí.'),h('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:8px'},R.sin.map(x=>h('div',{class:'item',style:'display:flex;align-items:center;gap:8px;padding:8px 12px'},h('button',{type:'button',title:'Abrir el chat',style:'flex:1;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-align:left;overflow-wrap:anywhere;cursor:pointer',onclick:()=>goChat(x.lead)},x.name),h('select',{class:'inp','aria-label':'Día de pago de '+x.name,style:'flex:0 0 auto;width:auto;min-height:34px;padding:4px 8px',onchange:async e=>{const s=e.target;if(!await setPayDay(x.lead,+s.value))s.value='0';}},payOpts(0)))))]:[]),
+      !(R.mora.length+R.hoy.length+R.prox.length+R.sin.length)&&h('p',{class:'mute',style:'margin:10px 0 0'},'Nadie tiene pagos pendientes en estos días.'))));
+  const nl=box.querySelector('.sklist');if(nl)nl.scrollTop=sy;if(foc)document.getElementById('sk_bar').focus({preventScroll:true});fitBoard();}
 /* pagos acordados por fuera del contrato: viven en el lead (cobros: [{id,g,txt,nota,monto,moneda,fecha,de,ok}], g junta las cuotas de un mismo acuerdo) y sirven para cualquier chat, tenga o no contrato */
 const exPend=l=>(l.cobros||[]).filter(x=>!x.ok).sort((a,b)=>a.fecha<b.fecha?-1:1);
 const exKey=x=>x.g||(x.de?x.txt+'|'+x.de.split(' de ')[1]:x.id);
@@ -495,7 +526,7 @@ const cobDe=id=>{const l=S.leads.find(x=>x.id===id),f=l&&S.funnels.find(x=>x.id=
 const cobSoy=()=>!!S.me&&(S.me.role==='admin'||S.funnels.some(f=>f.cobra===S.me.email));
 const cobAviso=()=>S.me.role==='admin'?cobHoy().filter(x=>!cobDe(x.lead)):[];
 /* los de quien cobra vienen del servidor (S.cob.mios) y siguen saliendo, aunque pasen los días, hasta que toque «Entendido» */
-const cobMios=()=>((S.cob||{}).mios||[]).filter(x=>cobDe(x.lead)===S.me.email&&!leadCancel(S.leads.find(y=>y.id===x.lead)));
+const cobMios=()=>((S.cob||{}).mios||[]).filter(x=>{const l=S.leads.find(y=>y.id===x.lead);return cobDe(x.lead)===S.me.email&&!leadCancel(l)&&!(skMes(l)&&skPago(l,x.fecha));});
 const exSave=(id,L)=>save(S.db.doc('leads/'+id).update({cobros:L}));
 const exCur=id=>((S.leads.find(x=>x.id===id)||{}).cobros||[]);
 function exNum(v,usd){v=String(v||'').trim();const d=usd&&/^(.*)[.,](\d{1,2})$/.exec(v);return d?+(d[1].replace(/\D/g,'')+'.'+d[2]):+v.replace(/\D/g,'')||0;}
@@ -522,7 +553,7 @@ function drawCobros(l){const box=document.getElementById('k_cob');if(!box)return
     ab&&g.L.map((x,i)=>h('div',{style:'margin-top:8px;padding-top:8px;border-top:1px solid var(--line)'},h('div',{},(g.n>1?'Cuota '+(i+1)+': ':''),h('strong',{},cobVal({falta:x.monto,moneda:x.moneda})||'Valor por definir')),h('div',{class:'small',style:x.ok?'color:var(--soft)':x.fecha<=hoy?'color:#FF9C9F;font-weight:600':'color:var(--soft)'},x.ok?'✓ Pagada':exDia(x.fecha)+(x.fecha<hoy?' · en mora':'')),
       h('div',{class:'row',style:'gap:6px;margin-top:6px'},x.ok?b('No la ha pagado',()=>exSave(l.id,exCur(l.id).map(y=>{if(y.id!==x.id)return y;const{ok,okBy,...z}=y;return z;}))):b('✓ Ya pagó',()=>exPago(l.id,x)),b('Cambiar',()=>exForm(l.id,x))))));}):[h('span',{class:'mute small'},'Ninguno. Úsalo cuando alguien toma un servicio aparte, tenga o no contrato.')]));}
 async function loadCob(){if(!cobSoy()||Date.now()-(S.cobAt||0)<120000)return;S.cobAt=Date.now();try{const r=await api('/api/cobros',{}),sg=JSON.stringify(r);if(sg!==S.cobSig){S.cobSig=sg;S.cob=r;tickRem();}}catch(e){}}
-async function cobFin(){if(!S.me||S.me.role!=='admin')return null;if(Date.now()-(S.cobAt||0)>4000)S.cobAt=0;await loadCob();return S.cob?{hoy:cobList(),extras:exAll(),dia:S.cob.hoy}:null;}
+async function cobFin(){if(!S.me||S.me.role!=='admin')return null;if(Date.now()-(S.cobAt||0)>4000)S.cobAt=0;await loadCob();return S.cob?{hoy:cobList(),extras:exAll(),dia:S.cob.hoy,skool:(R=>({mora:R.mora.filter(x=>!x.ex),prox:R.prox.filter(x=>!x.ex)}))(skCobros())}:null;}
 function cobRem(){if(!cobSoy()||!S.cob||S.cob.hoy!==dLocal(Date.now())||!S.ready.leads)return null;const M=cobMios();let v='';try{v=localStorage.getItem('cob_'+S.me.email)||'';}catch(e){}
   const L=v===S.cob.hoy||S.cobSeen===S.cob.hoy?[]:cobAviso();if(!M.length&&!L.length)return null;const T=[...M,...L];
   return{id:'cob'+S.cob.hoy,cob:1,who:M.length?T.map(x=>({id:x.lead,name:x.name,val:[x.fecha&&x.fecha<S.cob.hoy?'Le tocaba el '+(+x.fecha.slice(8))+' de '+MMES[+x.fecha.slice(5,7)-1].toLowerCase():'',cobVal(x)].filter(Boolean).join(' · '),tarde:!!x.fecha&&x.fecha<S.cob.hoy})):null,ks:M.map(x=>x.k),at:Date.now(),title:T.length===1?T[0].name:T.length+' personas',sub:T.length===1?cobVal(T[0]):T.slice(0,6).map(x=>x.name).join(', ')+(T.length>6?' y '+(T.length-6)+' más':'')};}
@@ -1364,7 +1395,7 @@ function viewEmbudos(){
     fsel('fl_country','País',[['','Todos'],...allCountries.map(t=>[t,t])],S.fCountry||'',v=>{S.fCountry=v;S.fCity='';setTimeout(render,0);}),
     fsel('fl_city','Ciudad',[['','Todas'],...allCities.map(t=>[t,t])],S.fCity||'',v=>S.fCity=v),
     h('button',{class:'btn',style:'min-height:38px',onclick:()=>{S.fRead='';S.fStatus='all';S.fTag='';S.fCountry='';S.fCity='';render();}},'Quitar filtros'));
-  main.replaceChildren(head,h('div',{id:'qres'}),h('div',{class:'embar'},tabs,filters),h('div',{id:'board'}));
+  main.replaceChildren(head,h('div',{id:'qres'}),h('div',{class:'embar'},tabs,filters),h('div',{id:'skBar'}),h('div',{id:'board'}));
   bindBoard(document.getElementById('board'));
   if(!f){document.getElementById('board').replaceWith(h('p',{class:'note'},S.ready.funnels?'Todavía no hay embudos. Crea el primero con "Nuevo embudo".':'Cargando embudos…'));return;}
   drawBoard();document.getElementById('board').scrollLeft=sx;
@@ -1412,7 +1443,7 @@ function bulkDelete(c){const ids=[...S.sel.ids],n=ids.length;
   const d=h('dialog',{id:'bulkDlg','aria-label':'Eliminar leads',style:'width:min(440px,94vw)'},h('div',{class:'dbody',style:'padding:16px;display:flex;flex-direction:column;gap:10px'},h('strong',{},'¿Eliminar '+n+(n===1?' lead':' leads')+' de «'+c.name+'»?'),h('p',{style:'margin:0'},'Se borran de Vértice con sus chats, notas y mensajes programados. No se puede deshacer. En WhatsApp no se borra nada.'),h('div',{class:'row',style:'justify-content:flex-end;gap:8px;margin-top:6px'},h('button',{class:'btn',onclick:()=>d.close()},'Cancelar'),go)));
   d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();}
 function drawBoard(){
-  const board=document.getElementById('board');const f=curFunnel();if(!board||!f)return;
+  const board=document.getElementById('board');const f=curFunnel();if(!board||!f)return;drawSk(f);
   if(S.dragCol&&Date.now()-S.dragCol.at<30000&&board.querySelector('.col.dragging'))return;
   const q=S.q.trim();drawFound(q);
   const closed=grpClosed(),runs=[];for(const c of (f.columns||[])){const last=runs[runs.length-1];if(c.group&&last&&last.g===c.group)last.cols.push(c);else runs.push({g:c.group||'',cols:[c]});}
@@ -1786,7 +1817,7 @@ function buildFicha(l){
   const noteT=h('input',{class:'inp',id:'k_noteT',maxlength:80,autocomplete:'off',placeholder:'Título, ej. Plan de pago',onkeydown:e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();noteIn.focus();}}});
   async function addN(){const v=noteIn.value.trim(),t=noteT.value.trim();if(!v){if(t)toast('Escribe la descripción de la nota.');noteIn.focus();return;}noteIn.value='';noteT.value='';if(await save(api('/api/note',{id,title:t,text:v})))S.db.refresh();else{noteIn.value=v;noteT.value=t;}}
   let sure=false;
-  const pay=h('select',{class:'inp',id:'k_pay',style:'min-height:38px;padding:6px 10px;flex:0 0 auto;width:auto',onchange:async e=>{const d=+e.target.value;if(await save(api('/api/lead/pay',{id,day:d}))){toast(d?'Día de pago guardado: el '+d+' de cada mes.':'Sin día de pago.');S.cobAt=0;S.db.refresh();}else e.target.value=String(cur().payDay||0);}},[h('option',{value:'0'},'Sin día'),...Array.from({length:31},(_,i)=>h('option',{value:String(i+1),selected:l.payDay===i+1},'El '+(i+1)))]);
+  const pay=h('select',{class:'inp',id:'k_pay',style:'min-height:38px;padding:6px 10px;flex:0 0 auto;width:auto',onchange:async e=>{const s=e.target;if(!await setPayDay(id,+s.value))s.value=String(cur().payDay||0);}},payOpts(l.payDay));
   body.replaceChildren(
     h('label',{for:'k_pay',class:'item',style:'display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;flex-wrap:nowrap'},h('span',{},h('strong',{},'💰 Día de pago'),l.artId&&h('span',{class:'mute small',style:'display:block'},'Enlazado con Finanzas')),pay),
     h('div',{class:'row',style:'justify-content:space-between'},h('strong',{},'Acuerdos de pago'),h('button',{class:'btn',style:'min-height:34px;font-size:13px',onclick:()=>exForm(id)},'Agregar')),h('div',{id:'k_cob',style:'display:flex;flex-direction:column;gap:8px;margin-bottom:6px'}),
