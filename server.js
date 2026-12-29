@@ -649,6 +649,22 @@ async function citaWorker() {
     if (ch) { const cur = citas(), byKey = new Map(L.map(x => [x.lead + '|' + x.at, x])); setMeta('citas', JSON.stringify(cur.map(x => { const o = byKey.get(x.lead + '|' + x.at); return o ? { ...x, cS: o.cS, r3S: o.r3S, r30S: o.r30S } : x; }).filter(x => x.at + 3600e3 > Date.now()))); }
   } catch {} citaBusy = false;
 }
+/* pagos que le tocan a quien cobra cada embudo (campo cobra): cada día se anotan los de ese día y se quedan hasta que esa persona toque «Entendido», aunque no entre a Vértice (vacaciones, domingos). Se olvidan a los 45 días */
+const cobPend = () => { try { const a = JSON.parse(meta('cobPend') || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
+function cobAnota() { try {
+  const F = new Set(all('funnels').filter(f => f.data.cobra).map(f => f.id)); if (!F.size) return;
+  const hoy = fin.hoyBog(), min = new Date(Date.parse(hoy) - 45 * 864e5).toISOString().slice(0, 10), P = cobPend(), out = P.filter(x => x.fecha >= min), ya = new Set(out.map(x => x.k)), loc = fin.local(), ids = new Set((loc ? fin.artistas() : []).map(c => String(c.id))), art = new Set((loc ? fin.cobrosHoy(hoy) : []).map(x => x.id));
+  const add = x => { if (!ya.has(x.k)) { ya.add(x.k); out.push(x); } }, L = all('leads').filter(l => F.has(l.data.funnel));
+  for (const { id, data } of L) { const enl = data.artId && ids.has(data.artId);
+    if (enl ? art.has(data.artId) : fin.esHoy(fin.diaVale(data.payDay), hoy)) add({ k: id + '|' + hoy, lead: id, fecha: hoy });
+    for (const c of data.cobros || []) if (!c.ok && c.fecha === hoy) add({ k: id + '|' + hoy + '|' + c.id, lead: id, fecha: hoy, cob: c.id }); }
+  if (out.length !== P.length || out.some((x, i) => x !== P[i])) setMeta('cobPend', JSON.stringify(out));
+} catch (e) { console.error('cobros pendientes', e.message); } }
+function cobMios(F) { const out = []; for (const x of cobPend()) { if (x.ok) continue; const l = getDoc('leads', x.lead); if (!l || !F.has(l.funnel)) continue;
+  const c = x.cob && (l.cobros || []).find(y => y.id === x.cob); if (x.cob ? (!c || c.ok || c.fecha !== x.fecha) : !(l.payDay || l.artId)) continue; /* ya lo pagó, le cambiaron la fecha o le quitaron el día de pago */
+  out.push({ k: x.k, lead: x.lead, name: l.name || l.phone || 'Sin nombre', fecha: x.fecha, falta: c ? c.monto || 0 : 0, moneda: c ? c.moneda || 'COP' : '' }); }
+  return out.sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.name.localeCompare(b.name, 'es')); }
+setTimeout(cobAnota, 20000); setInterval(cobAnota, 10 * 60e3);
 setInterval(citaWorker, CITA_FAST ? 300 : 10000);
 function reservaMatch(leadId, text) {
   const m = RES_RE.exec(String(text || '')); if (!m) return; const k = rNorm(m[1]), L = reservas(), c = L.filter(x => !x.lead && rNorm(x.n) === k).sort((a, b) => b.at - a.at)[0]; if (!c) return;
@@ -974,9 +990,12 @@ http.createServer(async (req, res) => {
       }
       if (p === '/api/cobros') { /* quiénes pagan hoy: artistas de Finanzas que aún deben su cuota y leads con día de pago puesto a mano */
         const mios = new Set(all('funnels').filter(f => f.data.cobra === me.email && fOk(me, f.id)).map(f => f.id)); /* embudos donde esta persona es quien cobra (campo cobra del embudo) */
+        const seen = Array.isArray(b.visto) ? b.visto.map(String) : null; if (seen) { const P = cobPend(); let n = 0; for (const x of P) { const l = seen.includes(x.k) && !x.ok && getDoc('leads', x.lead); if (l && mios.has(l.funnel)) { x.ok = 1; n++; } } if (n) setMeta('cobPend', JSON.stringify(P)); }
+        if (mios.size) cobAnota();
         if (!admin && !mios.size) return send(res, 403, { error: 'Solo el administrador' }); const hoy = fin.hoyBog(), L = all('leads'), A = fin.local() ? fin.cobrosHoy(hoy) : [], ids = new Set((fin.local() ? fin.artistas() : []).map(c => String(c.id)));
         return send(res, 200, { hoy, list: [...A.map(x => { const l = L.find(y => y.data.artId === x.id); return { id: x.id, lead: l ? l.id : '', name: x.nombre || (l && l.data.name) || 'Sin nombre', falta: x.falta, abono: x.abono, moneda: x.moneda }; }),
-          ...L.filter(y => !(y.data.artId && ids.has(y.data.artId)) && fin.esHoy(fin.diaVale(y.data.payDay), hoy)).map(y => ({ id: y.id, lead: y.id, name: y.data.name || 'Sin nombre', falta: 0, abono: 0, moneda: '' }))].filter(x => admin || L.some(y => y.id === x.lead && mios.has(y.data.funnel))).map(x => admin ? x : { ...x, falta: 0, abono: 0 }).sort((x, y) => x.name.localeCompare(y.name, 'es')) });
+          ...L.filter(y => !(y.data.artId && ids.has(y.data.artId)) && fin.esHoy(fin.diaVale(y.data.payDay), hoy)).map(y => ({ id: y.id, lead: y.id, name: y.data.name || 'Sin nombre', falta: 0, abono: 0, moneda: '' }))].filter(x => admin || L.some(y => y.id === x.lead && mios.has(y.data.funnel))).map(x => admin ? x : { ...x, falta: 0, abono: 0 }).sort((x, y) => x.name.localeCompare(y.name, 'es')),
+          mios: mios.size ? cobMios(mios) : [] });
       }
       if (p === '/api/lead/merge') {
         if (!['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' });
