@@ -480,6 +480,7 @@ const leadCancel=l=>{const f=l&&S.funnels.find(y=>y.id===l.funnel),c=f&&(f.colum
 /* las usa Finanzas (marco) para que Artistas y Por cobrar digan lo mismo que los embudos */
 function artLead(id){const l=S.leads.find(x=>x.artId===String(id));return l?l.id:'';}
 function artCancel(id){return leadCancel(S.leads.find(x=>x.artId===String(id)));}
+function leadSkool(id){const l=S.leads.find(x=>x.id===id),f=l&&S.funnels.find(x=>x.id===l.funnel);return !!f&&/skool/i.test(f.name||'');}
 function cobList(){return ((S.cob||{}).list||[]).filter(x=>!(x.lead&&leadCancel(S.leads.find(y=>y.id===x.lead))));}
 /* pagos acordados por fuera del contrato: viven en el lead (cobros: [{id,g,txt,nota,monto,moneda,fecha,de,ok}], g junta las cuotas de un mismo acuerdo) y sirven para cualquier chat, tenga o no contrato */
 const exPend=l=>(l.cobros||[]).filter(x=>!x.ok).sort((a,b)=>a.fecha<b.fecha?-1:1);
