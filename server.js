@@ -1032,11 +1032,11 @@ http.createServer(async (req, res) => {
           Object.assign(t, { name, rol, val: num(b.val) }); if (b.acc !== undefined) t.acc = txt(b.acc, 400);
         } else if (!t) return bad('Esa persona ya no existe', 404);
         else if (b.op === 'delete') { run('DELETE FROM docs WHERE coll=? AND id=?', 'terceros', id); return send(res, 200, { ok: true }); }
-        else if (b.op === 'add') { if (t.items.length >= 1000) return bad('Esta persona ya tiene demasiadas canciones'); t.items.push({ id: newId(), song: '', artist: '', val: t.val || 0, sent: '', back: '', paid: '', note: '', at: Date.now() }); }
+        else if (b.op === 'add') { if (t.items.length >= 1000) return bad('Esta persona ya tiene demasiadas canciones'); t.items.push({ id: newId(), song: '', artist: '', val: t.val || 0, sent: '', back: '', sess: '', paid: '', note: '', at: Date.now() }); }
         else if (b.op === 'item') { const x = t.items.find(y => y.id === b.item); if (!x) return bad('Esa canción ya no existe', 404); const c = b.set || {};
           for (const k of ['song', 'artist']) if (c[k] !== undefined) x[k] = txt(c[k], 160);
           if (c.note !== undefined) x.note = txt(c.note, 1000); if (c.val !== undefined) x.val = num(c.val);
-          for (const k of ['sent', 'back', 'paid']) if (c[k] !== undefined) x[k] = day(c[k]); }
+          for (const k of ['sent', 'back', 'sess', 'paid']) if (c[k] !== undefined) x[k] = day(c[k]); }
         else if (b.op === 'remove') t.items = t.items.filter(y => y.id !== b.item);
         else if (b.op === 'pay') { const d = day(b.day), ids = Array.isArray(b.items) ? b.items : []; if (!d) return bad('Falta la fecha'); for (const x of t.items) if (ids.includes(x.id) && x.back && !x.paid) x.paid = d; }
         else return bad('Acción inválida');
