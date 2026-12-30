@@ -103,6 +103,24 @@ if (!meta('novIni')) { run('UPDATE users SET nov=0 WHERE nov IS NULL AND hash IS
 const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email', 'ventas', 'terceros'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
+/* tiempo del equipo en Vértice, por persona y día (hora Colombia). Solo cuenta tiempo y horas: nunca qué escribe ni qué mira.
+   t0/t1: primer y último movimiento (clic, tecla, desplazamiento) · act: segundos usándola · abi: segundos con la página abierta, aunque esté en otra pestaña. Lo ven solo Juanpa y Valentina (famOk) y de ellos no se guarda nada */
+db.exec('CREATE TABLE IF NOT EXISTS uso(email TEXT, day TEXT, t0 INTEGER, t1 INTEGER, act INTEGER DEFAULT 0, abi INTEGER DEFAULT 0, PRIMARY KEY(email,day))');
+/* apagado hasta que Juanpa o Valentina lo prendan en Progreso, después de contarle al equipo: apagado no guarda nada */
+const usoOn = () => meta('usoOn') === '1';
+const usoDay = t => new Date(t - 5 * 36e5).toISOString().slice(0, 10), usoMem = new Map();
+/* entre dos señales se suma el tiempo real, con tope: varias pestañas o equipos no lo duplican y un computador apagado no suma */
+function usoTick(email, mov) {
+  try {
+    if (!usoOn() || famOk(email)) return; const now = Date.now(), day = usoDay(now), m = usoMem.get(email) || { o: 0, a: 0, w: 0, ab: 0, ac: 0, day }; usoMem.set(email, m);
+    const put = (d, abi, act) => run('INSERT INTO uso(email,day,abi,act) VALUES(?,?,?,?) ON CONFLICT(email,day) DO UPDATE SET abi=abi+excluded.abi,act=act+excluded.act', email, d, Math.round(abi), Math.round(act));
+    if (m.day !== day) { if (m.ab || m.ac) put(m.day, m.ab / 1000, m.ac / 1000); Object.assign(m, { o: 0, a: 0, ab: 0, ac: 0, w: 0, day }); }
+    if (m.o && now - m.o < 150e3) m.ab += now - m.o; m.o = now;
+    if (mov) { if (m.a && now - m.a < 330e3) m.ac += now - m.a; m.a = now; }
+    if (mov || now - m.w > 60e3) { put(day, m.ab / 1000, m.ac / 1000); m.ab = m.ac = 0; m.w = now; if (mov) run('UPDATE uso SET t0=COALESCE(t0,?),t1=? WHERE email=? AND day=?', now, now, email, day); }
+  } catch (e) { console.error('uso', e.message); }
+}
+setInterval(() => { try { run('DELETE FROM uso WHERE day<?', usoDay(Date.now() - 60 * 864e5)); } catch {} }, 12 * 36e5);
 const METAS = ['espirituales', 'personales', 'profesionales', 'economicas', 'familiares'];
 const settings = () => getDoc('settings', 'main') || {};
 
@@ -855,6 +873,7 @@ http.createServer(async (req, res) => {
       const admin = me.role === 'admin';
       if (p === '/api/logout') { run('DELETE FROM sessions WHERE email=?', me.email); return send(res, 200, { ok: true }, { 'set-cookie': 'sid=; Path=/; Max-Age=0' }); }
       if (p === '/api/state') {
+        usoTick(me.email, false);
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin && !me.perms.includes('tareas')) data.boards = []; if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
         return send(res, 200, { v: version, page: PAGE_VER, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,fin,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined, fin: admin ? finOf(u) : undefined })) });
@@ -1046,6 +1065,15 @@ http.createServer(async (req, res) => {
         const arr = Array.isArray(r) ? r : (r && r.groups) || [];
         return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
       }
+      if (p === '/api/uso') { usoTick(me.email, true); return send(res, 200, { ok: true }); }
+      if (p === '/api/uso/prender') {
+        if (!famOk(me.email)) return send(res, 403, { error: 'Sin permiso' });
+        if (b.on === true) { if (b.avisado !== true) return send(res, 400, { error: 'Primero cuéntale al equipo.' }); if (!usoOn()) { if (!meta('usoIni')) setMeta('usoIni', String(Date.now())); setMeta('usoOn', '1'); } }
+        else { setMeta('usoOn', '0'); usoMem.clear(); }
+        return send(res, 200, { ok: true, on: usoOn() }); }
+      if (p === '/api/uso/ver') { /* tiempo del equipo: solo Juanpa y Valentina */
+        if (!famOk(me.email)) return send(res, 403, { error: 'Sin permiso' }); const now = Date.now(), days = []; for (let i = 0; i < 7; i++) days.push(usoDay(now - i * 864e5));
+        if (!usoOn()) return send(res, 200, { on: false }); return send(res, 200, { on: true, now, desde: +meta('usoIni'), days, rows: q('SELECT email,day,t0,t1,act,abi FROM uso WHERE day>=?', days[6]), online: [...usoMem].filter(([, m]) => now - m.o < 150e3).map(([e]) => e) }); }
       if (p === '/api/me/nov') { /* hasta qué novedad de Vértice leyó cada quien (NOVEDADES en public/index.html) */
         const n = Math.floor(+b.n); if (!(n > 0 && n < 1e6)) return send(res, 400, { error: 'Novedad inválida' }); run('UPDATE users SET nov=MAX(COALESCE(nov,0),?) WHERE email=?', n, me.email); version++; return send(res, 200, { ok: true }); }
       if (p === '/api/me/main') { /* embudo principal: cada quien marca el suyo y con ese le abre Embudos */

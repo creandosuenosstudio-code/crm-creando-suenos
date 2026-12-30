@@ -673,6 +673,31 @@ function actPanel(){
       h('div',{style:'padding:2px 14px 12px;display:flex;flex-direction:column;gap:6px'},h('span',{class:'mute small'},'Esta semana: '+K.map(k=>txt(r.sem,k)).join(' · ')),dias(u,r.det||[])))),
     h('span',{class:'mute small'},'Sale de lo que queda con el nombre de cada quien en Vértice. No aparece lo que hacen por fuera (mezclas, Meet, celular de la empresa) ni mover leads de columna.'));
 }
+/* tiempo del equipo en Vértice: solo Juanpa y Valentina. Avisa al servidor cuando hay movimiento, máximo una vez por minuto; nunca manda qué se escribe ni qué se mira */
+let usoAt=0;function usoMov(){const n=Date.now();if(!S.me||document.hidden||n-usoAt<60000)return;usoAt=n;fetch('/api/uso',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).catch(()=>{usoAt=0;});}
+for(const e of ['pointerdown','pointermove','keydown','wheel','touchstart'])addEventListener(e,ev=>{if(ev.isTrusted)usoMov();},{passive:true,capture:true});
+const usoJefe=()=>!!S.me&&S.me.role==='admin'&&(S.me.fin||[]).includes('familia');
+async function loadUso(){if(!usoJefe()||(S.usoAt&&Date.now()-S.usoAt<55000))return;S.usoAt=Date.now();try{S.uso=await api('/api/uso/ver');const b=document.getElementById('usoBox'),p=b&&usoPanel();if(p)b.replaceWith(p);}catch(e){}}
+setInterval(()=>{if(!document.hidden&&S.view==='resumen')loadUso();},15000);
+async function usoSet(on){try{await api('/api/uso/prender',{on,avisado:on});S.usoAt=0;await loadUso();toast(on?'Listo: desde ahora se guarda la hora de entrada y el tiempo de uso.':'Apagado: ya no se guarda nada.');}catch(e){toast(e.message);}}
+const durTxt=s=>{const m=Math.round((s||0)/60);return m<1?'menos de 1 min':m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'');};
+function usoPanel(){
+  if(!usoJefe())return null;loadUso();const U=S.uso,open=S.usoOpen||(S.usoOpen=new Set()),box=(...k)=>h('section',{class:'panel',id:'usoBox','aria-label':'Tiempo del equipo en Vértice'},h('h3',{},'Tiempo del equipo en Vértice hoy'),...k);
+  if(!U)return box(h('span',{class:'mute small'},'Cargando…'));
+  if(!U.on)return box(h('span',{class:'small'},'Está apagado: todavía no guarda nada de nadie. Cuando le cuentes al equipo que Vértice registra a qué hora entran y cuánto tiempo la usan, préndelo aquí.'),h('div',{class:'row'},h('button',{class:'btn pri',onclick:()=>usoSet(true)},'Ya les conté, prender')));
+  const hoy=U.days[0],get=(e,d)=>U.rows.find(r=>r.email===e&&r.day===d),d0=new Date(U.desde-5*36e5).toISOString().slice(0,10),dn=d=>new Date(d+'T12:00:00').toLocaleDateString('es-CO',{weekday:'long',day:'numeric'});
+  const rows=S.users.filter(u=>!isBoss(u)&&u.active).map(u=>({u,r:get(u.email,hoy)||{}})).sort((a,b)=>(b.r.act||0)-(a.r.act||0)||String(a.u.name).localeCompare(String(b.u.name)));
+  return box(h('span',{class:'mute small'},'Solo lo ven Juanpa y Valen. Toca a una persona para ver sus últimos días.'),
+    d0===hoy&&h('span',{class:'small',style:'color:var(--warn)'},'La medición empezó hoy a las '+hm(U.desde)+': lo de antes no quedó registrado.'),
+    rows.map(({u,r})=>{const on=U.online.includes(u.email),now=on&&r.t1&&U.now-r.t1<330e3,
+      est=now?['ok','Activo ahora']:!r.t0?(r.abi||on?['warn','Abierta, sin usarla']:['red','No ha entrado']):on?['warn','Sin moverse '+agoTxt(r.t1)]:['','Se fue '+agoTxt(r.t1)];
+      return h('details',{class:'checks',open:open.has(u.email)?true:null,ontoggle:e=>{e.currentTarget.open?open.add(u.email):open.delete(u.email);}},
+        h('summary',{style:'flex-wrap:wrap;gap:6px 10px;white-space:normal'},h('span',{style:'flex:1 1 90px'},u.name||u.email),
+          r.t0&&h('span',{class:'chip'},'Entró '+hm(r.t0)),r.t0&&h('span',{class:'chip'},'Usándola: '+durTxt(r.act)),h('span',{class:'chip '+est[0]},est[1])),
+        h('div',{style:'padding:2px 14px 12px;display:flex;flex-direction:column;gap:6px'},
+          U.days.filter(d=>d>=d0).map(d=>{const x=get(u.email,d)||{};return h('span',{class:'small'},h('b',{},d===hoy?'Hoy':dn(d)),': '+(x.t0?'de '+hm(x.t0)+' a '+hm(x.t1)+' · usándola '+durTxt(x.act)+' · abierta '+durTxt(x.abi):x.abi?'abierta '+durTxt(x.abi)+', sin usarla':'no entró'));})));}),
+    h('span',{class:'mute small'},'«Usándola» es tiempo con movimiento en Vértice; «abierta» incluye cuando la tienen de fondo. No cuenta el trabajo por fuera, como mezclar, editar, dar sesiones por Meet o escribir desde el celular de la empresa.'),h('div',{class:'row',style:'justify-content:flex-end'},h('button',{class:'btn',style:'min-height:36px',onclick:()=>usoSet(false)},'Apagar')));
+}
 function viewResumen(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const L=S.leads,d0=new Date();d0.setHours(0,0,0,0);const t0=d0.getTime();
@@ -692,6 +717,7 @@ function viewResumen(){
     ...[lunesPanel()].filter(Boolean),
     weekPanel(),
     ...[actPanel()].filter(Boolean),
+    ...[usoPanel()].filter(Boolean),
     ...[pendPanel()].filter(Boolean),
     h('div',{class:'tiles'},
       S.me.cal&&tile(evHoy.length,'Citas hoy en mi calendario',can('calendario')?()=>{S.calMode='day';S.calAt=Date.now();location.hash='#calendario';}:null),
@@ -2516,6 +2542,7 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
      si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
      adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
+{n:13,items:[{i:'⏱️',t:'Mira a qué hora abrió Vértice cada persona',d:'En Progreso está «Tiempo del equipo en Vértice hoy», apagado. Cuando ya le hayan contado al equipo en la reunión, toquen «Ya les conté, prender» y empieza a guardar la hora de entrada y el tiempo de uso.',adm:true}]},
 {n:12,items:[{i:'🔍',t:'Mira qué hizo cada persona y a qué hora',d:'En Progreso, en «Trabajo del equipo hoy», toca un nombre: salen sus mensajes, notas y tareas con la hora y el cliente. Toca un mensaje para abrir ese chat.',adm:true}]},
 {n:11,items:[{i:'📊',t:'Mira el trabajo del equipo hoy',d:'En Progreso ves cuántos mensajes ha mandado cada persona, cuántas tareas ha hecho y quién no tiene nada registrado hoy, con el total de la semana.',adm:true}]},
 {n:10,items:[{i:'🕒',t:'Mira en qué hora vas en el calendario',d:'En Calendario, en las vistas Día y Semana, una línea roja te muestra la hora actual y va bajando con el día. Así ves de un vistazo qué sesión sigue y cuánto falta.',si:'calendario'}]},
