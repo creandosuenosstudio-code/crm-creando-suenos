@@ -97,7 +97,7 @@ try { run('ALTER TABLE users ADD COLUMN fin TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
-for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT', 'main TEXT']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
+for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT', 'main TEXT', 'nov INTEGER']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
 const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email', 'ventas', 'terceros'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
@@ -117,7 +117,7 @@ const fOk = (me, fid) => !me.funnels || me.funnels.includes(String(fid));
 function userOf(req) {
   const m = /(?:^|; )sid=([a-f0-9]+)/.exec(req.headers.cookie || ''); if (!m) return null;
   const s = q('SELECT email,exp FROM sessions WHERE token=?', m[1])[0]; if (!s || s.exp < Date.now()) return null;
-  const u = q('SELECT email,name,role,perms,cal,funnels,fin,main FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); if (famOk(u.email)) u.fin.push('familia', 'deudas'); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
+  const u = q('SELECT email,name,role,perms,cal,funnels,fin,main,nov FROM users WHERE email=?', s.email)[0]; if (!u) return null; u.perms = permsOf(u); u.fin = finOf(u); if (famOk(u.email)) u.fin.push('familia', 'deudas'); u.funnels = funnelsOf(u); u.cal = calOf(u); return u;
 }
 const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
@@ -691,6 +691,37 @@ async function smWorker() {
   smBusy = false;
 }
 setInterval(smWorker, SM_TICK);
+/* las sesiones del calendario de cada persona salen solas como tarjetas en su tablero, en la lista de su día, de hoy al sábado, para marcarlas cuando las dé.
+   La tarjeta lleva ev: {id, s, e, t} (evento, inicio, fin y título). Si el evento cambia de hora o de nombre, la tarjeta también; si se borra del calendario, se quita (menos si ya estaba hecha).
+   evOff del tablero: sesiones que la persona borró de sus tareas, para no volver a ponerlas */
+const evDay = t => Math.floor((t + BOG) / 864e5), EV_DN = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const evIs = e => smIs(e) && !/#pausa\b/i.test(e.desc || '') && Date.parse(e.end) - Date.parse(e.start) < 10 * 36e5;
+function evMerge(board, events, now) {
+  const from = evDay(now) * 864e5 - BOG, wk = weekRange(now), lim = wk.from + 6 * 864e5, by = new Map(), off = board.evOff || {}, seen = new Set(); let ch = false;
+  for (const e of events) { const s = Date.parse(e.start); if (evIs(e) && s >= from && s < lim) by.set(e.id, { id: e.id, s, e: Date.parse(e.end), t: e.title.replace(/\s+/g, ' ').trim() || '(Sin título)' }); }
+  const lists = (board.lists || []).map(l => ({ ...l, cards: [...(l.cards || [])] })); if (!lists.length) return null;
+  const put = c => { const dn = EV_DN[new Date(c.ev.s + BOG).getUTCDay()], L = lists.find(l => isDayList(l.name) && orgName(l.name).startsWith(dn)) || lists[0], later = L.cards.findIndex(x => x.ev && x.ev.s > c.ev.s); let i = later; if (i < 0) { i = 0; L.cards.forEach((x, k) => { if (x.ev) i = k + 1; }); } L.cards.splice(i, 0, c); ch = true; };
+  const move = [];
+  for (const l of lists) l.cards = l.cards.filter(c => {
+    if (!c.ev) return true; const n = by.get(c.ev.id);
+    if (n && !seen.has(n.id)) { seen.add(n.id); const o = c.ev; if (o.s === n.s && o.e === n.e && o.t === n.t) return true; ch = true; if (c.text === o.t) c.text = n.t; c.ev = n; if (evDay(o.s) !== evDay(n.s)) { move.push(c); return false; } return true; }
+    if (n || (!c.done && (c.ev.s >= from || c.ev.s < wk.from))) { ch = true; return false; } return true; });
+  move.forEach(put);
+  for (const n of [...by.values()].sort((a, b) => a.s - b.s)) if (!seen.has(n.id) && !off[n.id]) put({ id: newId(), text: n.t, done: false, ev: n });
+  return ch ? lists : null;
+}
+const orgName = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+let evBusy = false;
+async function evWorker() {
+  if (evBusy || !calKey()) return; evBusy = true;
+  try { for (const u of q('SELECT email,name,role,cal,perms FROM users')) { const cid = calOf(u); if (!cid || !permsOf(u).includes('tareas')) continue;
+      const now = Date.now(), from = evDay(now) * 864e5 - BOG, lim = weekRange(now).from + 6 * 864e5; let L = [];
+      if (lim > from) { try { L = await calEvents(cid, from, lim); } catch (e) { console.error('sesiones en tareas', u.name, e.message); continue; } }
+      /* el tablero se lee después de esperar a Google, para no pisar lo que alguien acaba de cambiar */
+      const b = all('boards').find(x => x.data.owner === u.email); if (!b) continue; const lists = evMerge(b.data, L, now); if (lists) setDoc('boards', b.id, { ...b.data, lists }); } } catch (e) { console.error('sesiones en tareas', e.message); }
+  evBusy = false;
+}
+setInterval(evWorker, +process.env.EV_TICK || 60000); setTimeout(evWorker, 5000);
 /* fotos de perfil de WhatsApp */
 const PICS = path.join(DATA, 'pics'); try { fs.mkdirSync(PICS, { recursive: true }); } catch {}
 const PIC_HOST = process.env.PIC_HOST || 'whatsapp.net', picBusy = new Set();
@@ -1012,6 +1043,8 @@ http.createServer(async (req, res) => {
         const arr = Array.isArray(r) ? r : (r && r.groups) || [];
         return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
       }
+      if (p === '/api/me/nov') { /* hasta qué novedad de Vértice leyó cada quien (NOVEDADES en public/index.html) */
+        const n = Math.floor(+b.n); if (!(n > 0 && n < 1e6)) return send(res, 400, { error: 'Novedad inválida' }); run('UPDATE users SET nov=MAX(COALESCE(nov,0),?) WHERE email=?', n, me.email); version++; return send(res, 200, { ok: true }); }
       if (p === '/api/me/main') { /* embudo principal: cada quien marca el suyo y con ese le abre Embudos */
         const id = String(b.id || ''); if (id && (!getDoc('funnels', id) || !fOk(me, id))) return send(res, 400, { error: 'Ese embudo no está disponible.' });
         run('UPDATE users SET main=? WHERE email=?', id || null, me.email); version++; return send(res, 200, { ok: true, main: id });
