@@ -697,10 +697,11 @@ setInterval(smWorker, SM_TICK);
    La tarjeta lleva ev: {id, s, e, t} (evento, inicio, fin y título). Si el evento cambia de hora o de nombre, la tarjeta también; si se borra del calendario, se quita (menos si ya estaba hecha).
    evOff del tablero: sesiones que la persona borró de sus tareas, para no volver a ponerlas */
 const evDay = t => Math.floor((t + BOG) / 864e5), EV_DN = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
-const evIs = e => smIs(e) && !/#pausa\b/i.test(e.desc || '') && Date.parse(e.end) - Date.parse(e.start) < 10 * 36e5;
+/* las rutinas con #pausa (lectura, tiempo con Hannah) también van a Tareas para chulearlas, aunque no sean sesiones ni lleven correo */
+const evPz = e => !e.allDay && /#pausa\b/i.test(e.desc || ''), evIs = e => (smIs(e) || evPz(e)) && Date.parse(e.end) - Date.parse(e.start) < 10 * 36e5;
 function evMerge(board, events, now) {
   const from = evDay(now) * 864e5 - BOG, wk = weekRange(now), lim = wk.from + 6 * 864e5, by = new Map(), off = board.evOff || {}, seen = new Set(); let ch = false;
-  for (const e of events) { const s = Date.parse(e.start); if (evIs(e) && s >= from && s < lim) by.set(e.id, { id: e.id, s, e: Date.parse(e.end), t: e.title.replace(/\s+/g, ' ').trim() || '(Sin título)' }); }
+  for (const e of events) { const s = Date.parse(e.start); if (evIs(e) && s >= from && s < lim) by.set(e.id, { id: e.id, s, e: Date.parse(e.end), t: e.title.replace(/\s+/g, ' ').trim() || '(Sin título)', ...(evPz(e) ? { p: 1 } : {}) }); }
   const lists = (board.lists || []).map(l => ({ ...l, cards: [...(l.cards || [])] })); if (!lists.length) return null;
   const put = c => { const dn = EV_DN[new Date(c.ev.s + BOG).getUTCDay()], L = lists.find(l => isDayList(l.name) && orgName(l.name).startsWith(dn)) || lists[0], later = L.cards.findIndex(x => x.ev && x.ev.s > c.ev.s); let i = later; if (i < 0) { i = 0; L.cards.forEach((x, k) => { if (x.ev) i = k + 1; }); } L.cards.splice(i, 0, c); ch = true; };
   const move = [];

@@ -1313,7 +1313,7 @@ function viewCalendario(){
 const T_DEF=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Tareas próxima semana','Tareas sin fecha','Ideas'];
 /* sesiones del calendario (tarjetas con ev, las pone el servidor) que salieron del tablero: se anotan en evOff para que no vuelvan a aparecer */
 function evQuita(B,lists){const q=new Set(lists.flatMap(l=>(l.cards||[]).filter(c=>c.ev).map(c=>c.ev.id))),g=(B.lists||[]).flatMap(l=>l.cards||[]).filter(c=>c.ev&&!q.has(c.ev.id));if(!g.length)return null;const o={},lim=Date.now()-14*864e5;for(const k in B.evOff||{})if(B.evOff[k]>lim)o[k]=B.evOff[k];for(const c of g)o[c.ev.id]=Math.max(c.ev.s,Date.now());return o;}
-const evTxt=c=>'📅 '+new Date(c.ev.s).toLocaleDateString('es-CO',{weekday:'short',day:'numeric'}).replace(',','')+' · '+hm(c.ev.s)+(!c.done&&c.ev.e<Date.now()?' · ¿ya la diste?':'');
+const evTxt=c=>'📅 '+new Date(c.ev.s).toLocaleDateString('es-CO',{weekday:'short',day:'numeric'}).replace(',','')+' · '+hm(c.ev.s)+(!c.done&&c.ev.e<Date.now()?(c.ev.p?' · ¿ya lo hiciste?':' · ¿ya la diste?'):'');
 function viewTareas(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const admin=S.me&&S.me.role==='admin';const who=(S.tWho&&S.users.some(u=>u.email===S.tWho))?S.tWho:S.me.email;
@@ -2553,7 +2553,7 @@ const irLista=(L,d)=>{const f=re=>L.find(l=>re.test(orgNm(l.name)));if(!d)return
 async function irPon(email,card,d){let b=S.boards.find(x=>x.owner===email);const c=email===S.me.email?card:{...card,from:uname(S.me.email),fromAt:Date.now()};
   if(!b||!(b.lists||[]).length){const L=T_DEF.map(n=>({id:uid(),name:n,cards:[]})),l=irLista(L,d);l.cards.push(c);if(!await save(b?S.db.doc('boards/'+b.id).update({lists:L}):S.db.collection('boards').add({owner:email,lists:L})))return'';return l.name;}
   const l=irLista(b.lists,d),lists=b.lists.map(x=>x.id===l.id?{...x,cards:[...(x.cards||[]),c]}:x);if(!await save(S.db.doc('boards/'+b.id).update({lists})))return'';b.lists=lists;render();return l.name;}
-const irMio=u=>((S.boards.find(x=>x.owner===(u||S.me).email)||{}).lists||[]),irSes=e=>!e.allDay&&!isPausa(e)&&new Date(e.end)-new Date(e.start)<36e6&&!/\b(almuerzo|gimnasio|gym|lectura|barbero|barberia|festivo|bloquead[oa]s?|ocupad[oa]|no agendar|sin agenda|tiempo con hannah|buen momento para agendar)\b/.test(irNm(e.title));
+const irMio=u=>((S.boards.find(x=>x.owner===(u||S.me).email)||{}).lists||[]),irSes=e=>!e.allDay&&new Date(e.end)-new Date(e.start)<36e6&&(isPausa(e)||!/\b(almuerzo|gimnasio|gym|lectura|barbero|barberia|festivo|bloquead[oa]s?|ocupad[oa]|no agendar|sin agenda|tiempo con hannah|buen momento para agendar)\b/.test(irNm(e.title)));
 /* lo de un día: sesiones (del calendario) y tareas sin hacer (de su lista o con esa fecha) */
 async function irDe(d,u){const yo=!u||u.email===S.me.email;u=yo?S.me:u;const a=+new Date(d+'T00:00'),hoy=dLocal(Date.now()),h=new Date(),lun=irSum(hoy,-((h.getDay()+6)%7)),re=new RegExp('^'+IRD[new Date(d+'T12:00').getDay()]+'(?![a-z])'),sem=d>=lun&&d<irSum(lun,6);let ses=[];
   const C=irMio(u).flatMap(l=>(l.cards||[]).map(c=>({c,l})));
