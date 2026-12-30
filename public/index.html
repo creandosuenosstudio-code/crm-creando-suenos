@@ -187,6 +187,8 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 #board .col.grp{flex-basis:60vw;width:60vw}
 }
 #qres:empty{display:none}
+.kwl{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:1.35;margin-top:5px;overflow-wrap:anywhere}.kwl mark{background:#FFC94D;color:#1b1300;border-radius:3px;padding:0 2px}
+@media (max-width:760px){.emhead{flex-wrap:wrap}.emhead #fl_kw{flex:1 1 100%!important;order:9;min-height:38px;font-size:16px;padding:6px 10px}}
 .embar>.row>.mainst{flex:0 0 42px!important;padding:0;font-size:19px;line-height:1}.embar .mainst.on{background:rgba(255,201,77,.14);color:#FFC94D;border:1px solid #FFC94D;box-shadow:none}
 @media (max-width:760px){.embar{margin:0}.emhead{margin:0}#main:has(#board){gap:8px;padding-top:8px}}
 .funwrap{position:relative;display:inline-flex}.funwrap::after{content:'▾';position:absolute;right:16px;top:50%;transform:translateY(-50%);color:#021824;pointer-events:none;font-size:14px}
@@ -1386,6 +1388,8 @@ function viewEmbudos(){
   const head=h('div',{class:'row emhead'},h('h1',{style:'font-size:26px;flex:1 1 180px'},'Embudos'),
     h('label',{for:'q',style:'position:absolute;left:-9999px'},'Buscar lead'),
     h('input',{class:'inp',id:'q',type:'search',placeholder:'Buscar lead en todos los embudos',style:'flex:0 1 280px',value:S.q,oninput:e=>{S.q=e.target.value;drawBoard();}}),
+    h('label',{for:'fl_kw',style:'position:absolute;left:-9999px'},'Filtrar por palabra clave en notas y chats'),
+    h('input',{class:'inp',id:'fl_kw',type:'search',autocomplete:'off',placeholder:'Palabra clave en notas y chats',title:'Muestra solo los leads que tienen esa palabra en sus notas o en su chat, en todos los embudos',style:'flex:0 1 270px',value:S.kw||'',oninput:e=>{S.kw=e.target.value;clearTimeout(S.kwT);S.kwT=setTimeout(drawBoard,180);}}),
     f&&h('button',{class:'btn',onclick:()=>pickGroup(f)},'Agregar grupo'),f&&h('button',{class:'btn pri',onclick:()=>newLead(f)},'Agregar lead'));
   const tabs=h('div',{class:'row tabs',role:'group','aria-label':'Embudo'},
     h('label',{for:'fl_fun',style:'position:absolute;left:-9999px'},'Embudo'),
@@ -1406,7 +1410,7 @@ function viewEmbudos(){
     fsel('fl_st','Estatus',[['all','Todos'],...STATUS.map(x=>[x[0]||'neutral',(x[2]?x[2]+' ':'')+x[1]])],S.fStatus==null||S.fStatus==='all'?'all':(S.fStatus||'neutral'),v=>S.fStatus=v==='neutral'?'':v),
     fsel('fl_country','País',[['','Todos'],...allCountries.map(t=>[t,t])],S.fCountry||'',v=>{S.fCountry=v;S.fCity='';setTimeout(render,0);}),
     fsel('fl_city','Ciudad',[['','Todas'],...allCities.map(t=>[t,t])],S.fCity||'',v=>S.fCity=v),
-    h('button',{class:'btn',style:'min-height:38px',onclick:()=>{S.fRead='';S.fStatus='all';S.fTag='';S.fCountry='';S.fCity='';render();}},'Quitar filtros'));
+    h('button',{class:'btn',style:'min-height:38px',onclick:()=>{S.kw='';S.kwIn='';S.fRead='';S.fStatus='all';S.fTag='';S.fCountry='';S.fCity='';render();}},'Quitar filtros'));
   main.replaceChildren(head,h('div',{id:'qres'}),h('div',{class:'embar'},tabs,filters),h('div',{id:'skBar'}),h('div',{id:'board'}));
   bindBoard(document.getElementById('board'));
   if(!f){document.getElementById('board').replaceWith(h('p',{class:'note'},S.ready.funnels?'Todavía no hay embudos. Crea el primero con "Nuevo embudo".':'Cargando embudos…'));return;}
@@ -1421,6 +1425,33 @@ function bindBoard(b){
   b.addEventListener('drop',e=>{e.preventDefault();if(S.dragCol||/^col:/.test(e.dataTransfer.getData('text/plain')||'')){const id=S.dragCol?S.dragCol.id:e.dataTransfer.getData('text/plain').slice(4),c=pick(e.clientX),side=c&&right(c,e.clientX);S.dragCol=null;ins(null);mark(null);if(c)moveCol(id,side?(c.dataset.col||c.dataset.glast):(c.dataset.col||c.dataset.gfirst),side);else drawBoard();return;}const c=(target&&target.isConnected?target:null)||pick(e.clientX);mark(null);const id=e.dataTransfer.getData('text/plain'),l=S.leads.find(x=>x.id===id),f=curFunnel();if(c&&!c.dataset.col){toast('Despliega el grupo para soltar el lead en una de sus columnas.');return;}if(c&&l&&f&&l.column!==c.dataset.col)moveLead(l,f.id,c.dataset.col);});
 }
 function leadHas(l,q){const g=gnorm(q),dg=q.replace(/\D/g,'');return (!!g&&gnorm((l.name||'')+' '+(l.place||'')+' '+(l.email||'')+' '+(l.city||'')+' '+(l.country||'')).includes(g))||(dg.length>=3&&String(l.phone||'').replace(/\D/g,'').includes(dg));}
+function fltOk(l){return (!S.fRead||(S.fRead==='mine'?mine(l):S.fRead!=='unread'||l.unread>0))&&(S.fStatus==null||S.fStatus==='all'||(l.status||'')===S.fStatus)&&(!S.fTag||(l.tags||[]).includes(S.fTag))&&(!S.fCountry||l.country===S.fCountry)&&(!S.fCity||gnorm(l.city)===gnorm(S.fCity));}
+/* filtro por palabra clave: busca en las notas y en los mensajes de cada lead. Si son varias palabras, tienen que estar todas en la misma nota o mensaje. Devuelve null si no hay filtro, o id -> {nota,chat} con la coincidencia más reciente de cada lado */
+function kwHits(){const W=gnorm(S.kw).split(' ').filter(Boolean);if(W.join('').length<2)return null;const M=new Map(),ok=t=>{const g=gnorm(t);return W.every(w=>g.includes(w));};
+  for(const l of S.leads){const nota=leadNotes(l).map(n=>({t:(n.title?n.title+'\n':'')+(n.text||''),at:n.at})).find(n=>ok(n.t));let chat=null;const G=l.log||[];
+    for(let i=G.length-1;i>=0;i--){const m=G[i];if(m.from==='note'||m.del)continue;const t=(m.text||'')+(m.file&&!String(m.text||'').includes(m.file)?' '+m.file:'');if(ok(t)){chat={t,at:m.at,me:m.from==='me'};break;}}
+    if((nota&&S.kwIn!=='chat')||(chat&&S.kwIn!=='nota'))M.set(l.id,{nota,chat});}
+  M.W=W;return M;}
+/* pedazo del texto alrededor de la palabra, con la palabra resaltada */
+function kwSnip(t,W){t=String(t).replace(/\s+/g,' ').trim();let g='';const at=[];for(let i=0;i<t.length;i++){const c=t[i].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9ñ]/g,' ');for(const x of c){g+=x;at.push(i);}}
+  const R=[];for(const w of W){let i=-1;while((i=g.indexOf(w,i+1))>=0)R.push([at[i],at[i+w.length-1]+1]);}R.sort((a,b)=>a[0]-b[0]);if(!R.length)return t.slice(0,140);
+  const a=Math.max(0,R[0][0]-40),z=Math.min(t.length,a+140),out=[a?'…':''];let p=a;for(const[x,y]of R){if(x<p||y>z)continue;out.push(t.slice(p,x),h('mark',{},t.slice(x,y)));p=y;}out.push(t.slice(p,z),z<t.length?'…':'');return out;}
+function drawKw(K,q){
+  const box=document.getElementById('qres');if(!box)return;const cur=curFunnel(),fn={},cn={};S.funnels.forEach(f=>{fn[f.id]=f.name;(f.columns||[]).forEach(c=>cn[f.id+'|'+c.id]=c.name);});
+  const all=S.leads.filter(l=>K.has(l.id)&&fn[l.funnel]&&(!q||leadHas(l,q))&&fltOk(l)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)),show=all.slice(0,60),kw=S.kw.trim(),old=box.querySelector('#kwlist'),sy=old&&old.dataset.k===kw+S.kwIn?old.scrollTop:0,fc=(document.activeElement&&box.contains(document.activeElement)&&document.activeElement.dataset.kwin);
+  const tab=(v,t)=>h('button',{class:'btn'+((S.kwIn||'')===v?' pri':''),'data-kwin':v||'todo','aria-pressed':String((S.kwIn||'')===v),style:'min-height:32px;padding:0 12px;font-size:12.5px',onclick:()=>{S.kwIn=v;drawBoard();}},t);
+  const line=(ic,nm,x)=>h('span',{class:'kwl'},h('b',{},ic+' '+nm+(x.at?' · '+whenShort(x.at):'')+': '),kwSnip(x.t,K.W));
+  box.replaceChildren(h('section',{class:'panel',style:'margin:10px 0;padding:12px','aria-label':'Resultados de la palabra clave'},
+    h('div',{class:'row',style:'justify-content:space-between'},h('strong',{role:'status'},(all.length?all.length+(all.length===1?' lead':' leads'):'Ningún lead')+' con «'+kw+'» en todos los embudos'),
+      h('div',{class:'row',style:'gap:6px'},tab('','Notas y chats'),tab('nota','Solo notas'),tab('chat','Solo chats'),h('button',{class:'btn',style:'min-height:32px;padding:0 12px;font-size:12.5px',onclick:()=>{S.kw='';S.kwIn='';const i=document.getElementById('fl_kw');if(i)i.value='';drawBoard();}},'Limpiar'))),
+    all.length?h('div',{id:'kwlist','data-k':kw+S.kwIn,style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px;margin-top:10px;max-height:min(320px,38vh);overflow:auto'},show.map(l=>{const x=K.get(l.id),here=cur&&l.funnel===cur.id;
+      return h('div',{class:'card slim',style:'display:block;padding:8px 10px;cursor:default'},
+        h('button',{class:'qhit',style:'display:block;width:100%;text-align:left;background:none;border:0;color:inherit;padding:0;cursor:pointer',title:'Abrir el chat de '+(l.name||'este lead'),onclick:()=>goChat(l.id)},h('span',{style:'display:flex;gap:8px;align-items:center'},ava(l),h('strong',{style:'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},stEmoji(l)+(l.name||'Sin nombre'))),
+          x.nota&&S.kwIn!=='chat'&&line('📝','Nota',x.nota),x.chat&&S.kwIn!=='nota'&&line('💬',x.chat.me?'Chat (equipo)':'Chat',x.chat)),
+        h('div',{class:'row',style:'margin-top:6px;gap:6px;flex-wrap:nowrap;justify-content:space-between'},h('span',{class:'chip',style:'white-space:normal;text-align:left',title:'Embudo y etapa donde está'},fn[l.funnel]+' › '+(cn[l.funnel+'|'+l.column]||'Sin etapa')),
+          here?h('span',{class:'mute',style:'font-size:11px;white-space:nowrap'},'Este embudo'):h('button',{class:'btn',style:'padding:4px 10px;font-size:11.5px;white-space:nowrap;background:#12509a;color:#fff;border:0;box-shadow:none;opacity:1',title:'Ir al embudo donde está',onclick:()=>{S.funnel=l.funnel;render();}},'Ir al embudo')));})):null,
+    all.length>show.length?h('p',{class:'mute',style:'margin:8px 0 0;font-size:12px'},'Se muestran los 60 más recientes de '+all.length+'. Escribe otra palabra para afinar.'):null));
+  const nl=box.querySelector('#kwlist');if(nl)nl.scrollTop=sy;if(fc){const b=box.querySelector('[data-kwin="'+fc+'"]');if(b)b.focus({preventScroll:true});}}
 function drawFound(q){
   const box=document.getElementById('qres');if(!box)return;if(q.length<2){box.replaceChildren();return;}
   const cur=curFunnel(),fn={},cn={};S.funnels.forEach(f=>{fn[f.id]=f.name;(f.columns||[]).forEach(c=>cn[f.id+'|'+c.id]=c.name);});
@@ -1457,10 +1488,10 @@ function bulkDelete(c){const ids=[...S.sel.ids],n=ids.length;
 function drawBoard(){
   const board=document.getElementById('board');const f=curFunnel();if(!board||!f)return;drawSk(f);
   if(S.dragCol&&Date.now()-S.dragCol.at<30000&&board.querySelector('.col.dragging'))return;
-  const q=S.q.trim();drawFound(q);
+  const q=S.q.trim(),K=kwHits();if(K)drawKw(K,q);else drawFound(q);
   const closed=grpClosed(),runs=[];for(const c of (f.columns||[])){const last=runs[runs.length-1];if(c.group&&last&&last.g===c.group)last.cols.push(c);else runs.push({g:c.group||'',cols:[c]});}
   const colEl=(c,ing)=>{
-    const leads=S.leads.filter(l=>l.funnel===f.id&&l.column===c.id&&(!q||leadHas(l,q))&&(!S.fRead||(S.fRead==='mine'?mine(l):S.fRead!=='unread'||l.unread>0))&&(S.fStatus==null||S.fStatus==='all'||(l.status||'')===S.fStatus)&&(!S.fTag||(l.tags||[]).includes(S.fTag))&&(!S.fCountry||l.country===S.fCountry)&&(!S.fCity||gnorm(l.city)===gnorm(S.fCity))).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+    const leads=S.leads.filter(l=>l.funnel===f.id&&l.column===c.id&&(!q||leadHas(l,q))&&(!K||K.has(l.id))&&fltOk(l)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
     if(ing==='count')return leads;
     const selOn=!!(S.sel&&S.sel.f===f.id&&S.sel.col===c.id);if(selOn){const ok=new Set(leads.map(l=>l.id));[...S.sel.ids].forEach(id=>{if(!ok.has(id))S.sel.ids.delete(id);});}
     const col=h('section',{class:'col'+(ing?' ing':''),'aria-label':c.name,'data-col':c.id,style:tcol(c.color)?'border-color:'+tcol(c.color)+'99':null},
@@ -1473,7 +1504,7 @@ function drawBoard(){
           h('strong',{class:'lname'},stEmoji(l)+(l.name||'Sin nombre')),
           h('span',{class:'row',style:'justify-content:space-between;flex-wrap:nowrap;gap:6px'},h('span',{class:'last',style:'min-width:0;flex:1 1 auto'},l.last||'Sin mensajes'),h('span',{class:'mute',style:'font-size:11px;white-space:nowrap;flex:0 0 auto'},whenShort(l.updatedAt)),ubub(l)),
           chips.length>0&&h('span',{class:'row',style:'gap:4px'},chips)));}),
-      !leads.length&&h('span',{class:'mute small'},(S.fRead||S.fTag||S.fCountry||S.fCity||(S.fStatus!=null&&S.fStatus!=='all'))?'Sin leads con este filtro':'Sin leads'));
+      !leads.length&&h('span',{class:'mute small'},(K||S.fRead||S.fTag||S.fCountry||S.fCity||(S.fStatus!=null&&S.fStatus!=='all'))?'Sin leads con este filtro':'Sin leads'));
     return col;};
   const out=[];for(const r of runs){if(!r.g||r.cols.length<1){out.push(colEl(r.cols[0]));continue;}
     const key=f.id+'|'+r.g,tog=()=>{closed.has(key)?closed.delete(key):closed.add(key);try{localStorage.setItem('grpClosed',JSON.stringify([...closed]));}catch(e){}drawBoard();};
@@ -2444,6 +2475,7 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
      si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
      adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
+{n:8,items:[{i:'🔎',t:'Filtra tus leads por palabra clave',d:'En Embudos, arriba, hay un cuadro nuevo: «Palabra clave en notas y chats». Escribe una palabra, por ejemplo Hotmart, y te salen todas las personas que la tienen en sus notas o en su chat, en todos tus embudos, con el pedazo donde aparece.',si:'embudos'}]},
 {n:7,items:[{i:'⚡',t:'Irene te responde más rápido',d:'Va más directo al grano. Y si le hablas por el micrófono, no tienes que tocar nada más: cuando dejas de hablar, lo manda solo.',todos:true}]},
 {n:6,items:[
   {i:'🧠',t:'Ya puedes conversar con Irene',d:'Pídele consejos, ideas o que te escriba un texto corto: «¿qué me recomiendas?», «dame ideas para un reel». También entiende mejor cuando le hablas enredado. Usa la IA gratis de Chrome, así que funciona en los computadores que la tienen.',todos:true},
