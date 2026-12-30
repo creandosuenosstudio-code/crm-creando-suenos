@@ -2256,7 +2256,7 @@ function showQr(name){
 /* ---------- equipo ---------- */
 /* aviso de versión nueva: cada persona recarga cuando termine lo que está haciendo */
 function pageNew(p){if(!p)return;if(!S.page){S.page=p;return;}if(p===S.page||document.getElementById('newVer'))return;
-  document.body.append(h('div',{id:'newVer',role:'status',style:'position:fixed;right:18px;top:14px;z-index:70;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:12px;background:#0B1E33;border:1px solid var(--acc);box-shadow:var(--glow)'},'Hay una versión nueva de Vértice',h('button',{class:'btn pri',style:'min-height:34px',onclick:()=>location.reload()},'Recargar')));}
+  document.body.append(h('div',{id:'newVer',role:'status',style:'position:fixed;right:18px;top:14px;z-index:70;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-radius:12px;background:#0B1E33;border:1px solid var(--acc);box-shadow:var(--glow)'},'Hay una versión nueva de Vértice',h('button',{class:'btn pri',style:'min-height:34px',onclick:()=>{try{sessionStorage.setItem('novRec','1');}catch(e){}location.reload();}},'Recargar')));}
 function updPanel(){
   const out=h('div',{style:'display:flex;flex-direction:column;gap:10px'}),say=(t,...k)=>out.replaceChildren(h('span',{class:'mute small'},t),...k);
   const wait=async()=>{const t0=Date.now();await new Promise(r=>setTimeout(r,4000));while(Date.now()-t0<180000){try{const r=await fetch('/',{cache:'no-store'});if(r.ok){location.reload();return;}}catch(e){}await new Promise(r=>setTimeout(r,2000));}say('Vértice está tardando más de lo normal. Recarga la página en un momento.');};
@@ -2432,16 +2432,22 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
 
 /* ===== Lo nuevo de Vértice: al recargar, cada persona ve lo que cambió desde la última vez, 10 segundos sin poder saltarlo.
    CADA CAMBIO QUE EL EQUIPO DEBA SABER VA AQUÍ, de primero, con n una unidad mayor que el anterior. i: ícono, t: título, d: qué puede hacer ahora, en palabras sencillas.
-   si (opcional): solo a quien tenga esa sección; adm (opcional): solo a los administradores. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
+   PARA QUIÉN ES, obligatorio: cada quien se entera solo de lo que tiene. Si falta, no le sale a nadie.
+     si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
+     adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
 {n:1,items:[
   {i:'📅',t:'Tus sesiones ahora son tareas',d:'A partir de este momento, cada sesión que tengas en tu calendario aparece sola en Tareas, en su día. Cuando la des, márcala como hecha: también suma a tu progreso de la semana. Si la sesión cambia de hora o se cancela, tu tarea se actualiza sola.',si:'tareas'},
-  {i:'✨',t:'Vértice te cuenta lo nuevo',d:'Cada vez que haya un cambio y recargues, te va a salir este mensaje con lo que Vértice ya puede hacer.'}]}];
+  {i:'✨',t:'Vértice te cuenta lo nuevo',d:'Cada vez que haya un cambio y recargues, te va a salir este mensaje con lo nuevo de las secciones que usas.',todos:true}]}];
 let novOk=0;
-function novHoy(){if(!S.me||document.hidden||!S.ready.boards)return;const v=Math.max(novOk,S.me.nov||0),top=NOVEDADES[0].n;if(v>=top)return;
+/* tocó Recargar y el cambio era de una sección que no tiene, o un arreglo interno: se le dice, para que no se quede buscando */
+function novNada(){try{if(!sessionStorage.getItem('novRec'))return;sessionStorage.removeItem('novRec');}catch(e){return;}toast('Vértice quedó actualizado. Esta vez no hay nada nuevo en tus secciones.');}
+function novVe(x){const nm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();if(!(x.si||x.emb||x.fin||x.adm||x.todos)){console.warn('Novedad sin destinatarios: '+x.t);return false;}
+  return(!x.si||can(x.si))&&(!x.emb||can('embudos')&&[].concat(x.emb).some(e=>S.funnels.some(f=>f.id===e||nm(f.name)===nm(e))))&&(!x.fin||can('finanzas')&&(S.me.fin||[]).includes(x.fin))&&(!x.adm||S.me.role==='admin');}
+function novHoy(){if(!S.me||document.hidden||!S.ready.boards)return;const v=Math.max(novOk,S.me.nov||0),top=NOVEDADES[0].n;if(v>=top){novNada();return;}
   const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
   /* quien entra por primera vez ve solo la última */
-  const L=(v?NOVEDADES.filter(x=>x.n>v):NOVEDADES.slice(0,1)).flatMap(x=>x.items).filter(x=>(!x.si||can(x.si))&&(!x.adm||S.me.role==='admin'));novOk=top;if(!L.length)return;
+  const L=(v||S.me.nov===0?NOVEDADES.filter(x=>x.n>v):NOVEDADES.slice(0,1)).flatMap(x=>x.items).filter(novVe);novOk=top;if(!L.length){novNada();return;}try{sessionStorage.removeItem('novRec');}catch(e){}
   let left=10,ok=false;const btn=h('button',{class:'btn pri lunbtn',disabled:true,onclick:()=>{if(left<=0){ok=true;q.close();}}},'Puedes continuar en 10');
   const q=h('dialog',{id:'novDlg','aria-labelledby':'novT',closedby:'none'},h('div',{class:'lunes'},h('p',{class:'lunhi'},'Vértice se actualizó'),h('h2',{id:'novT'},'Lo nuevo de Vértice'),h('ul',{class:'novl'},L.map(x=>h('li',{},h('span',{'aria-hidden':'true'},x.i),h('div',{},h('b',{},x.t),x.d)))),btn));
   const iv=setInterval(()=>{if(document.hidden||document.getElementById('pausaDlg'))return;left--;btn.style.setProperty('--p',(10-left)*10+'%');if(left>0){btn.textContent='Puedes continuar en '+left;return;}clearInterval(iv);btn.disabled=false;btn.textContent='¡Entendido!';btn.focus();},1000);

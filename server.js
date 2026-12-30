@@ -98,6 +98,8 @@ try { run('ALTER TABLE users ADD COLUMN code TEXT'); } catch {}
 try { run('ALTER TABLE users ADD COLUMN forgot INTEGER'); } catch {}
 const newCode = () => String(crypto.randomInt(100000, 1000000));
 for (const c of ['rcode TEXT', 'rexp INTEGER', 'rtries INTEGER', 'cal TEXT', 'funnels TEXT', 'main TEXT', 'nov INTEGER']) { try { run('ALTER TABLE users ADD COLUMN ' + c); } catch {} }
+/* novedades: el equipo que ya estaba el 30 dic 2026 parte de 0 (ve todas las que tenga acumuladas); quien entre después queda en NULL y arranca solo con la última */
+if (!meta('novIni')) { run('UPDATE users SET nov=0 WHERE nov IS NULL AND hash IS NOT NULL'); setMeta('novIni', '1'); }
 const SECTIONS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario', 'recordatorios', 'respuestas', 'finanzas', 'copiloto', 'email', 'ventas', 'terceros'], DEF_PERMS = ['resumen', 'embudos', 'chat', 'tareas', 'calendario'];
 const permsOf = u => u.role === 'admin' ? [...SECTIONS, 'whatsapp', 'equipo'] : (() => { try { const a = JSON.parse(u.perms); return Array.isArray(a) ? a.filter(x => SECTIONS.includes(x)) : DEF_PERMS; } catch { return DEF_PERMS; } })();
 if (ADMIN && !q('SELECT 1 FROM users WHERE email=?', ADMIN)[0]) run('INSERT INTO users(email,name,role) VALUES(?,?,?)', ADMIN, 'Administrador', 'admin');
