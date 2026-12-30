@@ -68,26 +68,6 @@ async function gToken() {
   const j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error('Google rechazó la clave' + (j.error_description ? ': ' + String(j.error_description).slice(0, 120) : ''));
   gTok = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000, who: k.client_email }; return gTok.t;
 }
-/* voz de Irene: Google Text-to-Speech (Chirp 3 HD) con la misma cuenta de servicio del calendario. Google regala 1 millón de letras al mes y después cobra;
-   Juanpa no quiere gastos, así que VOZ_TOPE frena antes. La cuenta se anota ANTES de pedir el audio y el mes es el de Google (hora del Pacífico) */
-const VOZ_TOPE = 900000, VOZ_API = process.env.G_TTS_API || 'https://texttospeech.googleapis.com/v1/text:synthesize', VOCES = ['Sulafat', 'Aoede', 'Leda', 'Kore', 'Achernar', 'Vindemiatrix'], vozMem = new Map(), vozMes = () => new Date(Date.now() - 8 * 3600e3).toISOString().slice(0, 7);
-const vozUso = () => { try { const u = JSON.parse(meta('vozUso') || '{}'); return u.m === vozMes() ? u.n || 0 : 0; } catch { return VOZ_TOPE; } };
-let gVoz = { t: '', exp: 0 };
-async function gVozToken() {
-  const k = calKey(); if (!k) throw new Error('La cuenta de Google no está conectada en Vértice');
-  if (gVoz.t && gVoz.exp > Date.now() + 60000) return gVoz.t;
-  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url'), now = Math.floor(Date.now() / 1000), input = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ iss: k.client_email, scope: 'https://www.googleapis.com/auth/cloud-platform', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 });
-  const r = await fetch(G_TOKEN, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + input + '.' + crypto.createSign('RSA-SHA256').update(input).sign(k.private_key, 'base64url'), signal: AbortSignal.timeout(15000) });
-  const j = await r.json().catch(() => ({})); if (!r.ok || !j.access_token) throw new Error('Google rechazó la clave'); gVoz = { t: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }; return gVoz.t;
-}
-async function vozAudio(text, voz) {
-  const key = voz + '|' + text; if (vozMem.has(key)) return vozMem.get(key);
-  const n = vozUso() + Buffer.byteLength(text); if (n > VOZ_TOPE) { const e = new Error('Irene ya usó la voz gratis de este mes. Sigue escribiendo y vuelve a hablar el otro mes.'); e.tope = true; throw e; }
-  const t = await gVozToken(); setMeta('vozUso', JSON.stringify({ m: vozMes(), n }));
-  const r = await fetch(VOZ_API, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ input: { text }, voice: { languageCode: 'es-US', name: 'es-US-Chirp3-HD-' + voz }, audioConfig: { audioEncoding: 'MP3' } }), signal: AbortSignal.timeout(20000) });
-  const j = await r.json().catch(() => ({})); if (!r.ok || !j.audioContent) { const m = String((j.error || {}).message || ''); throw new Error(/billing/i.test(m) ? 'Falta poner la tarjeta (facturación) en Google Cloud.' : /has not been used|disabled|SERVICE_DISABLED/i.test(m + JSON.stringify((j.error || {}).details || '')) ? 'Falta activar la voz (Cloud Text-to-Speech API) en Google Cloud.' : 'Google respondió ' + r.status + (m ? ': ' + m.slice(0, 160) : '')); }
-  if (vozMem.size > 60) vozMem.delete(vozMem.keys().next().value); vozMem.set(key, j.audioContent); return j.audioContent;
-}
 const calCache = new Map();
 /* un evento creado en varios calendarios lleva el mismo grupo en todos, para poder borrarlos juntos */
 const vtGrp = e => String((((e || {}).extendedProperties || {}).private || {}).vtGrupo || ''), okGrp = g => /^[a-z0-9]{8,40}$/.test(String(g || ''));
@@ -876,7 +856,7 @@ http.createServer(async (req, res) => {
       if (p === '/api/state') {
         if (u.searchParams.get('v') === String(version)) return send(res, 200, { same: true, v: version });
         const data = {}; for (const c of COLLS) data[c] = all(c); if (!admin && !me.perms.includes('tareas')) data.boards = []; if (me.funnels) { data.funnels = data.funnels.filter(x => fOk(me, x.id)); data.leads = data.leads.filter(x => fOk(me, x.data.funnel)); }
-        return send(res, 200, { v: version, page: PAGE_VER, me, data, voz: !!meta('vozOk'), cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,fin,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined, fin: admin ? finOf(u) : undefined })) });
+        return send(res, 200, { v: version, page: PAGE_VER, me, data, cal: { ready: !!calKey(), email: admin && calKey() ? calKey().client_email : undefined }, mail: { ready: mailReady(), from: admin ? meta('mailFrom') || '' : undefined, name: admin ? meta('mailName') || '' : undefined }, wa: { url: evoUrl(), ready: !!(evoUrl() && evoKey()) }, users: q('SELECT email,name,role,perms,cal,funnels,fin,code,forgot,hash IS NOT NULL AS active FROM users').map(u => ({ ...u, perms: permsOf(u), funnels: admin ? funnelsOf(u) : undefined, cal: calOf(u), code: admin ? u.code : undefined, forgot: admin ? u.forgot : undefined, fin: admin ? finOf(u) : undefined })) });
       }
       if (req.method === 'GET' && p === '/api/fin/app') {
         if (!me.perms.includes('finanzas') || !me.fin.length) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<p style="font-family:sans-serif;color:#C3D8EA">Todavía no tienes partes de Finanzas activas. Pídele al administrador que te dé acceso.</p>'); }
@@ -1064,13 +1044,6 @@ http.createServer(async (req, res) => {
         const r = await evo('GET', '/group/fetchAllGroups/' + encodeURIComponent(inst) + '?getParticipants=false');
         const arr = Array.isArray(r) ? r : (r && r.groups) || [];
         return send(res, 200, { groups: arr.filter(g => g && /@g\.us$/.test(g.id || '')).map(g => ({ id: g.id, name: String(g.subject || 'Grupo sin nombre').slice(0, 80), size: g.size || 0 })).sort((a, b) => a.name.localeCompare(b.name)) });
-      }
-      if (p === '/api/irene/voz') {
-        if (b.op === 'estado') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { ok: !!meta('vozOk'), voz: meta('vozNom') || VOCES[0], voces: VOCES, uso: vozUso(), tope: VOZ_TOPE, proyecto: (/@([\w-]+)\.iam/.exec((calKey() || {}).client_email || '') || [])[1] || '' }); }
-        if (b.op === 'escoger') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); if (!VOCES.includes(b.voz)) return send(res, 400, { error: 'Esa voz no existe' }); setMeta('vozNom', b.voz); return send(res, 200, { ok: true }); }
-        const prueba = b.op === 'prueba'; if (prueba && !admin) return send(res, 403, { error: 'Solo el administrador' }); if (!prueba && !meta('vozOk')) return send(res, 400, { error: 'La voz todavía no está activa' });
-        const text = String(b.text || '').replace(/\s+/g, ' ').trim().slice(0, 420); if (!text) return send(res, 400, { error: 'Falta el texto' });
-        try { const a = await vozAudio(text, prueba && VOCES.includes(b.voz) ? b.voz : meta('vozNom') || VOCES[0]); if (prueba && !meta('vozOk')) { setMeta('vozOk', '1'); version++; } return send(res, 200, { audio: a }); } catch (e) { return send(res, 400, { error: e.message, tope: !!e.tope }); }
       }
       if (p === '/api/me/nov') { /* hasta qué novedad de Vértice leyó cada quien (NOVEDADES en public/index.html) */
         const n = Math.floor(+b.n); if (!(n > 0 && n < 1e6)) return send(res, 400, { error: 'Novedad inválida' }); run('UPDATE users SET nov=MAX(COALESCE(nov,0),?) WHERE email=?', n, me.email); version++; return send(res, 200, { ok: true }); }
