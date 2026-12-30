@@ -238,6 +238,9 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .calhead.today::after{content:'HOY';display:block;font-size:10px;letter-spacing:.14em;font-weight:800;color:var(--acc);margin-top:2px}
 .calcell.today{background:rgba(34,211,255,.16)!important;box-shadow:inset 0 0 0 2px var(--acc)}
 .calev{position:absolute;overflow:hidden;text-align:left;padding:2px 5px;border-radius:6px;border:0;border-left:3px solid;color:var(--text);font-size:11.5px;line-height:1.25;box-shadow:0 0 0 1px var(--bg)}
+/* línea de la hora actual: tenue en toda la semana, fuerte en el día de hoy, con la hora al lado izquierdo */
+.calnow{position:absolute;pointer-events:none;z-index:2;height:0;border-top:2px solid #FF4D5E}.calnow.wk{left:52px;right:0;border-top:1px solid rgba(255,77,94,.4);z-index:1}.calnow.dy{left:0;right:0;box-shadow:0 0 8px rgba(255,77,94,.8)}.calnow.dy::before{content:'';position:absolute;left:-6px;top:-7px;width:12px;height:12px;border-radius:50%;background:#FF4D5E}
+.calnow.hr{right:3px;border:0}.calnow.hr b{position:absolute;right:0;top:-9px;padding:0 5px;border-radius:9px;background:#D92B40;color:#fff;font-size:11px;line-height:18px;font-weight:700;white-space:nowrap}
 .calev:hover,.calev:focus-visible{filter:brightness(1.25);z-index:2}
 .calev .rz{position:absolute;left:0;right:0;bottom:0;height:8px;cursor:ns-resize;touch-action:none}.calev:hover .rz::after,.calev.rzing .rz::after{content:'';position:absolute;left:50%;bottom:2px;width:22px;height:3px;margin-left:-11px;border-radius:2px;background:rgba(255,255,255,.8)}.calev.rzing{z-index:3;filter:brightness(1.35);box-shadow:0 0 0 2px var(--acc)}
 .calev small{display:block;color:var(--soft);font-size:10.5px}
@@ -1276,6 +1279,10 @@ function calChat(l){if(S.calDlg)return;S.calFor={name:l.name||l.phone||'este con
   const mode=S.calMode,d=h('dialog',{id:'calDlg','aria-label':'Calendario',style:'width:min(1240px,97vw);max-height:95vh'},h('div',{class:'dbody',style:'padding:16px;display:flex;flex-direction:column;gap:12px'}));
   if(isPhone())S.calMode='day';S.calDlg=d;d.addEventListener('close',()=>{d.remove();S.calDlg=null;S.calFor=null;S.calMode=mode;if(S.view==='calendario')viewCalendario();});
   document.body.append(d);d.showModal();viewCalendario();}
+/* mueve la línea de la hora actual sin redibujar el calendario; a medianoche lo redibuja para pasar al día nuevo */
+function calNow(){const L=document.querySelectorAll('.calnow');if(!L.length)return;const n=new Date(),day=dLocal(+n);if(L[0].dataset.day!==day){if(!S.calDrag&&calOn()&&(S.calDlg||!document.querySelector('dialog[open]')))viewCalendario();return;}
+  const y=(n.getHours()+n.getMinutes()/60-6)*72,on=y>=0&&y<=16*72;L.forEach(x=>{x.style.display=on?'':'none';x.style.top=y+'px';const b=x.querySelector('b');if(b)b.textContent=(n.getHours()%12||12)+':'+pad2(n.getMinutes());});}
+setInterval(()=>{if(!document.hidden)calNow();},5000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)calNow();});
 function viewCalendario(){
   if(S.calDrag)return;
   if(!S.me){calBox().replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
@@ -1306,17 +1313,21 @@ function viewCalendario(){
   const allday=days.map(dy=>{const k=dy.getFullYear()+'-'+String(dy.getMonth()+1).padStart(2,'0')+'-'+String(dy.getDate()).padStart(2,'0');return evs.filter(e=>e.allDay&&e.start<=k&&k<e.end);});
   const top=h('div',{class:'calgrid',style:'grid-template-columns:'+cols},h('div',{class:'calhead'}),days.map((dy,i)=>h('div',{class:'calhead'+(dy.getTime()===today.getTime()?' today':'')},dy.toLocaleDateString('es-CO',{weekday:'short'}),h('b',{},dy.getDate()),
     allday[i].map(e=>h('button',{class:'calev',style:'position:static;display:block;width:100%;margin-top:3px;border-color:'+byId[e.cal].color+';background:'+byId[e.cal].color+'33',title:e.title+' · '+byId[e.cal].name,onclick:()=>calEventDlg(e,byId[e.cal])},e.title)))));
-  const body=h('div',{class:'calgrid',style:'grid-template-columns:'+cols},
-    h('div',{style:'position:relative;height:'+(H1-H0)*H+'px'},Array.from({length:H1-H0},(_,i)=>h('span',{class:'mute',style:'position:absolute;right:6px;font-size:11px;top:'+(i*H-7)+'px'},i?new Date(2000,0,1,H0+i).toLocaleTimeString('es-CO',{hour:'numeric'}):''))),
+  const hoyOn=days.some(dy=>dy.getTime()===today.getTime()),nowEl=k=>h('div',{class:'calnow '+k,'aria-hidden':'true','data-day':dLocal(+today)},k==='hr'&&h('b',{}));
+  const body=h('div',{class:'calgrid',style:'position:relative;grid-template-columns:'+cols},
+    hoyOn&&nowEl('wk'),h('div',{style:'position:relative;height:'+(H1-H0)*H+'px'},Array.from({length:H1-H0},(_,i)=>h('span',{class:'mute',style:'position:absolute;right:6px;font-size:11px;top:'+(i*H-7)+'px'},i?new Date(2000,0,1,H0+i).toLocaleTimeString('es-CO',{hour:'numeric'}):'')),hoyOn&&nowEl('hr')),
     days.map(dy=>{const d0=dy.getTime()+H0*36e5,d1=dy.getTime()+H1*36e5;
       const list=evs.filter(e=>!e.allDay).map(e=>({e,s:Math.max(new Date(e.start).getTime(),d0),t:Math.min(new Date(e.end).getTime(),d1)})).filter(x=>x.t>x.s).sort((a,b)=>a.s-b.s||b.t-a.t);
       let grp=[],lanes=[],end=0;const close=()=>{grp.forEach(x=>x.w=100/lanes.length);grp=[];lanes=[];};for(const x of list){if(grp.length&&x.s>=end){close();end=0;}let i=lanes.findIndex(t=>t<=x.s);if(i<0){i=lanes.length;lanes.push(0);}lanes[i]=x.t;x.lane=i;end=Math.max(end,x.t);grp.push(x);}if(grp.length)close();
       return h('div',{class:'calday'+(dy.getTime()===today.getTime()?' today':''),'data-d0':d0,title:'Clic en un espacio vacío para crear un evento',onclick:e=>{if(e.target!==e.currentTarget)return;const y=e.clientY-e.currentTarget.getBoundingClientRect().top;calNew(d0+Math.floor(y/H*2)/2*36e5);},style:'cursor:cell;height:'+(H1-H0)*H+'px;background-image:repeating-linear-gradient(180deg,transparent 0,transparent '+(H-1)+'px,rgba(24,54,90,.7) '+(H-1)+'px,rgba(24,54,90,.7) '+H+'px)'},
-        list.map(x=>{const c=byId[x.e.cal];const bt=h('button',{class:'calev',style:'cursor:grab;touch-action:pan-y;top:'+((x.s-d0)/36e5*H)+'px;height:'+Math.max(17,(x.t-x.s)/36e5*H-2)+'px;left:calc('+(x.lane*x.w)+'% + 1px);width:calc('+x.w+'% - 3px);'+evSty(x.e,c),title:x.e.title+' · '+c.name+' · '+hm(x.e.start)+' a '+hm(x.e.end),onclick:ev=>{if(S.calNoClick){ev.preventDefault();return;}calEventDlg(x.e,c);}},x.e.title,h('small',{},hm(x.e.start)+' · '+c.name),new Date(x.e.start).getTime()>=d0&&calGrip(x,c,H,d1));if(new Date(x.e.start).getTime()>=d0&&new Date(x.e.end).getTime()<=d1)calMove(bt,x,c,H,d0,d1);return bt;}));}));
+        list.map(x=>{const c=byId[x.e.cal];const bt=h('button',{class:'calev',style:'cursor:grab;touch-action:pan-y;top:'+((x.s-d0)/36e5*H)+'px;height:'+Math.max(17,(x.t-x.s)/36e5*H-2)+'px;left:calc('+(x.lane*x.w)+'% + 1px);width:calc('+x.w+'% - 3px);'+evSty(x.e,c),title:x.e.title+' · '+c.name+' · '+hm(x.e.start)+' a '+hm(x.e.end),onclick:ev=>{if(S.calNoClick){ev.preventDefault();return;}calEventDlg(x.e,c);}},x.e.title,h('small',{},hm(x.e.start)+' · '+c.name),new Date(x.e.start).getTime()>=d0&&calGrip(x,c,H,d1));if(new Date(x.e.start).getTime()>=d0&&new Date(x.e.end).getTime()<=d1)calMove(bt,x,c,H,d0,d1);return bt;}),dy.getTime()===today.getTime()&&nowEl('dy'));}));
   const old=calBox().querySelector('#calScroll'),sy=old?old.scrollTop:(8-H0)*H,sx=old?old.scrollLeft:0;
   const wrap=h('div',{id:'calScroll',style:'overflow:auto;max-height:calc(100vh - 230px);border:1px solid var(--line);border-radius:14px;background:var(--side)'},h('div',{style:'min-width:'+(52+r.days*(r.days>1?104:200))+'px'},h('div',{style:'position:sticky;top:0;z-index:3;background:var(--side)'},top),body));
   calBox().replaceChildren(head,h('div',{class:'row',style:'justify-content:space-between'},h('strong',{style:'text-transform:capitalize'},label),D.err&&h('span',{class:'chip warn'},D.err),!D.loading&&!D.err&&h('span',{class:'mute small'},evs.length+(evs.length===1?' evento':' eventos'))),legend,wrap);
-  wrap.scrollTop=sy;wrap.scrollLeft=sx;loadCal();
+  wrap.scrollTop=sy;wrap.scrollLeft=sx;calNow();
+  /* al entrar, si la hora actual queda por debajo de lo que se ve, baja hasta ella */
+  if(!old&&hoyOn){const y=(Date.now()-today-H0*36e5)/36e5*H,v=wrap.clientHeight-top.offsetHeight;if(y>sy+v-H)wrap.scrollTop=y-v+2*H;}
+  loadCal();
 }
 const T_DEF=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Tareas próxima semana','Tareas sin fecha','Ideas'];
 /* sesiones del calendario (tarjetas con ev, las pone el servidor) que salieron del tablero: se anotan en evOff para que no vuelvan a aparecer */
@@ -2481,6 +2492,7 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
      si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
      adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
+{n:10,items:[{i:'🕒',t:'Mira en qué hora vas en el calendario',d:'En Calendario, en las vistas Día y Semana, una línea roja te muestra la hora actual y va bajando con el día. Así ves de un vistazo qué sesión sigue y cuánto falta.',si:'calendario'}]},
 {n:9,items:[{i:'✅',t:'Marca «Ya lo tuve» en tus pausas',d:'Si ya tuviste tu tiempo con Hannah o ya hiciste tu lectura, toca «Ya lo tuve» o «Ya la hice» en el aviso. No te vuelve a avisar ese día y queda chuleada en Tareas. Si la chuleas primero en Tareas, tampoco te avisa.',adm:true}]},
 {n:8,items:[{i:'🔎',t:'Filtra tus leads por palabra clave',d:'En Embudos, arriba, hay un cuadro nuevo: «Palabra clave en notas y chats». Escribe una palabra, por ejemplo Hotmart, y te salen todas las personas que la tienen en sus notas o en su chat, en todos tus embudos, con el pedazo donde aparece.',si:'embudos'}]},
 {n:7,items:[{i:'⚡',t:'Irene te responde más rápido',d:'Va más directo al grano. Y si le hablas por el micrófono, no tienes que tocar nada más: cuando dejas de hablar, lo manda solo.',todos:true}]},
