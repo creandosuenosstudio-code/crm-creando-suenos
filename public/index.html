@@ -650,6 +650,21 @@ function pendPanel(){
           h('b',{class:'small',style:'margin-top:4px'},'Tareas que le faltan'),
           pend.length?pend.map(t=>h('span',{class:'small'},'○ '+t)):h('span',{class:'mute small'},w&&w.total?'Ya terminó todas.':'No tiene tareas de lunes a sábado.')));}));
 }
+/* trabajo del equipo: solo Juanpa y Valentina. Cuenta lo que ya queda con el nombre de cada quien (mensajes, notas, leads enviados, tareas chuleadas). No mide tiempo ni cuándo entran */
+function actPanel(){
+  if(!S.me||S.me.role!=='admin'||!(S.me.fin||[]).includes('familia'))return null;
+  const a=new Date();a.setHours(0,0,0,0);const t0=a.getTime();a.setDate(a.getDate()-((a.getDay()+6)%7));const w0=a.getTime(),K=['msg','nota','envio','tarea'],R={};
+  const T=S.users.filter(u=>!isBoss(u)&&u.active);for(const u of T)R[u.email]={hoy:{msg:0,nota:0,envio:0,tarea:0},sem:{msg:0,nota:0,envio:0,tarea:0}};
+  const add=(e,k,t)=>{const r=R[e];if(!r||!(t>=w0))return;r.sem[k]++;if(t>=t0)r.hoy[k]++;};
+  for(const l of S.leads){for(const m of l.log||[])if(m.by&&!m.auto&&(m.from==='me'||m.from==='note'))add(m.by,m.from==='me'?'msg':'nota',m.at);if(l.assigned)add(l.assignedBy,'envio',l.assignedAt);}
+  for(const b of S.boards)for(const li of b.lists||[])for(const c of li.cards||[])if(c.done)add(b.owner,'tarea',c.doneAt);
+  const nom={msg:['mensaje','mensajes'],nota:['nota','notas'],envio:['lead enviado','leads enviados'],tarea:['tarea hecha','tareas hechas']},sum=o=>K.reduce((n,k)=>n+o[k],0),txt=(o,k)=>o[k]+' '+nom[k][o[k]===1?0:1];
+  return h('section',{class:'panel',id:'actBox','aria-label':'Trabajo del equipo hoy'},h('h3',{},'Trabajo del equipo hoy'),h('span',{class:'mute small'},'Solo lo ven Juanpa y Valen.'),
+    T.map(u=>({u,r:R[u.email]})).sort((x,y)=>sum(y.r.hoy)-sum(x.r.hoy)||String(x.u.name).localeCompare(String(y.u.name))).map(({u,r})=>h('div',{class:'item',style:'flex-wrap:wrap;gap:6px 10px;padding:10px 14px'},h('b',{style:'flex:1 1 90px'},u.name||u.email),
+      sum(r.hoy)?K.filter(k=>r.hoy[k]||k==='msg'||k==='tarea').map(k=>h('span',{class:'chip'+(r.hoy[k]?' ok':'')},txt(r.hoy,k))):h('span',{class:'chip red'},'Nada registrado hoy'),
+      h('span',{class:'mute small',style:'flex:1 1 100%'},'Esta semana: '+K.map(k=>txt(r.sem,k)).join(' · ')))),
+    h('span',{class:'mute small'},'Sale de lo que queda con el nombre de cada quien en Vértice. No aparece lo que hacen por fuera (mezclas, Meet, celular de la empresa) ni mover leads de columna.'));
+}
 function viewResumen(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const L=S.leads,d0=new Date();d0.setHours(0,0,0,0);const t0=d0.getTime();
@@ -668,6 +683,7 @@ function viewResumen(){
     h('p',{class:'mute',style:'margin:0'},'Lo tuyo: tu semana, tu agenda de hoy, tus tareas y los leads que te enviaron y están por atender.'+(np==='denied'?' Los avisos del navegador están bloqueados; igual te avisamos dentro de Vértice.':'')),
     ...[lunesPanel()].filter(Boolean),
     weekPanel(),
+    ...[actPanel()].filter(Boolean),
     ...[pendPanel()].filter(Boolean),
     h('div',{class:'tiles'},
       S.me.cal&&tile(evHoy.length,'Citas hoy en mi calendario',can('calendario')?()=>{S.calMode='day';S.calAt=Date.now();location.hash='#calendario';}:null),
@@ -2492,6 +2508,7 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
      si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
      adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
+{n:11,items:[{i:'📊',t:'Mira el trabajo del equipo hoy',d:'En Progreso ves cuántos mensajes ha mandado cada persona, cuántas tareas ha hecho y quién no tiene nada registrado hoy, con el total de la semana.',adm:true}]},
 {n:10,items:[{i:'🕒',t:'Mira en qué hora vas en el calendario',d:'En Calendario, en las vistas Día y Semana, una línea roja te muestra la hora actual y va bajando con el día. Así ves de un vistazo qué sesión sigue y cuánto falta.',si:'calendario'}]},
 {n:9,items:[{i:'✅',t:'Marca «Ya lo tuve» en tus pausas',d:'Si ya tuviste tu tiempo con Hannah o ya hiciste tu lectura, toca «Ya lo tuve» o «Ya la hice» en el aviso. No te vuelve a avisar ese día y queda chuleada en Tareas. Si la chuleas primero en Tareas, tampoco te avisa.',adm:true}]},
 {n:8,items:[{i:'🔎',t:'Filtra tus leads por palabra clave',d:'En Embudos, arriba, hay un cuadro nuevo: «Palabra clave en notas y chats». Escribe una palabra, por ejemplo Hotmart, y te salen todas las personas que la tienen en sus notas o en su chat, en todos tus embudos, con el pedazo donde aparece.',si:'embudos'}]},
