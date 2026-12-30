@@ -650,6 +650,29 @@ function pendPanel(){
           h('b',{class:'small',style:'margin-top:4px'},'Tareas que le faltan'),
           pend.length?pend.map(t=>h('span',{class:'small'},'○ '+t)):h('span',{class:'mute small'},w&&w.total?'Ya terminó todas.':'No tiene tareas de lunes a sábado.')));}));
 }
+/* tiempo del equipo en Vértice: solo Juanpa y Valentina. Avisa al servidor cuando hay movimiento, máximo una vez por minuto; nunca manda qué se escribe ni qué se mira */
+let usoAt=0;function usoMov(){const n=Date.now();if(!S.me||document.hidden||n-usoAt<60000)return;usoAt=n;fetch('/api/uso',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).catch(()=>{usoAt=0;});}
+for(const e of ['pointerdown','pointermove','keydown','wheel','touchstart'])addEventListener(e,ev=>{if(ev.isTrusted)usoMov();},{passive:true,capture:true});
+const usoJefe=()=>!!S.me&&S.me.role==='admin'&&(S.me.fin||[]).includes('familia');
+async function loadUso(){if(!usoJefe()||(S.usoAt&&Date.now()-S.usoAt<55000))return;S.usoAt=Date.now();try{S.uso=await api('/api/uso/ver');const b=document.getElementById('usoBox'),p=b&&usoPanel();if(p)b.replaceWith(p);}catch(e){}}
+setInterval(()=>{if(!document.hidden&&S.view==='resumen')loadUso();},15000);
+const durTxt=s=>{const m=Math.round((s||0)/60);return m<1?'menos de 1 min':m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'');};
+function usoPanel(){
+  if(!usoJefe())return null;loadUso();const U=S.uso,open=S.usoOpen||(S.usoOpen=new Set()),box=(...k)=>h('section',{class:'panel',id:'usoBox','aria-label':'Tiempo del equipo en Vértice'},h('h3',{},'Tiempo del equipo en Vértice hoy'),...k);
+  if(!U)return box(h('span',{class:'mute small'},'Cargando…'));
+  const hoy=U.days[0],get=(e,d)=>U.rows.find(r=>r.email===e&&r.day===d),d0=new Date(U.desde-5*36e5).toISOString().slice(0,10),dn=d=>new Date(d+'T12:00:00').toLocaleDateString('es-CO',{weekday:'long',day:'numeric'});
+  const rows=S.users.filter(u=>!isBoss(u)&&u.active).map(u=>({u,r:get(u.email,hoy)||{}})).sort((a,b)=>(b.r.act||0)-(a.r.act||0)||String(a.u.name).localeCompare(String(b.u.name)));
+  return box(h('span',{class:'mute small'},'Solo lo ven Juanpa y Valen. Toca a una persona para ver sus últimos días.'),
+    d0===hoy&&h('span',{class:'small',style:'color:var(--warn)'},'La medición empezó hoy a las '+hm(U.desde)+': lo de antes no quedó registrado.'),
+    rows.map(({u,r})=>{const on=U.online.includes(u.email),now=on&&r.t1&&U.now-r.t1<330e3,
+      est=now?['ok','Activo ahora']:!r.t0?(r.abi||on?['warn','Abierta, sin usarla']:['red','No ha entrado']):on?['warn','Sin moverse '+agoTxt(r.t1)]:['','Se fue '+agoTxt(r.t1)];
+      return h('details',{class:'checks',open:open.has(u.email)?true:null,ontoggle:e=>{e.currentTarget.open?open.add(u.email):open.delete(u.email);}},
+        h('summary',{style:'flex-wrap:wrap;gap:6px 10px;white-space:normal'},h('span',{style:'flex:1 1 90px'},u.name||u.email),
+          r.t0&&h('span',{class:'chip'},'Entró '+hm(r.t0)),r.t0&&h('span',{class:'chip'},'Usándola: '+durTxt(r.act)),h('span',{class:'chip '+est[0]},est[1])),
+        h('div',{style:'padding:2px 14px 12px;display:flex;flex-direction:column;gap:6px'},
+          U.days.filter(d=>d>=d0).map(d=>{const x=get(u.email,d)||{};return h('span',{class:'small'},h('b',{},d===hoy?'Hoy':dn(d)),': '+(x.t0?'de '+hm(x.t0)+' a '+hm(x.t1)+' · usándola '+durTxt(x.act)+' · abierta '+durTxt(x.abi):x.abi?'abierta '+durTxt(x.abi)+', sin usarla':'no entró'));})));}),
+    h('span',{class:'mute small'},'«Usándola» es tiempo con movimiento en Vértice; «abierta» incluye cuando la tienen de fondo. No cuenta el trabajo por fuera, como mezclar, editar, dar sesiones por Meet o escribir desde el celular de la empresa.'));
+}
 function viewResumen(){
   if(!S.me){main.replaceChildren(h('p',{class:'mute'},'Cargando…'));return;}
   const L=S.leads,d0=new Date();d0.setHours(0,0,0,0);const t0=d0.getTime();
@@ -668,6 +691,7 @@ function viewResumen(){
     h('p',{class:'mute',style:'margin:0'},'Lo tuyo: tu semana, tu agenda de hoy, tus tareas y los leads que te enviaron y están por atender.'+(np==='denied'?' Los avisos del navegador están bloqueados; igual te avisamos dentro de Vértice.':'')),
     ...[lunesPanel()].filter(Boolean),
     weekPanel(),
+    ...[usoPanel()].filter(Boolean),
     ...[pendPanel()].filter(Boolean),
     h('div',{class:'tiles'},
       S.me.cal&&tile(evHoy.length,'Citas hoy en mi calendario',can('calendario')?()=>{S.calMode='day';S.calAt=Date.now();location.hash='#calendario';}:null),
@@ -2492,6 +2516,9 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
      si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
      adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
+{n:11,items:[
+  {i:'⏱️',t:'Vértice registra tu tiempo de uso',d:'Desde hoy Vértice guarda a qué hora entras, a qué hora fue tu último movimiento y cuánto tiempo la usas cada día. Lo ven solo Juanpa y Valen. No registra lo que escribes ni lo que haces fuera de Vértice.',todos:true},
+  {i:'📊',t:'Mira quién ha entrado hoy',d:'En Progreso tienes «Tiempo del equipo en Vértice hoy»: a qué hora entró cada persona, cuánto la ha usado y si está activa ahora. Toca un nombre para ver sus últimos 7 días.',adm:true}]},
 {n:10,items:[{i:'🕒',t:'Mira en qué hora vas en el calendario',d:'En Calendario, en las vistas Día y Semana, una línea roja te muestra la hora actual y va bajando con el día. Así ves de un vistazo qué sesión sigue y cuánto falta.',si:'calendario'}]},
 {n:9,items:[{i:'✅',t:'Marca «Ya lo tuve» en tus pausas',d:'Si ya tuviste tu tiempo con Hannah o ya hiciste tu lectura, toca «Ya lo tuve» o «Ya la hice» en el aviso. No te vuelve a avisar ese día y queda chuleada en Tareas. Si la chuleas primero en Tareas, tampoco te avisa.',adm:true}]},
 {n:8,items:[{i:'🔎',t:'Filtra tus leads por palabra clave',d:'En Embudos, arriba, hay un cuadro nuevo: «Palabra clave en notas y chats». Escribe una palabra, por ejemplo Hotmart, y te salen todas las personas que la tienen en sus notas o en su chat, en todos tus embudos, con el pedazo donde aparece.',si:'embudos'}]},
