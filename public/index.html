@@ -650,19 +650,27 @@ function pendPanel(){
           h('b',{class:'small',style:'margin-top:4px'},'Tareas que le faltan'),
           pend.length?pend.map(t=>h('span',{class:'small'},'○ '+t)):h('span',{class:'mute small'},w&&w.total?'Ya terminó todas.':'No tiene tareas de lunes a sábado.')));}));
 }
+const actTxt=m=>{const t=String(m.text||m.title||'').trim(),k=String(m.kind||'');if(t&&!(k&&/^\[[^\]]{3,14}\]$/.test(t)))return t;return /audio|ptt/.test(k)?'🎤 Nota de voz':/image/.test(k)?'📷 Foto':/video/.test(k)?'🎬 Video':/sticker/.test(k)?'Sticker':'📎 Archivo';};
 /* trabajo del equipo: solo Juanpa y Valentina. Cuenta lo que ya queda con el nombre de cada quien (mensajes, notas, leads enviados, tareas chuleadas). No mide tiempo ni cuándo entran */
 function actPanel(){
   if(!S.me||S.me.role!=='admin'||!(S.me.fin||[]).includes('familia'))return null;
   const a=new Date();a.setHours(0,0,0,0);const t0=a.getTime();a.setDate(a.getDate()-((a.getDay()+6)%7));const w0=a.getTime(),K=['msg','nota','envio','tarea'],R={};
   const T=S.users.filter(u=>!isBoss(u)&&u.active);for(const u of T)R[u.email]={hoy:{msg:0,nota:0,envio:0,tarea:0},sem:{msg:0,nota:0,envio:0,tarea:0}};
-  const add=(e,k,t)=>{const r=R[e];if(!r||!(t>=w0))return;r.sem[k]++;if(t>=t0)r.hoy[k]++;};
-  for(const l of S.leads){for(const m of l.log||[])if(m.by&&!m.auto&&(m.from==='me'||m.from==='note'))add(m.by,m.from==='me'?'msg':'nota',m.at);if(l.assigned)add(l.assignedBy,'envio',l.assignedAt);}
-  for(const b of S.boards)for(const li of b.lists||[])for(const c of li.cards||[])if(c.done)add(b.owner,'tarea',c.doneAt);
+  const add=(e,k,t,x)=>{const r=R[e];if(!r||!(t>=w0))return;r.sem[k]++;if(t>=t0)r.hoy[k]++;(r.det=r.det||[]).push({k,t,...x});};
+  for(const l of S.leads){for(const m of l.log||[])if(m.by&&!m.auto&&(m.from==='me'||m.from==='note'))add(m.by,m.from==='me'?'msg':'nota',m.at,{l,tx:actTxt(m)});if(l.assigned)add(l.assignedBy,'envio',l.assignedAt,{l,tx:'Se lo envió a '+uname(l.assigned)});}
+  for(const b of S.boards)for(const li of b.lists||[])for(const c of li.cards||[])if(c.done)add(b.owner,'tarea',c.doneAt,{tx:c.text});
   const nom={msg:['mensaje','mensajes'],nota:['nota','notas'],envio:['lead enviado','leads enviados'],tarea:['tarea hecha','tareas hechas']},sum=o=>K.reduce((n,k)=>n+o[k],0),txt=(o,k)=>o[k]+' '+nom[k][o[k]===1?0:1];
-  return h('section',{class:'panel',id:'actBox','aria-label':'Trabajo del equipo hoy'},h('h3',{},'Trabajo del equipo hoy'),h('span',{class:'mute small'},'Solo lo ven Juanpa y Valen.'),
-    T.map(u=>({u,r:R[u.email]})).sort((x,y)=>sum(y.r.hoy)-sum(x.r.hoy)||String(x.u.name).localeCompare(String(y.u.name))).map(({u,r})=>h('div',{class:'item',style:'flex-wrap:wrap;gap:6px 10px;padding:10px 14px'},h('b',{style:'flex:1 1 90px'},u.name||u.email),
-      sum(r.hoy)?K.filter(k=>r.hoy[k]||k==='msg'||k==='tarea').map(k=>h('span',{class:'chip'+(r.hoy[k]?' ok':'')},txt(r.hoy,k))):h('span',{class:'chip red'},'Nada registrado hoy'),
-      h('span',{class:'mute small',style:'flex:1 1 100%'},'Esta semana: '+K.map(k=>txt(r.sem,k)).join(' · ')))),
+  const open=S.actOpen||(S.actOpen=new Set()),ic={msg:'💬',nota:'📝',envio:'➡️',tarea:'✅'},que={msg:'Mensaje',nota:'Nota',envio:'Lead enviado',tarea:'Tarea hecha'};
+  const fila=x=>h(x.l?'button':'div',{class:'item',style:'padding:8px 12px;width:100%;flex-wrap:nowrap;align-items:flex-start;gap:10px;text-align:left',onclick:x.l?()=>goChat(x.l.id):null},h('span',{class:'small',style:'flex:0 0 76px;font-variant-numeric:tabular-nums;color:var(--acctx)'},hm(x.t)),
+    h('span',{style:'min-width:0;flex:1 1 auto'},h('b',{class:'small',style:'display:block'},ic[x.k]+' '+(x.l?que[x.k]+' · '+(x.l.name||x.l.phone||'Sin nombre'):que[x.k])),h('span',{class:'small',style:'color:var(--soft);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-line'},x.tx)));
+  /* hoy abierto; los días anteriores de la semana, plegados */
+  const dias=(u,D)=>{const m=new Map([[dLocal(t0),[]]]);for(const x of D.sort((a,b)=>b.t-a.t)){const d=dLocal(x.t);if(!m.has(d))m.set(d,[]);m.get(d).push(x);}return [...m].map(([d,L],i)=>{if(!i)return [h('b',{class:'small'},'Hoy'),L.length?L.map(fila):h('span',{class:'mute small'},'Nada registrado todavía.')];const k=u.email+d;
+    return h('details',{class:'checks',open:open.has(k)?true:null,ontoggle:e=>{e.currentTarget.open?open.add(k):open.delete(k);}},h('summary',{},new Date(d+'T12:00:00').toLocaleDateString('es-CO',{weekday:'long',day:'numeric'})+' · '+L.length),h('div',{style:'padding:2px 10px 10px;display:flex;flex-direction:column;gap:6px'},L.map(fila)));});};
+  return h('section',{class:'panel',id:'actBox','aria-label':'Trabajo del equipo hoy'},h('h3',{},'Trabajo del equipo hoy'),h('span',{class:'mute small'},'Solo lo ven Juanpa y Valen. Toca a una persona para ver qué hizo y a qué hora.'),
+    T.map(u=>({u,r:R[u.email]})).sort((x,y)=>sum(y.r.hoy)-sum(x.r.hoy)||String(x.u.name).localeCompare(String(y.u.name))).map(({u,r})=>h('details',{class:'checks',open:open.has(u.email)?true:null,ontoggle:e=>{if(e.target!==e.currentTarget)return;e.currentTarget.open?open.add(u.email):open.delete(u.email);}},
+      h('summary',{style:'flex-wrap:wrap;gap:6px 10px;white-space:normal'},h('span',{style:'flex:1 1 90px'},u.name||u.email),
+        sum(r.hoy)?K.filter(k=>r.hoy[k]||k==='msg'||k==='tarea').map(k=>h('span',{class:'chip'+(r.hoy[k]?' ok':'')},txt(r.hoy,k))):h('span',{class:'chip red'},'Nada registrado hoy')),
+      h('div',{style:'padding:2px 14px 12px;display:flex;flex-direction:column;gap:6px'},h('span',{class:'mute small'},'Esta semana: '+K.map(k=>txt(r.sem,k)).join(' · ')),dias(u,r.det||[])))),
     h('span',{class:'mute small'},'Sale de lo que queda con el nombre de cada quien en Vértice. No aparece lo que hacen por fuera (mezclas, Meet, celular de la empresa) ni mover leads de columna.'));
 }
 function viewResumen(){
@@ -2508,6 +2516,7 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
      si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
      adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
+{n:12,items:[{i:'🔍',t:'Mira qué hizo cada persona y a qué hora',d:'En Progreso, en «Trabajo del equipo hoy», toca un nombre: salen sus mensajes, notas y tareas con la hora y el cliente. Toca un mensaje para abrir ese chat.',adm:true}]},
 {n:11,items:[{i:'📊',t:'Mira el trabajo del equipo hoy',d:'En Progreso ves cuántos mensajes ha mandado cada persona, cuántas tareas ha hecho y quién no tiene nada registrado hoy, con el total de la semana.',adm:true}]},
 {n:10,items:[{i:'🕒',t:'Mira en qué hora vas en el calendario',d:'En Calendario, en las vistas Día y Semana, una línea roja te muestra la hora actual y va bajando con el día. Así ves de un vistazo qué sesión sigue y cuánto falta.',si:'calendario'}]},
 {n:9,items:[{i:'✅',t:'Marca «Ya lo tuve» en tus pausas',d:'Si ya tuviste tu tiempo con Hannah o ya hiciste tu lectura, toca «Ya lo tuve» o «Ya la hice» en el aviso. No te vuelve a avisar ese día y queda chuleada en Tareas. Si la chuleas primero en Tareas, tampoco te avisa.',adm:true}]},
