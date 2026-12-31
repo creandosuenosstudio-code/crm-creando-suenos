@@ -33,7 +33,7 @@ button{cursor:pointer}
 .mute{color:var(--mute)}.small{font-size:12px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#lunesDlg,#novDlg{outline:none;width:min(600px,92vw);border-color:var(--acc);box-shadow:0 0 70px rgba(34,211,255,.22)}
+#lunesDlg,#novDlg,#irDiaDlg{outline:none;width:min(600px,92vw);border-color:var(--acc);box-shadow:0 0 70px rgba(34,211,255,.22)}
 .lunes{padding:44px 44px 36px;display:flex;flex-direction:column;align-items:center;gap:24px;text-align:center}.lunes p{margin:0}.lunhi{color:var(--acctx);font-weight:600}
 .lunes h2{font-size:30px;line-height:1.25;text-wrap:balance}.lunes blockquote{margin:0;padding-top:24px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font-size:16px;line-height:1.6;color:var(--soft);text-wrap:pretty}.lunes cite{font-style:normal;font-weight:600;font-size:14px;color:var(--warn)}
 .novl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:18px;text-align:left;align-self:stretch}.novl li{display:grid;grid-template-columns:36px 1fr;gap:12px;font-size:15px;line-height:1.5;color:var(--soft)}.novl li>span{font-size:24px;line-height:1.2}.novl b{display:block;color:var(--text);font-size:17px;margin-bottom:3px}
@@ -246,6 +246,7 @@ details.checks .cklist{padding:2px 14px 10px;display:grid;grid-template-columns:
 .calev small{display:block;color:var(--soft);font-size:10.5px}
 .dot{display:inline-block;width:12px;height:12px;border-radius:3px;flex:0 0 12px}
 #irBtn{position:fixed;right:18px;bottom:18px;z-index:44;width:56px;height:56px;padding:0;border-radius:50%;border:1px solid var(--acc);background:linear-gradient(135deg,#0E3A66,#0B2340);font-size:26px;line-height:1;cursor:pointer;box-shadow:var(--glow)}#irBtn:hover,#irBtn:focus-visible{filter:brightness(1.25)}.iron #irBtn{display:none}
+#irDiaDlg p{font-size:18px;line-height:1.55;color:var(--soft);text-wrap:pretty}.irbar{align-self:stretch;height:4px;border-radius:4px;background:#0F2740;overflow:hidden}.irbar i{display:block;height:100%;width:0;background:var(--acc);transition:width 1s linear}#irDiaDlg small{color:var(--mute);font-variant-numeric:tabular-nums}
 #irSal{position:fixed;right:18px;bottom:86px;z-index:44;width:min(320px,calc(100vw - 36px));border-radius:16px 16px 4px 16px;background:#0B1E33;border:1px solid var(--acc);box-shadow:0 12px 30px rgba(0,0,0,.55),var(--glow)}#irSal .irst{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;width:100%;padding:14px 40px 14px 16px;cursor:pointer;font-size:14px;line-height:1.45}#irSal small{color:var(--acctx)}#irSal .irsx{position:absolute;right:4px;top:4px;width:34px;height:34px;border:0;background:none;color:var(--mute);cursor:pointer}#irSal button:focus-visible{outline:2px solid var(--acc);border-radius:12px}
 #irBox{position:fixed;right:18px;bottom:18px;z-index:44;width:min(400px,calc(100vw - 36px));height:min(640px,calc(100dvh - 36px));display:flex;flex-direction:column;border-radius:18px;background:#081423;border:1px solid var(--acc);box-shadow:0 18px 50px rgba(0,0,0,.65),var(--glow);overflow:hidden}#irBox[hidden]{display:none}#irBox header{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);background:#0B1E33}#irBox header small{display:block;color:var(--mute)}.irav{width:42px;height:42px;flex:none}
 .irlog{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:14px;overscroll-behavior:contain}.irm{align-self:flex-start;max-width:92%;padding:10px 13px;border-radius:14px 14px 14px 4px;background:#10263C;font-size:14px;line-height:1.5;overflow-wrap:anywhere}.irm.yo{align-self:flex-end;border-radius:14px 14px 4px 14px;background:#0E4A73}.irm p{margin:0 0 6px}.irm b+p{margin-top:6px}.irm p:last-child{margin-bottom:0}.irm ul{margin:4px 0 8px;padding-left:18px}.irm li{margin:3px 0}.irm .row{gap:8px;margin-top:8px}.irm .btn{min-height:38px;font-size:13px}.irbs{display:flex;flex-direction:column;gap:6px}.irbs .btn{text-align:left;justify-content:flex-start;height:auto;padding:8px 12px;white-space:normal}
@@ -2537,7 +2538,7 @@ async function lunesBajar(btn,m,comp){btn.disabled=true;
     if(comp){try{await navigator.share({files:[f]});return;}catch(e){if(e.name==='AbortError')return;}}
     const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Imagen descargada. Ya la puedes subir a tu estado.');
   }catch(e){toast('No se pudo crear la imagen. Intenta de nuevo.');}finally{btn.disabled=false;}}
-function lunesHoy(){if(!S.me||document.hidden)return;const d=new Date();if(d.getDay()!==1||d.getHours()<4)return;const day=dLocal(Date.now()),key='lunes_'+S.me.email;if(lunesOk===day)return;
+function lunesHoy(){if(!S.me||document.hidden||irPend())return;const d=new Date();if(d.getDay()!==1||d.getHours()<4)return;const day=dLocal(Date.now()),key='lunes_'+S.me.email;if(lunesOk===day)return;
   try{if(localStorage.getItem(key)===day){lunesOk=day;return;}}catch(e){}
   const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
   const m=lunesDe(d);if(!m)return;const nom=String(S.me.name||'').trim().split(/\s+/)[0];
@@ -2555,6 +2556,7 @@ setInterval(lunesHoy,2000);document.addEventListener('visibilitychange',lunesHoy
      si: sección ('tareas', 'terceros', 'email'…) · emb: nombre o id del embudo, o una lista de ellos ('Clientes Skool') · fin: parte de Finanzas ('dashboard', 'registro', 'movimientos', 'presupuesto', 'clientes', 'reportes', 'familia', 'deudas')
      adm: true, solo administradores · todos: true, solo si de verdad le sirve a todo el equipo. Si lleva varios, se tienen que cumplir todos. Lo leído se guarda por usuario en el servidor (/api/me/nov) ===== */
 const NOVEDADES=[
+{n:16,items:[{i:'🌤️',t:'Irene te da los buenos días',d:'La primera vez que abras Vértice en el día, Irene te saluda en el centro de la pantalla y te cuenta qué tienes para hoy. A los 7 segundos baja sola a la esquina, y ahí le puedes hablar.',todos:true}]},
 {n:15,items:[{i:'📋',t:'Vértice le recuerda a quien tenga la semana vacía',d:'Si alguien tiene 0 tareas de lunes a sábado, le sale un aviso para que actualice su semana. Vuelve cada 2 horas mientras tenga Vértice abierto, hasta que agregue la primera tarea.',adm:true}]},
 {n:14,items:[{i:'💬',t:'Los chats sin responder ahora cuentan en tu progreso',d:'Cada chat con burbuja roja en el embudo que tienes a cargo cuenta como una tarea pendiente y baja tu porcentaje. Catalina: Clientes Skool. Yamid: Ruta Integral del Artista de Fe. Jhonfer: Área Comercial - Ventas y Ruta de difusión CTI. Al responder, tu porcentaje vuelve a subir. En Progreso, en «Te falta», ves cuáles son.',todos:true}]},
 {n:13,items:[{i:'⏱️',t:'Mira a qué hora abrió Vértice cada persona',d:'En Progreso está «Tiempo del equipo en Vértice hoy», apagado. Cuando ya le hayan contado al equipo en la reunión, toquen «Ya les conté, prender» y empieza a guardar la hora de entrada y el tiempo de uso.',adm:true}]},
@@ -2586,7 +2588,7 @@ let novOk=0;
 function novNada(){try{if(!sessionStorage.getItem('novRec'))return;sessionStorage.removeItem('novRec');}catch(e){return;}toast('Vértice quedó actualizado. Esta vez no hay nada nuevo en tus secciones.');}
 function novVe(x){const nm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();if(!(x.si||x.emb||x.fin||x.adm||x.todos)){console.warn('Novedad sin destinatarios: '+x.t);return false;}
   return(!x.si||can(x.si))&&(!x.emb||can('embudos')&&[].concat(x.emb).some(e=>S.funnels.some(f=>f.id===e||nm(f.name)===nm(e))))&&(!x.fin||can('finanzas')&&(S.me.fin||[]).includes(x.fin))&&(!x.adm||S.me.role==='admin');}
-function novHoy(){if(!S.me||document.hidden||!S.ready.boards)return;const v=Math.max(novOk,S.me.nov||0),top=NOVEDADES[0].n;if(v>=top){novNada();return;}
+function novHoy(){if(!S.me||document.hidden||!S.ready.boards||irPend())return;const v=Math.max(novOk,S.me.nov||0),top=NOVEDADES[0].n;if(v>=top){novNada();return;}
   const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
   /* quien entra por primera vez ve solo la última */
   const L=(v||S.me.nov===0?NOVEDADES.filter(x=>x.n>v):NOVEDADES.filter((x,i)=>!i||x.items.some(y=>y.hola))).flatMap(x=>x.items).filter(novVe);novOk=top;if(!L.length){novNada();return;}try{sessionStorage.removeItem('novRec');}catch(e){}
@@ -2604,7 +2606,7 @@ setInterval(novHoy,1000);
 /* organizar la semana: desde el lunes, después de la frase, hasta que cada quien arma su tablero. Quita lo ya hecho de lunes a sábado para que el avance arranque de cero; lo pendiente y las demás listas no se tocan */
 const orgNm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase(),orgDia=n=>/^(lunes|martes|miercoles|jueves|viernes|sabado)(?![a-z])/.test(orgNm(n));
 let orgAt=0;
-function orgSemana(){if(!S.me||document.hidden||!can('tareas')||Date.now()<orgAt)return;const d=new Date(),w=d.getDay();if(!w||(w===1&&(d.getHours()<4||lunesOk!==dLocal(Date.now()))))return;
+function orgSemana(){if(!S.me||document.hidden||irPend()||!can('tareas')||Date.now()<orgAt)return;const d=new Date(),w=d.getDay();if(!w||(w===1&&(d.getHours()<4||lunesOk!==dLocal(Date.now()))))return;
   const b=S.boards.find(x=>x.owner===S.me.email);if(!b)return;const mon=new Date(d.getFullYear(),d.getMonth(),d.getDate()-w+1),key=dLocal(+mon),lk='orgTarde_'+S.me.email;if(b.semana===key)return;
   try{if(+localStorage.getItem(lk)>Date.now())return;}catch(e){}
   const ae=document.activeElement;if(document.querySelector('dialog[open]')||(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable)))return;
@@ -2940,12 +2942,25 @@ async function irAbre(){irArma();iaPrep();const b=document.getElementById('irSal
 const irSaludo=x=>[h('b',{},x.hola),' '+x.tx+(x.mas?' '+x.mas:''),h('p',{},'¿Te recuerdo o te programo algo?')];
 function irCierra(){if(irRec)try{irRec.abort();}catch(e){}if(irBox)irBox.hidden=true;document.body.classList.remove('iron');const b=document.getElementById('irBtn');if(b)b.focus({preventScroll:true});}
 const irK=()=>'irene_'+S.me.email;function irHecho(){S.irDia=dLocal(Date.now());try{localStorage.setItem(irK(),S.irDia);}catch(e){}}
-/* el saludo del día: un globito al lado del botón, la primera vez que cada quien entra */
+/* el saludo del día: lo primero que ve cada quien al abrir Vértice, 7 segundos en el centro sin poder saltarlo; después baja solo a la esquina.
+   Los demás avisos del día (frase del lunes, novedades, organizar la semana) esperan a que Irene salude. Si en 20 segundos no ha podido, no los frena más.
+   Quien todavía no conoce a Irene ve primero su presentación, que está en las novedades */
+const irHola=NOVEDADES.find(x=>x.items.some(y=>y.hola)),irSabe=()=>!irHola||Math.max(novOk,S.me.nov||0)>=irHola.n;
+let irEsp='',irEspAt=0;
+function irToca(){const hoy=dLocal(Date.now());if(!S.me||new Date().getHours()<4||S.irDia===hoy||!irSabe())return false;try{if(localStorage.getItem(irK())===hoy){S.irDia=hoy;return false;}}catch(e){}return true;}
+function irPend(){if(!irToca())return false;const hoy=dLocal(Date.now());if(irEsp!==hoy){irEsp=hoy;irEspAt=Date.now();}return Date.now()-irEspAt<20000;}
 async function irTick(){if(!S.me||!S.ready.boards||!S.ready.leads)return;
   if(!document.getElementById('irBtn'))document.body.append(h('button',{id:'irBtn',type:'button','aria-label':'Abrir a Irene, '+irDuena().toLowerCase().replace(irNom().toLowerCase(),irNom()),title:'Irene · '+irDuena(),onpointerenter:()=>{if(!IA.p)iaPrep();},onclick:()=>irBox&&!irBox.hidden?irCierra():irAbre()},irCara()));
-  const hoy=dLocal(Date.now());if(document.hidden||S.irDia===hoy||S.irYa||document.querySelector('dialog[open]')||Math.max(novOk,S.me.nov||0)<NOVEDADES[0].n)return;try{if(localStorage.getItem(irK())===hoy){S.irDia=hoy;return;}}catch(e){}
-  S.irYa=true;try{const x=await irHoy();if(S.irDia===hoy||document.querySelector('dialog[open]'))return;irHecho();
-    document.body.append(h('div',{id:'irSal',role:'status'},h('button',{type:'button',class:'irsx','aria-label':'Cerrar saludo',onclick:()=>document.getElementById('irSal').remove()},'✕'),h('button',{type:'button',class:'irst',onclick:irAbre},h('b',{},x.hola+' Soy Irene, tu asistente personal.'),h('span',{},x.tx+(x.mas?' '+x.mas:'')),h('small',{},'Toca aquí para hablar conmigo'))));}finally{S.irYa=false;}}
+  const libre=()=>{const ae=document.activeElement;return !document.hidden&&!document.querySelector('dialog[open]')&&!(ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable));};
+  if(S.irYa||!libre()||!irToca())return;
+  S.irYa=true;try{const x=await irHoy();if(libre()&&irToca())irCentro(x);}finally{S.irYa=false;}}
+function irCentro(x){let left=7,ok=false;const n=h('small',{'aria-hidden':'true'},'Bajo a la esquina en 7'),bar=h('i'),old=document.getElementById('irSal');if(old)old.remove();
+  const q=h('dialog',{id:'irDiaDlg','aria-labelledby':'irDiaT','aria-describedby':'irDiaP',closedby:'none'},h('div',{class:'lunes'},h('span',{class:'irpf'},irCara()),h('h2',{id:'irDiaT'},x.hola),h('p',{id:'irDiaP'},x.tx+(x.mas?' '+x.mas:'')),h('div',{class:'irbar'},bar),n));
+  const iv=setInterval(()=>{if(document.hidden||document.getElementById('pausaDlg'))return;left--;bar.style.width=(7-left)/7*100+'%';if(left>0){n.textContent='Bajo a la esquina en '+left;return;}ok=true;q.close();},1000);
+  q.addEventListener('keydown',e=>{if(e.key==='Escape')e.preventDefault();});q.addEventListener('cancel',e=>e.preventDefault());
+  q.addEventListener('close',()=>{if(!ok){q.showModal();return;}clearInterval(iv);q.remove();irHecho();render();irGlobo(x);});document.body.append(q);q.showModal();}
+/* el globito al lado del botón */
+function irGlobo(x){document.body.append(h('div',{id:'irSal',role:'status'},h('button',{type:'button',class:'irsx','aria-label':'Cerrar saludo',onclick:()=>document.getElementById('irSal').remove()},'✕'),h('button',{type:'button',class:'irst',onclick:irAbre},h('b',{},x.hola),h('span',{},x.tx+(x.mas?' '+x.mas:'')),h('small',{},'Toca aquí para hablar conmigo'))));}
 setInterval(irTick,1500);
 /* voz a texto del propio navegador (Chrome): no cuesta, y Vértice no guarda el audio */
 function irVoz(){const b=document.getElementById('irMic');if(irRec){irRec.stop();return;}const R=window.SpeechRecognition||window.webkitSpeechRecognition,r=new R();let fin='',err='';r.lang='es-CO';r.interimResults=true;irInp.value='';
