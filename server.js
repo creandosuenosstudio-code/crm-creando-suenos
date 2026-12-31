@@ -185,7 +185,7 @@ const HOOKDBG = [], SEEN = new Set();
 try { for (const l of all('leads')) if (l.data.gid && (l.data.tags || []).includes('Grupo')) { l.data.tags = l.data.tags.filter(t => t !== 'Grupo'); setDoc('leads', l.id, l.data); } } catch {}
 try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
 const mergeLogs = (a, b) => { const seen = new Set(), out = []; for (const e of [...(a || []), ...(b || [])].sort((x, y) => (x.at || 0) - (y.at || 0))) { const key = e.wid ? 'w' + e.wid : 'x' + e.at + e.from + e.text; if (seen.has(key)) continue; seen.add(key); out.push(e); } return out.slice(-200); };
-function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); if (!b.artId && (a.artId || !b.payDay)) { if (a.artId) b.artId = a.artId; if (a.payDay) b.payDay = a.payDay; } if (a.cobros && a.cobros.length) { const ya = new Set((b.cobros || []).map(x => x.id)); b.cobros = [...(b.cobros || []), ...a.cobros.filter(x => !ya.has(x.id))]; } setDoc('leads', intoId, b); { const fa = getDoc('cop_fichas', fromId); if (fa && !getDoc('cop_fichas', intoId)) putFicha(intoId, fa); } delDoc('leads', fromId); return true; }
+function mergeLead(fromId, intoId) { const a = getDoc('leads', fromId), b = getDoc('leads', intoId); if (!a || !b || fromId === intoId) return false; b.log = mergeLogs(a.log, b.log); if (a.lid && !b.lid) b.lid = a.lid; b.unread = (b.unread || 0) + (a.unread || 0); const last = b.log[b.log.length - 1]; if (last && last.from !== 'note') b.last = String(last.text || '').slice(0, 80); b.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now()); if (!b.artId && (a.artId || !b.payDay)) { if (a.artId) b.artId = a.artId; if (a.payDay) b.payDay = a.payDay; } if (a.cobros && a.cobros.length) { const ya = new Set((b.cobros || []).map(x => x.id)); b.cobros = [...(b.cobros || []), ...a.cobros.filter(x => !ya.has(x.id))]; } if ((a.etq || []).length) b.etq = etqFix([...(b.etq || []), ...a.etq], intoId); { const sp = (a.sched || []).filter(s => !s.done); if (sp.length) b.sched = [...(b.sched || []), ...sp]; } setDoc('leads', intoId, b); { const fa = getDoc('cop_fichas', fromId); if (fa && !getDoc('cop_fichas', intoId)) putFicha(intoId, fa); } delDoc('leads', fromId); return true; }
 async function nameGroup(id, gid) { try { const inst = settings().instance; const r = await evo('GET', '/group/findGroupInfos/' + encodeURIComponent(inst) + '?groupJid=' + encodeURIComponent(gid)); const nm = String((r && r.subject) || '').trim().slice(0, 80); const l = getDoc('leads', id); if (nm && l && (l.name === 'Grupo de WhatsApp' || !l.name)) { l.name = nm; setDoc('leads', id, l); } } catch {} }
 const dbg = (why, d) => { const k = (d && d.key) || {}, t = x => { x = String(x || ''); return x ? x.replace(/^[^@]*/, n => n.length + 'c') : ''; }; HOOKDBG.push({ at: Date.now(), why, fromMe: !!k.fromMe, rj: t(k.remoteJid), alt: t(k.remoteJidAlt), spn: t(k.senderPn), part: t(k.participant), keyKeys: Object.keys(k).join(','), dKeys: Object.keys(d || {}).join(','), msgKeys: Object.keys((d && d.message) || {}).join(','), type: (d && d.messageType) || '' }); if (HOOKDBG.length > 40) HOOKDBG.shift(); };
 const msgText = m => m.conversation || (m.extendedTextMessage && m.extendedTextMessage.text) || (m.imageMessage ? '[Imagen] ' + (m.imageMessage.caption || '') : m.audioMessage ? '[Audio]' : m.videoMessage ? '[Video] ' + (m.videoMessage.caption || '') : m.documentMessage ? '[Documento] ' + (m.documentMessage.caption || '') : m.stickerMessage ? '[Sticker]' : m.locationMessage || m.liveLocationMessage ? '[Ubicación]' : m.contactMessage || m.contactsArrayMessage ? '[Contacto] ' + ((m.contactMessage && m.contactMessage.displayName) || '') : m.pollCreationMessage || m.pollCreationMessageV3 ? '[Encuesta] ' + ((m.pollCreationMessage || m.pollCreationMessageV3).name || '') : (m.buttonsResponseMessage && m.buttonsResponseMessage.selectedDisplayText) || (m.listResponseMessage && m.listResponseMessage.title) || (m.templateButtonReplyMessage && m.templateButtonReplyMessage.selectedDisplayText) || '');
@@ -818,20 +818,44 @@ async function picSweep() {
 }
 setTimeout(() => { try { for (const l of all('leads')) { if (!l.data.pic || l.data.ph != null) continue; let hsh = ''; try { hsh = picHash(fs.readFileSync(path.join(PICS, l.id + '.img'))); } catch {} const d = getDoc('leads', l.id); if (d) { d.ph = hsh; setDoc('leads', l.id, d); } } for (const l of all('leads')) if (lidOnly(l.data) && l.data.ph) { try { picMatch(l.id); } catch {} } } catch {} }, 4000);
 setTimeout(picSweep, 8000); setInterval(picSweep, 30 * 60e3);
-/* mensajes programados */
+/* etiquetas de los leads (campo etq): la misma etiqueta se escribe siempre igual, sin importar mayúsculas ni tildes. Manda la forma que ya existe */
+const etqKey = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() || String(t || '').trim();
+function etqFix(list, id) {
+  const L = (Array.isArray(list) ? list : []).map(t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean).slice(0, 30), out = new Map(); if (!L.length) return [];
+  const known = new Map(); for (const l of all('leads')) if (l.id !== id) for (const t of l.data.etq || []) if (!known.has(etqKey(t))) known.set(etqKey(t), t);
+  for (const t of L) { const k = etqKey(t); if (!out.has(k)) out.set(k, known.get(k) || t); } return [...out.values()];
+}
+/* mensajes programados: texto, fotos, videos, archivos y nota de voz. El texto va como pie del primer archivo; la nota de voz sale de última */
+const SCHED_GAP = +process.env.SCHED_GAP || 3000;
+function schedParts(s) {
+  let text = String(s.text || '').trim(), files = Array.isArray(s.files) ? s.files : [];
+  if (!text) { const r = all('replies').find(x => x.data.name === s.reply); if (r) { text = String(r.data.text || '').trim(); files = [...(r.data.images || []).map(x => ({ ...x, k: 'image' })), ...files, ...(r.data.audio ? [{ ...r.data.audio, k: 'audio' }] : [])]; } }
+  const M = files.filter(x => x && x.k !== 'audio'), A = files.filter(x => x && x.k === 'audio'), pie = M.length && text.length <= 1000, out = M.map((x, i) => ({ ...x, cap: pie && !i ? text : '' }));
+  if (text && !pie) out.push({ text }); return [...out, ...A];
+}
+async function schedSend(id, p) {
+  const lead = getDoc('leads', id); if (!lead) throw new Error('El lead ya no existe'); const num = target(lead); let r, en;
+  if (p.text) { r = await sendText(num, p.text); en = { text: p.text }; }
+  else {
+    const inst = settings().instance; if (!inst) throw new Error('No hay un número de WhatsApp conectado');
+    const f = /^[a-f0-9]{20}\.\w+$/.test(String(p.f || '')) ? path.join(MEDIA, p.f) : ''; if (!f || !fs.existsSync(f)) throw new Error('No se encontró el archivo ' + (p.n || ''));
+    const b64 = fs.readFileSync(f).toString('base64'), ext = p.f.split('.').pop();
+    if (p.k === 'audio') { r = await evo('POST', '/message/sendWhatsAppAudio/' + encodeURIComponent(inst), { number: num, audio: b64, encoding: true }, 120e3); en = { text: '[Audio]', kind: 'audio', media: p.f }; }
+    else { const kind = p.k === 'image' || p.k === 'video' ? p.k : 'document', name = p.n || 'archivo.' + ext; r = await evo('POST', '/message/sendMedia/' + encodeURIComponent(inst), { number: num, mediatype: kind, mimetype: MIME[ext] || 'application/octet-stream', caption: p.cap || '', media: b64, fileName: name }, 120e3); en = { text: p.cap || (kind === 'image' ? '[Imagen]' : kind === 'video' ? '[Video]' : '[Documento]'), kind, media: p.f, file: name }; }
+  }
+  const rj = String((r && r.key && r.key.remoteJid) || ''); sentLog(id, lead, { from: 'me', ...en, at: Date.now(), auto: true, wid: (r && r.key && r.key.id) || '', st: 1, ...(rj ? { rj } : {}) });
+}
 let busy = false;
 setInterval(async () => {
   if (busy) return; const st = settings(); if (!st.autoSend || !st.instance) return; busy = true;
   try {
     for (const l of all('leads')) for (const s of l.data.sched || []) {
       if (s.done || s.at > Date.now() || !target(l.data)) continue;
-      const r = all('replies').find(x => x.data.name === s.reply); const text = (s.text && String(s.text).trim()) || (r && r.data.text);
-      const lead = getDoc('leads', l.id); const item = (lead.sched || []).find(x => x.id === s.id); if (!item || item.done) continue;
-      item.done = true;
-      const fallo = m => { const cur = getDoc('leads', l.id), it = cur && (cur.sched || []).find(x => x.id === s.id); if (it) { it.error = m; setDoc('leads', l.id, cur); } };
-      if (!text) { item.error = 'El mensaje no tiene texto'; setDoc('leads', l.id, lead); continue; }
-      setDoc('leads', l.id, lead);
-      try { const r = await sendText(target(lead), text); sentLog(l.id, lead, { from: 'me', text, at: Date.now(), auto: true, wid: (r && r.key && r.key.id) || '', st: 1 }); } catch (e) { fallo(e.message); }
+      const lead = getDoc('leads', l.id); const item = lead && (lead.sched || []).find(x => x.id === s.id); if (!item || item.done) continue;
+      item.done = true; const parts = schedParts(item); if (!parts.length) item.error = 'El mensaje está vacío';
+      setDoc('leads', l.id, lead); if (!parts.length) continue;
+      let ok = 0; try { for (const p of parts) { if (ok) await new Promise(r => setTimeout(r, SCHED_GAP)); await schedSend(l.id, p); ok++; } }
+      catch (e) { const cur = getDoc('leads', l.id), it = cur && (cur.sched || []).find(x => x.id === s.id); if (it) { it.error = (ok ? 'salieron ' + ok + ' de ' + parts.length + '. ' : '') + e.message; setDoc('leads', l.id, cur); } }
       await new Promise(r => setTimeout(r, 30000 + Math.random() * 30000));
     }
   } finally { busy = false; }
@@ -978,6 +1002,7 @@ http.createServer(async (req, res) => {
         }
         const id = b.op === 'add' ? newId() : String(b.id || '');
         if (!/^[\w-]{1,40}$/.test(id)) return send(res, 400, { error: 'Id inválido' });
+        if (b.coll === 'leads' && b.data && b.data.etq !== undefined) b.data.etq = etqFix(b.data.etq, id);
         if (b.op === 'delete') delDoc(b.coll, id);
         else if (b.op === 'update') { const cur = getDoc(b.coll, id); if (!cur) return send(res, 404, { error: 'No existe' }); setDoc(b.coll, id, { ...cur, ...b.data }); }
         else setDoc(b.coll, id, b.data || {});
@@ -1160,7 +1185,7 @@ http.createServer(async (req, res) => {
         setQuiet('terceros', id, t); return send(res, 200, { ok: true, person: { id, ...t } });
       }
       if (p === '/api/task/file') {
-        if (!admin && !me.perms.includes('tareas')) return send(res, 403, { error: 'No tienes acceso a Tareas' });
+        if (!admin && !['tareas', 'embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso para subir archivos' });
         const mime = ((/^data:([^;,]+)/.exec(String(b.data || '')) || [])[1] || 'application/octet-stream').toLowerCase(); if (mime === 'image/svg+xml' || /html|javascript/.test(mime)) return send(res, 400, { error: 'Ese tipo de archivo no se puede subir' });
         const media = saveMedia(b.data || '', mime); if (!media) return send(res, 400, { error: 'El archivo está vacío o pesa demasiado' });
         return send(res, 200, { file: { f: media, n: String(b.name || 'archivo').replace(/[\\/\r\n]/g, ' ').slice(0, 120), k: mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'doc' } });
