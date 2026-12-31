@@ -1427,6 +1427,19 @@ http.createServer(async (req, res) => {
         const multi = GEO.tz.city[c] || null; let tz = GEO.tz.def[c] || '';
         if (multi && city) { const nrm = x => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(), k = nrm(city); for (const z in multi) { if (multi[z].some(n => n === city || nrm(n) === k)) { tz = z; break; } } }
         return send(res, 200, { tz, multi: !!multi }); }
+      /* buscar en el Drive de Creando Sueños (Irene). Solo lectura y para todo el equipo, por decisión de Juanpa: devuelve nombres y enlaces, no el contenido */
+      if (p === '/api/drive/buscar') {
+        const T = [...new Set((Array.isArray(b.t) ? b.t : []).map(x => String(x || '').replace(/[\\']/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 6); if (!T.length) return send(res, 400, { error: 'Dime qué archivo busco' });
+        const tok = await gDriveToken(), DR = process.env.G_DRIVE_API || 'https://www.googleapis.com/drive/v3', FO = "mimeType='application/vnd.google-apps.folder'", out = new Map();
+        const list = async (q, n, ord) => { const r = await fetch(DR + '/files?q=' + encodeURIComponent('(' + q + ') and trashed=false') + '&fields=' + encodeURIComponent('files(id,name,mimeType,modifiedTime,webViewLink,owners(emailAddress))') + '&pageSize=' + n + (ord ? '&orderBy=' + encodeURIComponent('modifiedTime desc') : '') + '&supportsAllDrives=true&includeItemsFromAllDrives=true', { headers: { authorization: 'Bearer ' + tok }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error('Google Drive respondió ' + r.status); return (await r.json()).files || []; };
+        const add = L => { for (const f of L) if (!out.has(f.id)) out.set(f.id, f); }, nom = x => "name contains '" + x + "'";
+        add(await list(T.map(nom).join(' and '), 15, true));
+        /* «contrato de Halel»: el archivo puede llamarse distinto y estar dentro de la carpeta Halel */
+        if (out.size < 5 && T.length > 1) { const FF = (await list(FO + ' and (' + T.map(nom).join(' or ') + ')', 30, true)).slice(0, 30), low = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+          for (const f of FF.slice(0, 12)) { const rest = T.filter(x => !low(f.name).includes(low(x))); if (rest.length && rest.length < T.length) add(await list("'" + f.id + "' in parents and " + rest.map(nom).join(' and '), 10, true)); } }
+        const porNombre = out.size; if (!out.size) add(await list(T.map(x => "fullText contains '" + x + "'").join(' and '), 10, false));
+        return send(res, 200, { dentro: !porNombre && out.size > 0, files: [...out.values()].slice(0, 15).map(f => ({ n: String(f.name).slice(0, 160), k: f.mimeType, at: Date.parse(f.modifiedTime) || 0, u: /^https:\/\/(?:docs|drive)\.google\.com\//.test(f.webViewLink || '') ? f.webViewLink : 'https://drive.google.com/open?id=' + f.id, o: ((f.owners || [])[0] || {}).emailAddress || '' })) });
+      }
       if (p === '/api/drive/scan' || p === '/api/drive/attach') {
         if (!admin) return send(res, 403, { error: 'Solo el administrador' });
         const tok = await gDriveToken(), DR = process.env.G_DRIVE_API || 'https://www.googleapis.com/drive/v3', H = { authorization: 'Bearer ' + tok };
