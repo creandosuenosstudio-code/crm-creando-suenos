@@ -661,6 +661,18 @@ function ventasStats(range) {
   const dl = Object.keys(days).sort().map(d => ({ date: d, ...Object.fromEntries(K.map(k => [k, days[d][k].size])) }));
   return { from, to, desde: +meta('movesDesde') || (q('SELECT MIN(at) m FROM moves')[0] || {}).m || 0, total: Object.fromEntries(K.map(k => [k, tot[k].size])), days: dl, sesiones: [...ses.values()].sort((a, c) => a.at - c.at) };
 }
+/* datos del día para la bitácora de presentaciones (la arma una tarea programada de Claude, que solo puede leer un enlace).
+   Solo lectura, con enlace secreto y lo mínimo: conteos, nombre de pila, país y columna. Nunca teléfonos, apellidos, notas ni mensajes */
+function bitacoraTxt() {
+  const M = ventasMap(), S = ventasStats('hoy'), W = ventasStats('7'), now = Date.now(), pila = d => { const w = String(d.name || '').normalize('NFC').replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/)[0] || ''; return w.length > 1 ? w.slice(0, 20) : 'Sin nombre'; };
+  const quien = d => pila(d) + ' (' + (String(d.country || '').replace(/[^\p{L}\s]/gu, ' ').trim().slice(0, 30) || 'país no identificado') + ')', hoy0 = Math.floor((now + BOG) / 864e5) * 864e5 - BOG, dia = t => new Date(t + BOG).toISOString().slice(0, 10), hora = t => new Date(t + BOG).toISOString().slice(11, 16);
+  const F = Object.fromEntries(all('funnels').map(f => [f.id, f.data])), col = (f, c) => (((F[f] || {}).columns || []).find(x => x.id === c) || {}).name || '', L = new Map(all('leads').filter(l => !l.data.gid).map(l => [l.id, l.data]));
+  const pago = [...L.values()].filter(d => M.stage(d.funnel, d.column).s === 'pago').map(d => '- ' + quien(d) + ': ' + col(d.funnel, d.column));
+  const compras = desde => { const v = new Set(), o = []; for (const e of q('SELECT at,lead,f0,c0,f1,c1 FROM moves WHERE at>=? ORDER BY at', desde)) { const d = L.get(e.lead); if (!d || v.has(e.lead) || M.stage(e.f1, e.c1).s !== 'compro' || (e.f0 && M.stage(e.f0, e.c0).s === 'compro') || M.stage(d.funnel, d.column).s !== 'compro') continue; v.add(e.lead); o.push('- ' + dia(e.at) + ' ' + quien(d) + ': ' + col(d.funnel, d.column)); } return o; };
+  const ses = X => X.sesiones.filter(x => x.at < now).map(x => '- ' + dia(x.at) + ' ' + hora(x.at) + ': agendados ' + x.agendados + ', asistieron ' + x.asistieron + ', no asistieron ' + x.noasistieron + ', sin mover todavía ' + x.pendientes + ', otra columna ' + x.otros + ', dan fecha de pago ' + x.pago + ', compraron ' + x.compraron), si = a => a.length ? a.join('\n') : '- Ninguno';
+  return ['VÉRTICE · DATOS PARA LA BITÁCORA', 'Generado: ' + dia(now) + ' ' + hora(now) + ' (hora Colombia)', '', 'PRESENTACIONES DE HOY (según las columnas que mueve el equipo)', si(ses(S)), '', 'PASARON HOY A CLIENTES SKOOL', si(compras(hoy0)), '', 'EN «DA FECHA DE PAGO» O «PAGA EN 24H» EN ESTE MOMENTO', si(pago.slice(0, 80)), '', 'PRESENTACIONES DE LOS ÚLTIMOS 7 DÍAS', si(ses(W)), '', 'PASARON A CLIENTES SKOOL EN LOS ÚLTIMOS 7 DÍAS', si(compras(hoy0 - 6 * 864e5)), ''].join('\n');
+}
+const bitKey = nueva => { let k = meta('bitKey'); if (!k || nueva) { k = crypto.randomBytes(24).toString('hex'); setMeta('bitKey', k); } return k; };
 let citaBusy = false, citaNext = 0; const citaLastV = {};
 async function citaWorker() {
   if (citaBusy) return; const st = settings(), now = Date.now(); if (!st.resAuto) { if (meta('citas') && meta('citas') !== '[]') setMeta('citas', '[]'); return; } if (!st.instance || !/^https:\/\/\S+$/.test(String(st.resLink || '')) || now < citaNext) return; citaBusy = true;
@@ -843,6 +855,9 @@ http.createServer(async (req, res) => {
       const raw = await new Promise(ok => { let P = [], n = 0; req.on('data', c => { n += c.length; if (n > HOOK_MAX) P = null; else if (P) P.push(c); }); req.on('end', () => ok(P && Buffer.concat(P).toString('utf8'))); req.on('error', () => ok('')); });
       if (raw === null) setTimeout(() => repaso(0).catch(() => {}), 4000); else { try { onHook(JSON.parse(raw)); } catch {} }
       return send(res, 200, { ok: true }); }
+    if (req.method === 'GET' && p.startsWith('/bitacora/')) {
+      const a = Buffer.from(p.slice(10)), k = Buffer.from(meta('bitKey') || ''); if (!k.length || a.length !== k.length || !crypto.timingSafeEqual(a, k)) { res.writeHead(limited(ip) ? 429 : 404); return res.end(); }
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer' }); return res.end(bitacoraTxt()); }
     if (p === '/hook/finanzas' && req.method === 'GET') { if (!fin.keyOk(req.headers['x-api-key'])) return send(res, limited(ip) ? 429 : 401, { error: 'clave' }); return fin.local() ? send(res, 200, fin.catsBot()) : send(res, 503, { error: 'finanzas no está activa' }); }
     if (p === '/hook/finanzas' && req.method === 'POST') {
       const t = (c, x) => { res.writeHead(c, { 'content-type': 'text/plain; charset=utf-8' }); res.end(x); };
@@ -1437,6 +1452,7 @@ http.createServer(async (req, res) => {
       if (me.funnels && ['/api/wa/send', '/api/wa/audio', '/api/wa/file', '/api/wa/msgdel', '/api/wa/react', '/api/note'].includes(p)) { const l0 = getDoc('leads', String(b.id || '')); if (l0 && !fOk(me, l0.funnel)) return send(res, 403, { error: 'No tienes acceso a ese embudo' }); }
       if (p.startsWith('/api/wa/') || p === '/api/note') { if (!admin && !['/api/wa/status'].includes(p) && !['embudos', 'chat'].some(x => me.perms.includes(x))) return send(res, 403, { error: 'No tienes acceso a los chats' }); }
       if (p === '/api/citas') { if (!admin) return send(res, 403, { error: 'No permitido' }); return send(res, 200, { list: citas().map(j => ({ ...j, leadName: (getDoc('leads', j.lead) || {}).name || '' })) }); }
+      if (p === '/api/admin/bitacora') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); return send(res, 200, { ruta: '/bitacora/' + bitKey(b.op === 'nueva') }); }
       if (p === '/api/ventas/stats') { if (!me.perms.includes('ventas')) return send(res, 403, { error: 'No tienes acceso a Análisis comercial' }); return send(res, 200, ventasStats(String(b.range || '7'))); }
       if (p === '/api/wa/send') {
         const lead = getDoc('leads', String(b.id || '')), text = String(b.text || '').trim();
