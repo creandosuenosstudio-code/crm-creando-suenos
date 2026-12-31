@@ -10,7 +10,7 @@ const DOCS = path.join(DATA, 'docs'); fs.mkdirSync(DOCS, { recursive: true });
 const DOC_TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/msword': 'doc' }, DOC_MIME = Object.fromEntries(Object.entries(DOC_TYPES).map(([m, e]) => [e, m]));
 const EXT = { 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf', 'image/gif': 'gif', 'video/quicktime': 'mov', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'text/plain': 'txt', 'text/csv': 'csv', 'application/zip': 'zip', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx' };
 const MIME = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
-function saveMedia(b64, mime) { const buf = Buffer.from(String(b64).replace(/^data:[^,]*,/, ''), 'base64'); if (!buf.length || buf.length > 25e6) return ''; const base = String(mime || '').split(';')[0].trim(); const name = crypto.randomBytes(10).toString('hex') + '.' + (EXT[base] || 'bin'); fs.writeFileSync(path.join(MEDIA, name), buf); return name; }
+function saveMedia(b64, mime) { const buf = Buffer.from(String(b64).replace(/^data:[^,]*,/, ''), 'base64'); if (!buf.length || buf.length > 200e6) return ''; const base = String(mime || '').split(';')[0].trim(); const name = crypto.randomBytes(10).toString('hex') + '.' + (EXT[base] || 'bin'); fs.writeFileSync(path.join(MEDIA, name), buf); return name; }
 const db = new DatabaseSync(path.join(DATA, 'crm.db'));
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS docs(coll TEXT, id TEXT, data TEXT, PRIMARY KEY(coll,id));
@@ -143,9 +143,9 @@ const tries = new Map();
 function limited(ip) { const now = Date.now(), t = (tries.get(ip) || []).filter(x => now - x < 600000); t.push(now); tries.set(ip, t); return t.length > 20; }
 
 /* ---------- WhatsApp (Evolution API) ---------- */
-async function evo(method, p, body) {
+async function evo(method, p, body, ms) {
   if (!evoUrl() || !evoKey()) throw new Error('Falta configurar la conexión de WhatsApp');
-  const r = await fetch(evoUrl() + p, { method, headers: { apikey: evoKey(), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
+  const r = await fetch(evoUrl() + p, { method, headers: { apikey: evoKey(), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ms || 20000) });
   const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t.slice(0, 200) }; }
   if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'La clave de la conexión no es correcta' : 'WhatsApp respondió ' + r.status);
   return j;
@@ -173,8 +173,15 @@ function sentLog(id, before, entry) {
   const had = new Set((before.log || []).map(e => e.wid).filter(Boolean)), nuevos = (cur.log || []).filter(e => e.from === 'lead' && e.wid && !had.has(e.wid)).length;
   addLog(id, cur, entry); if (nuevos) { cur.unread = nuevos; setDoc('leads', id, cur); }
 }
-function addLog(id, lead, entry) { const same = entry.from === 'me' && entry.wid && entry.wid !== 'x' && (lead.log || []).find(e => e.wid === entry.wid); if (same) Object.assign(same, entry, { at: same.at, st: Math.max(same.st || 0, entry.st || 0) }); else lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') { lead.unread = (lead.um ? 0 : (lead.unread || 0)) + 1; lead.um = false; } else if (entry.from === 'me') { lead.unread = 0; lead.um = false; } lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
-const HOOKDBG = [];
+/* un mensaje que llega tarde (recuperado) va en su lugar por hora, no al final, y no cuenta como sin leer si ya se respondió después */
+function lateLog(id, lead, entry) {
+  const L = lead.log || []; if (!entry.wid || entry.wid === 'x' || !L.some(e => e.from !== 'note' && e.at > entry.at + 60e3) || L.some(e => e.wid === entry.wid)) return false;
+  let i = L.length; while (i > 0 && (L[i - 1].at || 0) > entry.at) i--; lead.log = [...L.slice(0, i), entry, ...L.slice(i)].slice(-200);
+  if (entry.from === 'lead' && !L.slice(i).some(e => e.from === 'me')) { lead.unread = (lead.unread || 0) + 1; lead.um = false; lead.updatedAt = Date.now(); }
+  setDoc('leads', id, lead); return true;
+}
+function addLog(id, lead, entry) { if (entry.wid && entry.wid !== 'x') SEEN.add(entry.wid); if (lateLog(id, lead, entry)) return; const same = entry.from === 'me' && entry.wid && entry.wid !== 'x' && (lead.log || []).find(e => e.wid === entry.wid); if (same) Object.assign(same, entry, { at: same.at, st: Math.max(same.st || 0, entry.st || 0) }); else lead.log = [...(lead.log || []), entry].slice(-200); if (entry.from === 'lead') { lead.unread = (lead.um ? 0 : (lead.unread || 0)) + 1; lead.um = false; } else if (entry.from === 'me') { lead.unread = 0; lead.um = false; } lead.last = entry.text.slice(0, 80); lead.updatedAt = Date.now(); setDoc('leads', id, lead); }
+const HOOKDBG = [], SEEN = new Set();
 try { for (const l of all('leads')) if (l.data.gid && (l.data.tags || []).includes('Grupo')) { l.data.tags = l.data.tags.filter(t => t !== 'Grupo'); setDoc('leads', l.id, l.data); } } catch {}
 try { if (getDoc('funnels', 'grupos')) { const st0 = getDoc('settings', 'main') || {}; for (const l of all('leads')) if (l.data.funnel === 'grupos') { l.data.funnel = st0.autoFunnel || 'ventas'; l.data.column = st0.autoColumn || 'primer'; setDoc('leads', l.id, l.data); } delDoc('funnels', 'grupos'); } } catch {}
 const mergeLogs = (a, b) => { const seen = new Set(), out = []; for (const e of [...(a || []), ...(b || [])].sort((x, y) => (x.at || 0) - (y.at || 0))) { const key = e.wid ? 'w' + e.wid : 'x' + e.at + e.from + e.text; if (seen.has(key)) continue; seen.add(key); out.push(e); } return out.slice(-200); };
@@ -218,7 +225,7 @@ function onHook(body) {
   const list = Array.isArray(body.data) ? body.data : [body.data];
   const PN = /@s\.whatsapp\.net$/, LID = /@lid$/;
   for (const d of list) {
-    const k = (d && d.key) || {}; const isGroup = /@g\.us$/.test(k.remoteJid || '');
+    const k = (d && d.key) || {}; const isGroup = /@g\.us$/.test(k.remoteJid || ''); if (k.id) SEEN.add(k.id);
     const cands = [k.remoteJidAlt, k.senderPn, k.remoteJid, k.participantPn, k.participantAlt, d && d.remoteJidAlt, d && d.senderPn];
     let jid = isGroup ? k.remoteJid : cands.find(x => PN.test(x || ''));
     const lid = !isGroup && cands.find(x => LID.test(x || ''));
@@ -831,7 +838,11 @@ http.createServer(async (req, res) => {
   res.gz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
   try {
     const u = new URL(req.url, 'http://x'), p = u.pathname, ip = (String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress);
-    if (req.method === 'POST' && p === '/hook/' + SECRET) { try { onHook(await readBody(req, 45e6)); } catch {} return send(res, 200, { ok: true }); }
+    if (req.method === 'POST' && p === '/hook/' + SECRET) {
+      /* un archivo muy pesado no cabe en el aviso: se deja pasar y el mensaje se recoge de la conexión, sin el archivo (se baja al abrirlo) */
+      const raw = await new Promise(ok => { let P = [], n = 0; req.on('data', c => { n += c.length; if (n > HOOK_MAX) P = null; else if (P) P.push(c); }); req.on('end', () => ok(P && Buffer.concat(P).toString('utf8'))); req.on('error', () => ok('')); });
+      if (raw === null) setTimeout(() => repaso(0).catch(() => {}), 4000); else { try { onHook(JSON.parse(raw)); } catch {} }
+      return send(res, 200, { ok: true }); }
     if (p === '/hook/finanzas' && req.method === 'GET') { if (!fin.keyOk(req.headers['x-api-key'])) return send(res, limited(ip) ? 429 : 401, { error: 'clave' }); return fin.local() ? send(res, 200, fin.catsBot()) : send(res, 503, { error: 'finanzas no está activa' }); }
     if (p === '/hook/finanzas' && req.method === 'POST') {
       const t = (c, x) => { res.writeHead(c, { 'content-type': 'text/plain; charset=utf-8' }); res.end(x); };
@@ -937,7 +948,7 @@ http.createServer(async (req, res) => {
       if (req.method === 'GET' && p.startsWith('/api/mediaw/')) {
         const [, , , lid, wid] = p.split('/'); const lead = getDoc('leads', lid || ''), entry = lead && (lead.log || []).find(e => e.wid && e.wid === wid);
         if (!entry) { res.writeHead(404); return res.end(); }
-        if (!entry.media) { const r = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(settings().instance), { message: { key: { id: wid } }, convertToMp4: false }); entry.media = saveMedia(r.base64 || '', r.mimetype); if (!entry.media) { res.writeHead(404); return res.end(); } const cur = getDoc('leads', lid), ce = cur && (cur.log || []).find(e => e.wid === wid); if (ce) { ce.media = entry.media; setDoc('leads', lid, cur); } }
+        if (!entry.media) { const r = await evo('POST', '/chat/getBase64FromMediaMessage/' + encodeURIComponent(settings().instance), { message: { key: { id: wid } }, convertToMp4: false }, 180e3); entry.media = saveMedia(r.base64 || '', r.mimetype); if (!entry.media) { res.writeHead(404); return res.end(); } const cur = getDoc('leads', lid), ce = cur && (cur.log || []).find(e => e.wid === wid); if (ce) { ce.media = entry.media; setDoc('leads', lid, cur); } }
         res.writeHead(302, { location: '/api/media/' + entry.media }); return res.end();
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
@@ -994,6 +1005,10 @@ http.createServer(async (req, res) => {
       if (p === '/api/admin/update') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); if (updBusy) return send(res, 400, { error: 'Ya se está actualizando.' }); updBusy = true;
         try { const c = b.op === 'apply' ? await updApply(String(b.next || '')) : await updCheck(); send(res, 200, c); if (b.op === 'apply' && c.restart) setTimeout(() => process.exit(0), 800); } catch (e) { send(res, 400, { error: 'No se pudo actualizar: ' + e.message }); } finally { updBusy = false; } return; }
       if (p === '/api/debug/evo') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const k = String(b.path || ''); if (!['whatsappNumbers', 'findContacts', 'findMessages', 'fetchProfilePictureUrl', 'findChats'].includes(k)) return send(res, 400, { error: 'No permitido' }); try { return send(res, 200, { r: await evo('POST', '/chat/' + k + '/' + encodeURIComponent(settings().instance), b.body || {}) }); } catch (e) { return send(res, 200, { error: e.message }); } }
+      /* trae de la conexión un mensaje puntual que no llegó al chat */
+      if (p === '/api/admin/rescate') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const inst = settings().instance, id = String(b.wid || ''); if (!id) return send(res, 400, { error: 'Falta el mensaje' });
+        const r = await evo('POST', '/chat/findMessages/' + encodeURIComponent(inst), { where: { key: { id } }, page: 1, offset: 5 }), x = (((r || {}).messages || {}).records || []).find(y => y && y.key && y.key.id === id); if (!x) return send(res, 404, { error: 'La conexión no tiene ese mensaje' });
+        onHook({ event: 'messages.upsert', instance: inst, data: x }); return send(res, 200, { ok: all('leads').some(l => (l.data.log || []).some(e => e.wid === id)) }); }
       if (p === '/api/admin/backfill') { if (!admin) return send(res, 403, { error: 'Solo el administrador' }); const inst = settings().instance, st = settings(), pairs = (b.pairs && typeof b.pairs === 'object') ? b.pairs : {}, dry = !!b.dry, out = { msgs: 0, added: 0, leads: 0, created: 0, paired: 0, moved: 0, skipLid: 0, list: [] }, by = new Map(), seenId = new Set();
         try { for (let pg = 1; pg <= 80; pg++) { const r = await evo('POST', '/chat/findMessages/' + encodeURIComponent(inst), { where: {}, page: pg, offset: 250 }); const M = (r && r.messages) || {}, recs = M.records || []; if (!recs.length) break;
             for (const x of recs) { const k = x.key || {}, rj = String(k.remoteJid || ''); if (!k.id || seenId.has(k.id) || /@g\.us$|@broadcast$|@newsletter$/.test(rj)) continue; seenId.add(k.id); const m = unwrap(x.message || {});
@@ -1533,6 +1548,24 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); fs.createReadStream(file).pipe(res);
   } catch (e) { send(res, 500, { error: e.message || 'Error' }); }
 }).listen(PORT, () => { console.log('CRM escuchando en ' + PORT); const i = settings().instance; if (i) setHook(i).catch(() => {}); });
+
+/* repaso: cada 3 minutos compara lo que recibió la conexión de WhatsApp con lo que pasó por Vértice y recoge lo que falte.
+   Solo mira desde que arrancó (lo anterior lo recoge catchUp), y SEEN evita revivir tarjetas que alguien ya borró */
+const HOOK_MAX = +process.env.HOOK_MAX || 45e6, BOOT = Date.now(); let repBusy = false;
+async function repaso(edad = 60e3) {
+  const inst = settings().instance; if (!inst || repBusy) return; repBusy = true;
+  try {
+    const from = Math.max(BOOT - 60e3, Date.now() - 6 * 3600e3), got = [];
+    for (let pg = 1; pg <= 10; pg++) {
+      const r = await evo('POST', '/chat/findMessages/' + encodeURIComponent(inst), { where: {}, page: pg, offset: 100 }), recs = (r && r.messages && r.messages.records) || []; if (!recs.length) break;
+      for (const x of recs) { const at = (+(x && x.messageTimestamp) || 0) * 1000; if (x && x.key && x.key.id && !SEEN.has(x.key.id) && at >= from && at <= Date.now() - edad) got.push(x); }
+      if (recs.every(x => (+x.messageTimestamp || 0) * 1000 < from)) break;
+    }
+    for (const d of got.sort((a, b) => a.messageTimestamp - b.messageTimestamp)) { try { onHook({ event: 'messages.upsert', instance: inst, data: d }); } catch {} }
+    if (SEEN.size > 40000) { const k = [...SEEN].slice(-20000); SEEN.clear(); k.forEach(x => SEEN.add(x)); }
+  } finally { repBusy = false; }
+}
+setInterval(() => { if (caught) repaso().catch(() => {}); }, +process.env.REP_TICK || 180e3);
 
 /* al arrancar, recoge los mensajes que llegaron mientras Vértice estaba reiniciando (la conexión de WhatsApp los guarda); onHook descarta los repetidos */
 const DOWN_SINCE = Math.max(+meta('alive') || 0, Date.now() - 24 * 3600e3) === (+meta('alive') || 0) ? +meta('alive') - 60e3 : Date.now() - 5 * 60e3;
